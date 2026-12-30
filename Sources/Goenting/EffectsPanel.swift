@@ -185,8 +185,9 @@ private enum EffectSample {
         let canvas = CGRect(x: 0, y: 0, width: 256, height: 144), context = CIContext(options: [.workingColorSpace: NSNull()])
         var images: [Effect.Kind: CGImage] = [:]
         for kind in Effect.Kind.allCases {
-            guard let scene = scene(green: kind == .chromaKey) else { continue }
-            let clip = Clip(duration: 31, effects: [Effect(kind: kind, y: kind == .scribble ? 0.44 : 0.4, size: 0.4, color: kind == .scribble ? "#FFFFFF" : "#00FF00")]), rate = FrameRate.r30
+            guard let scene = scene(green: kind == .chromaKey || kind == .cutout) else { continue }
+            // A drawn figure is no person to macOS.
+            let clip = Clip(duration: 31, effects: [Effect(kind: kind == .cutout ? .chromaKey : kind, y: kind == .scribble ? 0.44 : 0.4, size: 0.4, color: kind == .scribble ? "#FFFFFF" : "#00FF00")]), rate = FrameRate.r30
             let frame = [.flash: 3, .shake: 9][kind] ?? 30
             var image = Compositor.draw(Layer(clip: clip), scene, on: canvas, at: frame, rate)
             if kind == .shake {
@@ -195,7 +196,7 @@ private enum EffectSample {
                 (next.inputImage, next.targetImage, next.time) = (image, Compositor.draw(Layer(clip: clip), scene, on: canvas, at: 12, rate), 0.5)
                 image = next.outputImage ?? image
             }
-            let back = CIImage(color: kind == .chromaKey ? CIColor(red: 0.45, green: 0.3, blue: 0.6) : .black)
+            let back = CIImage(color: kind == .chromaKey ? CIColor(red: 0.45, green: 0.3, blue: 0.6) : kind == .cutout ? CIColor(red: 0.85, green: 0.6, blue: 0.2) : .black)
             images[kind] = context.createCGImage(image.composited(over: back), from: canvas)
         }
         return images

@@ -14,6 +14,12 @@
 6. Atur warna.
 7. Pasang caption paling akhir.
 
+**Merapikan file raw**
+- Tambahkan folder di Media, Footage. Lalu klik kanan foldernya dan pilih Tidy Files.
+- Periksa daftar lama ke baru, baru tekan Move. Undo Last Tidying mengembalikan semuanya.
+- Agent bisa mengusulkan folder dan nama dari isi gambar, misalnya "rapikan footage Bali per lokasi".
+- Kartu kamera (AVCHD, M4ROOT) tidak disentuh, karena hanya bekerja kalau utuh.
+
 **Timeline**
 - Satu track untuk satu jenis isi. Suara, efek, suara latar, dan musik dipisah.
 - Biarkan tombol Linkage menyala: teks, overlay, dan suara pendek ikut bergeser saat track utama berubah. Voice over dan musik tetap di tempatnya, jadi cek lagi setelah memotong gambar.
@@ -33,6 +39,8 @@
 - Transisi masuk ke cut terdekat dari playhead, atau ke awal clip yang dipilih.
 - Freeze menahan frame di playhead selama 3 detik. Tarik ujungnya untuk mengubah lama.
 - Adjustment layer cocok untuk satu warna di banyak clip sekaligus.
+- Keyframe: tekan tanda belah ketupat di Transform, geser playhead, lalu ubah posisi atau ukuran.
+- Cut Out Person di Effects menaruh orang di atas gambar lain. Letakkan clipnya di track atas.
 - Rekam suara dengan tombol mic. Video tidak bersuara selama merekam.
 
 **Video esai**

@@ -7,6 +7,7 @@ struct LibraryPanel: View {
     @State var tab = Tab.media
     @State var effects = false
     @State var footage = false
+    @State var emoji = false
     var library = Footage.shared
 
     enum Tab: String, CaseIterable {
@@ -56,7 +57,8 @@ struct LibraryPanel: View {
                 } else {
                     MediaGrid(editor: editor, audio: true) { audioSides }
                 }
-            case .stickers: MemePanel(editor: editor, kind: .meme, store: memes) {}
+            case .stickers:
+                if emoji { EmojiPanel(editor: editor) { stickerSides } } else { MemePanel(editor: editor, kind: .meme, store: memes) { stickerSides } }
             case .text: TextPresets(editor: editor)
             case .filters: FilterGrid(editor: editor)
             case .effects: EffectsPanel(editor: editor)
@@ -70,6 +72,12 @@ struct LibraryPanel: View {
     @ViewBuilder private var mediaSides: some View {
         SideButton(name: "Import", active: !footage) { footage = false }
         SideButton(name: "Footage", active: footage) { footage = true }
+    }
+
+    @ViewBuilder private var stickerSides: some View {
+        SideButton(name: "Memes", active: !emoji) { emoji = false }
+        SideButton(name: "Emoji", active: emoji) { emoji = true }
+        if !emoji { Divider().padding(.vertical, 6) }
     }
 
     @ViewBuilder private var audioSides: some View {
@@ -242,6 +250,36 @@ struct TextSample: View {
                 .resizable().scaledToFit().frame(maxHeight: style.size * 0.55).padding(4).accessibilityHidden(true)
         }
     }
+}
+
+/// Emoji are text, so they move, fade and take keyframes like any title.
+private struct EmojiPanel<Side: View>: View {
+    let editor: Editor
+    @ViewBuilder let side: Side
+    @State private var own = ""
+    private static var all: [String] { "😂 🤣 😭 😱 😎 🤔 🤯 🥲 😡 🥶 🥵 😴 🤡 💀 👻 👀 👍 👎 👏 🙏 💪 🤝 👉 👈 👇 👆 ❤️ 💔 💯 🔥 ✨ 💥 ⚡️ ⭐️ 🎉 🎬 🎵 📸 📍 💰 💡 ❓ ❗️ ✅ ❌ ⚠️ ➡️ ⬅️ ⬆️ ⬇️ 🔴 🟡 🚀 ✈️ 🏝️ 🌊 🌅 🍜 ☕️ 🏆".split(separator: " ").map(String.init) }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 2) { side; Spacer() }.padding(10).frame(width: 128)
+            Rectangle().fill(.black.opacity(0.4)).frame(width: 1)
+            VStack(spacing: 10) {
+                TextField("Type or paste any emoji, then press Return", text: $own).textFieldStyle(.plain).padding(.horizontal, 10).frame(height: 28)
+                    .background(Theme.control, in: .rect(cornerRadius: 4)).onSubmit { if !own.isEmpty { add(own); own = "" } }
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
+                        ForEach(Self.all, id: \.self) { emoji in
+                            Button { add(emoji) } label: { Text(emoji).font(.system(size: 30)).frame(maxWidth: .infinity).frame(height: 48).background(Theme.control, in: .rect(cornerRadius: 5)) }
+                                .buttonStyle(.plain).accessibilityLabel("Add \(emoji)")
+                        }
+                    }
+                }
+            }
+            .padding(10)
+        }
+    }
+
+    private func add(_ emoji: String) { editor.addText(TextStyle(string: emoji, size: 260)) }
 }
 
 private struct AdjustmentPanel: View {

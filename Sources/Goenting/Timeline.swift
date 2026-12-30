@@ -940,6 +940,17 @@ final class TimelineCanvas: NSView {
         context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
         context.addPath(shade)
         context.fillPath()
+        for key in clip.keys {
+            let x = full.minX + CGFloat(key.t * editor.project.rate.fps * editor.zoom), y = r.maxY - 9
+            guard x >= r.minX - 1, x <= r.maxX + 1 else { continue }
+            let diamond = CGMutablePath()
+            diamond.addLines(between: [CGPoint(x: x - 5, y: y), CGPoint(x: x, y: y - 5), CGPoint(x: x + 5, y: y), CGPoint(x: x, y: y + 5)])
+            diamond.closeSubpath()
+            context.addPath(diamond)
+            context.setFillColor(NSColor.white.cgColor)
+            context.setStrokeColor(NSColor.black.cgColor)
+            context.drawPath(using: .fillStroke)
+        }
         // The name stays readable while the clip's start is scrolled out of view.
         if seen.width > 20 {
             let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? (clip.adjustment ? "Adjustment" : clip.frozen ? "Freeze  " + (media?.name ?? "") : media?.name ?? "")

@@ -55,6 +55,9 @@ final class Preview {
 
     // MARK: Project
 
+    /// Opened files are known by their path, and another file may be there now.
+    func forget() { (sources, built) = ([:], nil) }
+
     func sync(_ project: Project) {
         self.project = project
         if frame > project.duration { frame = project.duration }
@@ -213,6 +216,10 @@ extension Project {
                 p.tracks[t].clips[c].text?.size *= scale
                 p.tracks[t].clips[c].motion?.x *= scale
                 p.tracks[t].clips[c].motion?.y *= scale
+                for k in p.tracks[t].clips[c].keys.indices {
+                    p.tracks[t].clips[c].keys[k].x *= scale
+                    p.tracks[t].clips[c].keys[k].y *= scale
+                }
             }
         }
         return p

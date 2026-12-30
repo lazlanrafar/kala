@@ -117,6 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before a project is open: undo could still bring a clip back.
+        if ProcessInfo.processInfo.environment["GOENTING_PROJECT"] == nil { try? home.store.sweep(Reverser.shared.folder) }
         Footage.shared.exporting = { [exporter] in exporter.progress != nil }
         if let path = ProcessInfo.processInfo.environment["GOENTING_PROJECT"] { editor.open(URL(filePath: path)) }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [editor] event in

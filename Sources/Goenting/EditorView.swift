@@ -72,6 +72,7 @@ struct EditorView: View {
             .padding(24)
             .interactiveDismissDisabled()
         }
+        .sheet(item: Binding(get: { Footage.shared.tidying }, set: { Footage.shared.tidying = $0 })) { TidyView(editor: editor, footage: .shared, request: $0) }
         .sheet(isPresented: Binding(get: { editor.cropping != nil }, set: { if !$0 { editor.cropping = nil } })) {
             if let clip = editor.cropping.flatMap(editor.project.clip) { CropView(editor: editor, clip: clip) }
         }

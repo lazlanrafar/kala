@@ -15,6 +15,7 @@ extension Effect.Kind {
         case .pixelate: "Pixelate"
         case .flash: "Flash"
         case .chromaKey: "Green Screen"
+        case .cutout: "Cut Out Person"
         case .scribble: "Scribble"
         }
     }
@@ -42,7 +43,7 @@ struct EffectMoment {
         let time = Double(frame) / rate.fps, progress = Self.progress(frame, duration)
         (self.time, seconds, step) = (time, clip.seconds(at: frame, rate), clip.speed / rate.fps)
         scribbles = Array(effects.filter { $0.kind == .scribble }.enumerated())
-        source = effects.filter { $0.kind == .chromaKey || $0.kind == .pixelate }
+        source = effects.filter { [.chromaKey, .cutout, .pixelate].contains($0.kind) }
         var zoom = SIMD2(1.0, 1.0), centre = SIMD2(0.5, 0.5), shift = SIMD2(0.0, 0.0)
         for e in effects {
             let time = e.held?.time ?? time, progress = e.held?.progress ?? progress
@@ -65,7 +66,7 @@ struct EffectMoment {
                 shift.y += size * down
             case .shrink: shrink *= 1 - 0.8 * e.amount * Self.ease(progress)
             case .flash where time >= 0: flash = max(flash, e.amount * max(0, 1 - time / 0.35))
-            case .flash, .pixelate, .chromaKey, .scribble: break
+            case .flash, .pixelate, .chromaKey, .cutout, .scribble: break
             }
         }
         let size = 1 / zoom, corner = simd_clamp(centre - size / 2 + shift * size, .zero, 1 - size)
@@ -81,7 +82,7 @@ struct EffectMoment {
 
     /// The source with green screen and pixelate, in its own size and place.
     private func prepared(_ image: CIImage) -> CIImage {
-        let ready = source.reduce(image) { $1.kind == .chromaKey ? $1.keyed($0) : $1.pixelated($0) }
+        let ready = source.reduce(image) { $1.kind == .chromaKey ? $1.keyed($0) : $1.kind == .cutout ? $1.cutOut($0) : $1.pixelated($0) }
         return draw(under: true, on: ready, image.extent, .identity).cropped(to: image.extent)
     }
 
@@ -137,6 +138,24 @@ extension Effect {
             .samplingNearest()
             .transformed(by: CGAffineTransform(scaleX: block, y: block).concatenating(corner.inverted()))
             .cropped(to: area).composited(over: image)
+    }
+
+    /// Only the people of the picture. Every frame is looked at on its own, so preview, stills and export are the same.
+    func cutOut(_ image: CIImage) -> CIImage {
+        let box = image.extent, find = CIFilter.personSegmentation()
+        (find.inputImage, find.qualityLevel) = (image.transformed(by: CGAffineTransform(translationX: -box.minX, y: -box.minY)), 1)
+        guard let mask = find.outputImage, mask.extent.width > 0, !mask.extent.isInfinite else { return image }
+        let size = CGAffineTransform(translationX: -mask.extent.minX, y: -mask.extent.minY)
+            .concatenating(CGAffineTransform(scaleX: box.width / mask.extent.width, y: box.height / mask.extent.height)).concatenating(CGAffineTransform(translationX: box.minX, y: box.minY))
+        // More strength takes more of the soft edge away.
+        let edge = CIFilter.colorMatrix(), clamp = CIFilter.colorClamp(), from = 0.1 + amount * 0.6, slope = 1 / 0.2
+        edge.inputImage = mask.transformed(by: size).cropped(to: box)
+        (edge.rVector, edge.gVector, edge.bVector) = (CIVector(x: slope, y: 0, z: 0), CIVector(x: slope, y: 0, z: 0), CIVector(x: slope, y: 0, z: 0))
+        edge.biasVector = CIVector(x: -from * slope, y: -from * slope, z: -from * slope, w: 0)
+        clamp.inputImage = edge.outputImage
+        let blend = CIFilter.blendWithRedMask()
+        (blend.inputImage, blend.backgroundImage, blend.maskImage) = (image, CIImage(color: .clear).cropped(to: box), clamp.outputImage)
+        return blend.outputImage ?? image
     }
 
     /// What leans towards the key colour fades out, and what stays loses its tint of it.

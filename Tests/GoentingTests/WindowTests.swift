@@ -100,6 +100,13 @@ struct WindowTests {
             if kind == "video" { editor.edit { $0.update(id) { $0.volume = 2; MotionPreset.driftIn.apply(to: &$0, size: CGSize(width: 1920, height: 1080), canvas: CGSize(width: 1920, height: 1080), rate: .r30) } } }
             for tab in tabs { try await shot(Inspector(editor: editor, tab: tab), "inspector-\(kind)-\(tab)", 300, 760) }
         }
+        editor.edit { p in p.update(main) { $0.keys = [Key(t: 0), Key(t: 1, scale: 2)] } }
+        editor.selection = [main]
+        for tab in ["Video", "Animation"] { try await shot(Inspector(editor: editor, tab: tab), "inspector-keys-\(tab)", 300, 760) }
+        try await shot(LibraryPanel(editor: editor, memes: memes, tab: .stickers, emoji: true), "library-emoji", 420, 560)
+        let raw = (1...30).map { FootageFile(id: $0, volume: "v", path: "Footage/Bali 2026/C\(1000 + $0).MP4", taken: Date(timeIntervalSince1970: 1.78e9 + Double($0) * 20000)) }
+        let wishes = raw.map { (file: $0, folder: "Footage/Bali 2026/Pantai", name: String?.some("ombak"), problem: String?.none) }
+        try await shot(TidyView(editor: editor, footage: Footage(folder.appending(path: "home")), request: .init(files: raw, root: "Footage", plan: TidyPlan(wishes, numbered: true))), "tidy", 680, 600)
         try await shot(CropView(editor: editor, clip: p.tracks[p.mainIndex].clips[0]), "crop", 720, 640)
         editor.selection = [main, p.tracks[p.mainIndex].clips[2].id]
         try await shot(Inspector(editor: editor), "inspector-several", 300, 760)
@@ -110,7 +117,7 @@ struct WindowTests {
         defer { try? FileManager.default.removeItem(at: folder); for key in ["agentOpen", "scopesOpen"] { UserDefaults.standard.removeObject(forKey: key) } }
         let p = try project()
         func clip(_ kind: TrackKind, main: Bool = false) -> UUID { p.tracks.first { $0.kind == kind && $0.isMain == main }!.clips[0].id }
-        for width in [1124.0, 1500] {
+        for width in [1124.0, 1500] where ProcessInfo.processInfo.environment["GOENTING_WIDTH"].map({ Double($0) == width }) ?? true {
             for (name, change) in [
                 ("empty", { _ in }),
                 ("none", { $0.edit { $0 = p } }),
@@ -126,6 +133,8 @@ struct WindowTests {
                     editor.edit { $0 = p; $0.freeze(clip(.video, main: true), at: 30, for: 60) }
                     editor.edit { p in for c in p.tracks[p.mainIndex].clips.indices { p.tracks[p.mainIndex].clips[c].transition = Transition(kind: .push, seconds: 1) } }
                     editor.addAdjustment()
+                    editor.selection = [clip(.video, main: true)]
+                    editor.edit { $0.update(clip(.video, main: true)) { $0.keys = [Key(t: 0.1), Key(t: 0.5, scale: 2), Key(t: 0.9)] } }
                 }),
                 ("open", { $0.edit { $0 = p }; $0.selection = [clip(.video, main: true)] }),
             ] as [(String, (Editor) -> Void)] {

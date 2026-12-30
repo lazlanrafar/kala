@@ -6,6 +6,7 @@ struct Relinker {
     /// One note per path, next to the projects.
     var file = ProjectStore.root.appending(path: "bookmarks.json")
 
+    private func tidied() -> [TidyMover.Run] { (try? JSONDecoder().decode([TidyMover.Run].self, from: Data(contentsOf: file.deletingLastPathComponent().appending(path: "footage/tidied.json")))) ?? [] }
     private func notes() -> [String: Note] { (try? JSONDecoder().decode([String: Note].self, from: Data(contentsOf: file))) ?? [:] }
 
     private static func bytes(_ url: URL) -> Int? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int }
@@ -27,7 +28,7 @@ struct Relinker {
     /// Where missing files are now. In `folder`, or without one by their bookmark. A file with the right name but another
     /// size or length is reported in `other` and never used.
     func find(_ media: [Media], in folder: URL? = nil) async -> (found: [UUID: URL], other: [String]) {
-        let gone = media.filter(Self.missing), notes = notes()
+        let gone = media.filter(Self.missing), notes = notes(), runs = tidied(), drives = runs.isEmpty ? [:] : Volume.connected()
         var found: [UUID: URL] = [:], other: [String] = []
         if let folder {
             var candidates: [String: [URL]] = [:]
@@ -46,6 +47,7 @@ struct Relinker {
             }
         } else {
             for item in gone {
+                if let url = TidyMover.place(of: item.url, runs, drives), await fits(url, item, notes[item.url.path]) { found[item.id] = url; continue }
                 var stale = false
                 guard let note = notes[item.url.path], let mark = note.bookmark, let url = try? URL(resolvingBookmarkData: mark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
                       url.pathComponents.allSatisfy { ![".Trash", ".Trashes"].contains($0) }, await fits(url, item, note) else { continue }
@@ -95,6 +97,14 @@ extension Project {
         for i in media.indices {
             if let url = found[media[i].id] { media[i].url = url }
             if let old = media[i].reversed?.url, let url = moved[old] { media[i].reversed?.url = url }
+        }
+    }
+
+    /// The same for files that were moved, by their old path.
+    mutating func relink(moved: [String: URL]) {
+        for i in media.indices {
+            if let url = moved[media[i].url.path] { media[i].url = url }
+            if let old = media[i].reversed?.url.path, let url = moved[old] { media[i].reversed?.url = url }
         }
     }
 }

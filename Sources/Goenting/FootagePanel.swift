@@ -66,7 +66,7 @@ struct FootagePanel<Side: View>: View {
     private func choose() {
         let panel = NSOpenPanel()
         (panel.canChooseFiles, panel.canChooseDirectories, panel.allowsMultipleSelection, panel.prompt) = (false, true, true, "Add")
-        panel.message = "Goenting reads the videos, photos and sounds in this folder. It never renames, moves, changes or deletes them."
+        panel.message = "Goenting reads the videos, photos and sounds in this folder. It only reads them. They are renamed or moved when you choose Tidy Files and confirm the list."
         if panel.runModal() == .OK { panel.urls.forEach(footage.add(folder:)) }
     }
 
@@ -85,7 +85,12 @@ struct FootagePanel<Side: View>: View {
                 Divider()
                 Button("Save as Collection…") { name = footage.filter.words; naming = true }.disabled(footage.filter.isEmpty)
                 Divider()
-                Text("Your files are never renamed, moved or deleted")
+                Menu("Tidy Files") {
+                    ForEach(footage.places.filter { $0.url != nil }) { place in Button(place.name + "…") { footage.startTidying(place) } }
+                }
+                .disabled(!footage.places.contains { $0.url != nil })
+                Divider()
+                Text("Your files are never deleted, and only move when you confirm it")
                 Text("Footage the agent looks at goes to Claude as small pictures")
             }
             .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -180,7 +185,7 @@ struct FootagePanel<Side: View>: View {
         } else if footage.places.isEmpty {
             VStack(spacing: 10) {
                 Image(systemName: "folder.badge.plus").font(.system(size: 28))
-                Text("Add folders with your raw footage, also on external drives.\nYour files are only read, never renamed, moved or deleted.").multilineTextAlignment(.center)
+                Text("Add folders with your raw footage, also on external drives.\nYour files are only read, until you choose to tidy them.").multilineTextAlignment(.center)
                 Button("Add Folder…", action: choose)
             }
             .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -223,7 +228,10 @@ private struct FolderRow: View {
         }
         .help(state).accessibilityHint(state)
         .contextMenu {
-            if let url = place.url { Button("Show in Finder") { NSWorkspace.shared.open(url) } }
+            if let url = place.url {
+                Button("Show in Finder") { NSWorkspace.shared.open(url) }
+                Button("Tidy Files…") { footage.startTidying(place) }
+            }
             Button("Remove from Library") { footage.remove(place) }
         }
     }

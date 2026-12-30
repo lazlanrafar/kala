@@ -42,8 +42,10 @@ final class Reverser {
     static let shared = Reverser()
     /// 0 to 1 while a file is written.
     private(set) var progress: Double?
+    /// Also while the agent reverses, which shows no window.
+    @ObservationIgnored private(set) var busy = false
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// shortcut: files of deleted clips stay, sweep them against all projects when the folder grows large
+    /// `ProjectStore.sweep` clears it at launch.
     @ObservationIgnored var folder = ProjectStore.root.appending(path: "reversed")
 
     func start(_ editor: Editor) {
@@ -60,6 +62,8 @@ final class Reverser {
     /// Writes what is missing, then hands one change for all clips to `commit`.
     func reverse(_ clips: [Clip], _ editor: Editor, report: @escaping @MainActor (Double) -> Void = { _ in }, commit: ((inout Project) -> Void) throws -> Void) async throws {
         let file = editor.file
+        busy = true
+        defer { busy = false }
         var changes: [(clip: Clip, media: Media, sourceIn: Int, part: Reversed)] = []
         for (i, clip) in clips.enumerated() {
             let project = editor.project
@@ -88,7 +92,7 @@ final class Reverser {
         }
         try Task.checkCancellation()
         guard editor.file == file else { throw CancellationError() }
-        guard changes.allSatisfy({ change in editor.project.clip(change.clip.id).map { ($0.mediaID, $0.sourceIn, $0.sourceLength) == (change.clip.mediaID, change.clip.sourceIn, change.clip.sourceLength) } ?? false }) else {
+        guard changes.allSatisfy({ change in editor.project.media(change.clip.mediaID)?.url == change.part.url && editor.project.clip(change.clip.id).map { ($0.mediaID, $0.sourceIn, $0.sourceLength) == (change.clip.mediaID, change.clip.sourceIn, change.clip.sourceLength) } ?? false }) else {
             throw EngineError("A clip was changed meanwhile. Nothing was reversed.")
         }
         try commit { p in for c in changes { p.reverse(c.clip.id, with: c.media, sourceIn: c.sourceIn, from: c.part.from, to: c.part.to) } }

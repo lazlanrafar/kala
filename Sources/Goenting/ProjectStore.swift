@@ -164,6 +164,23 @@ struct ProjectStore {
         return (1...).lazy.map { "\(name) (\($0))" }.first { !taken($0) }!
     }
 
+    // MARK: Reversed files
+
+    /// Puts files in `folder` that no project and no older version of one uses in the Trash, a month after they were made: a deleted project may come back. When any of those cannot be read, everything stays.
+    func sweep(_ folder: URL) throws {
+        let made = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        guard !made.isEmpty else { return }
+        struct Used: Decodable { struct Media: Decodable { var url: URL }; var media: [Media]? }
+        var broken: (any Error)?
+        guard let all = files.enumerator(at: self.folder, includingPropertiesForKeys: nil, errorHandler: { broken = $1; return false }) else { return }
+        var used: Set<String> = []
+        for case let file as URL in all where file.pathExtension == "json" {
+            used.formUnion((try JSONDecoder().decode(Used.self, from: Data(contentsOf: file)).media ?? []).map(\.url.lastPathComponent))
+        }
+        if let broken { throw broken }
+        for file in made where !used.contains(file.lastPathComponent) && date(file).map({ Date.now.timeIntervalSince($0) > 30 * 86400 }) == true { try trash(file) }
+    }
+
     // MARK: Cover
 
     /// Draws the first visible frame when the project is newer than its cover. Returns whether the cover changed.

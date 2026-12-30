@@ -128,7 +128,7 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     static func adjusted(_ layer: Layer, _ under: CIImage, on canvas: CGRect, at frame: Int, _ rate: FrameRate) -> CIImage {
         let opacity = layer.clip.moved(at: frame - layer.clip.start, rate).opacity
         var solid = layer
-        (solid.clip.opacity, solid.clip.fadeIn, solid.clip.fadeOut, solid.clip.motion) = (1, 0, 0, nil)
+        (solid.clip.opacity, solid.clip.fadeIn, solid.clip.fadeOut, solid.clip.motion, solid.clip.keys) = (1, 0, 0, nil, [])
         return draw(solid, under, on: canvas, at: frame, rate).composited(over: CIImage(color: .black).cropped(to: canvas)).faded(opacity)
     }
 }

@@ -26,7 +26,7 @@ extension Project {
 
         // Empty picture.
         var end = 0, bare: [Range<Int>] = []
-        for clip in pictures.flatMap(\.clips).filter({ $0.opacity > 0 }).sorted(by: { $0.start < $1.start }) {
+        for clip in pictures.flatMap(\.clips).filter(\.visible).sorted(by: { $0.start < $1.start }) {
             if clip.start > end { bare.append(end..<clip.start) }
             end = max(end, clip.end)
         }
@@ -61,10 +61,10 @@ extension Project {
         if ratio == .vertical {
             // Buttons and descriptions of the apps cover these parts.
             let size = ratio.size, height = size.height
-            add(.warn, texts.filter { clip in
+            add(.warn, texts.filter { $0.stops.contains { clip in
                 let box = clip.text?.extent ?? .zero, half = box.height * clip.scale / 2, middle = height / 2 - clip.y
                 return middle + half > height * 0.65 + 2 || middle - half < height * 0.14 - 2 || abs(clip.x) + box.width * clip.scale / 2 > size.width * 0.44
-            }, "A text sits where TikTok or Reels may cover it", "texts sit where TikTok or Reels may cover them")
+            } }, "A text sits where TikTok or Reels may cover it", "texts sit where TikTok or Reels may cover them")
         }
 
         // Repeated footage.
@@ -89,7 +89,7 @@ extension Project {
         add(.warn, pictures.flatMap(\.clips).filter { clip in
             guard let media = clip.mediaID.flatMap({ files[$0] }), media.width > 0 else { return false }
             let kept = (clip.crop ?? Crop()).kept(of: CGRect(x: 0, y: 0, width: media.width, height: media.height))
-            return min(ratio.size.width / kept.width, ratio.size.height / kept.height) * clip.scale > 1.3
+            return min(ratio.size.width / kept.width, ratio.size.height / kept.height) * clip.stops.map(\.scale).max()! > 1.3
         }, "A picture is enlarged so much that it looks soft", "pictures are enlarged so much that they look soft")
         return result.sorted { ($0.level == .stop ? 0 : 1, $0.frame) < ($1.level == .stop ? 0 : 1, $1.frame) }
     }
@@ -98,7 +98,7 @@ extension Project {
 extension Project {
     /// What a viewer sees as one shot. A plain split is no cut, a change of size, colour or effect is.
     func shots() -> [Range<Int>] {
-        let layers = tracks.filter { $0.kind == .video && !$0.hidden }.map { $0.clips.filter { $0.opacity > 0 && !$0.adjustment } }
+        let layers = tracks.filter { $0.kind == .video && !$0.hidden }.map { $0.clips.filter { $0.visible && !$0.adjustment } }
         let edges = Set(layers.joined().flatMap { [$0.start, $0.end] }).sorted()
         var result: [(range: Range<Int>, clip: Clip)] = []
         for (from, to) in zip(edges, edges.dropFirst()) {
@@ -109,9 +109,9 @@ extension Project {
                 (before.id, before.start, before.duration, before.sourceIn, before.volume, before.fadeIn, before.fadeOut) = (top.id, top.start, top.duration, top.sourceIn, top.volume, top.fadeIn, top.fadeOut)
                 // The parts of a split move carry on from each other.
                 let (a, b) = (last.clip.moved(at: from - last.clip.start, rate), top.moved(at: from - top.start, rate))
-                if var move = before.motion, let next = top.motion, abs(a.scale - b.scale) + abs(a.rotation - b.rotation) + abs(a.opacity - b.opacity) < 0.001, abs(a.x - b.x) + abs(a.y - b.y) < 0.1 {
-                    (move.into, move.seconds) = (next.into, next.seconds)
-                    before.motion = move
+                if (before.motion != nil) == (top.motion != nil), before.keys.isEmpty == top.keys.isEmpty, before.motion != nil || !top.keys.isEmpty, abs(a.scale - b.scale) + abs(a.rotation - b.rotation) + abs(a.opacity - b.opacity) < 0.001, abs(a.x - b.x) + abs(a.y - b.y) < 0.1 {
+                    if let next = top.motion { before.motion?.into = next.into; before.motion?.seconds = next.seconds }
+                    before.keys = top.keys
                 }
                 before.transition = top.transition
                 if runsOn && before == top { result[result.count - 1].range = last.range.lowerBound..<to; continue }

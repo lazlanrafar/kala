@@ -189,6 +189,7 @@ extension Project {
         if source(right) != nil { low = max(low, -Int(Double(right.sourceIn) / right.speed)) }
         let d = min(max(delta, low), high)
         left.duration += d
+        right.shiftKeys(-d, rate)
         right.start += d
         right.duration -= d
         if source(right) != nil { right.sourceIn = max(0, right.sourceIn + Int((Double(d) * right.speed).rounded())) }
@@ -217,6 +218,7 @@ extension Project {
                 let lost = min(-clip.start, clip.duration - 1)
                 clip.sourceIn += Int((Double(lost) * clip.speed).rounded())
                 clip.duration -= lost
+                clip.shiftKeys(-lost, rate)
             }
             clip.start = max(0, clip.start)
             return (clip: clip, track: item.track)
@@ -343,7 +345,7 @@ extension Project {
             let sees = tracks[t].kind != .audio, hears = tracks[t].kind != .text
             update(clip.id) { c in
                 if which.contains(.placement), sees, !model.audioOnly, !c.adjustment, !model.adjustment {
-                    (c.scale, c.x, c.y, c.rotation, c.opacity, c.mirrored, c.motion) = (model.scale, model.x, model.y, model.rotation, model.opacity, model.mirrored, model.motion)
+                    (c.scale, c.x, c.y, c.rotation, c.opacity, c.mirrored, c.motion, c.keys) = (model.scale, model.x, model.y, model.rotation, model.opacity, model.mirrored, model.motion, model.keys)
                     if c.text == nil { c.crop = model.crop }
                 }
                 if which.contains(.color), sees { (c.look, c.grade) = (model.look, model.grade) }
@@ -404,7 +406,7 @@ extension Project {
         (plain.fadeIn, plain.fadeOut) = (0, 0)
         var still = plain.moved(at: into, rate)
         (still.id, still.start, still.duration, still.sourceIn, still.frozen, still.volume) = (UUID(), frame, max(1, duration), clip.source(at: into), true, 0)
-        still.motion = nil
+        (still.motion, still.keys) = (nil, [])
         for e in still.effects.indices where still.effects[e].held == nil { still.effects[e].held = Effect.Held(time: Double(into) / rate.fps, progress: EffectMoment.progress(into, clip.duration)) }
         // Detached sound waits with its picture. At the first frame there is nothing to cut, and it follows like in any other edit.
         let later = into > 0 && linked ? sounds(of: [id]).filter { $0.id != id && $0.end > frame }.map { sound -> (clip: Clip, track: UUID?) in

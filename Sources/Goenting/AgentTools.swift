@@ -140,6 +140,13 @@ final class AgentTools {
             ("crop", .array(.number(0...0.95, ""), 4...4, "Shares cut off: [left, top, right, bottom]. What stays fits the canvas. Zeros remove it"), false), ("volume", .number(0...4, "1 is as recorded"), false),
             ("motion", .string("Replaces the move of the clip", options: MotionPreset.allCases.map(\.rawValue)), false),
         ] + bare(textStyle))),
+        Tool(name: "set_keyframes", label: "Animating", about: "Replaces the keyframes of clips, for moves with more than a start and an end. The clip moves from one to the next. An empty list removes them.", input: list("clips", [
+            ("clip", clip, true), ("keys", .array(.object([
+                ("at", .number(seconds, "Timeline second inside the clip"), true), ("scale", .number(0.01...10, "This and the next: default as in the key before"), false),
+                ("x", .number(-10000...10000, ""), false), ("y", .number(-10000...10000, ""), false), ("rotation", .number(-3600...3600, ""), false), ("opacity", .number(0...1, ""), false),
+                ("ease", .string("To the next key. Default linear", options: Motion.Ease.allCases.map(\.rawValue)), false),
+            ]), 0...60, "In order of time"), true),
+        ])),
         Tool(name: "set_color", label: "Grading", about: "Colour of video and image clips. Only the given fields change. 1 is neutral for contrast, saturation and gain, 0 for the rest.", input: list("clips", [
             ("clip", clip, true), ("look", .string("A ready-made style", options: Look.allCases.map(\.rawValue)), false),
             ("temperature", .number(-1...1, "Higher is warmer"), false), ("tint", .number(-1...1, ""), false),
@@ -151,7 +158,7 @@ final class AgentTools {
         Tool(name: "set_effects", label: "Adding effects", about: "Replaces the effects of video and image clips; an empty list clears them. "
             + "An effect covers its whole clip from its start, so split first to use it on a part. "
             + "punchIn: quick zoom to a point, then held. slowZoom: even push. stretch: squashed wide, for a joke. shrink: gets smaller on black. "
-            + "shake. pixelate: hides a fixed area. flash: white at the start. chromaKey: removes a green screen. scribble: hand-drawn scratches that follow the largest face, or stay at x and y.", input: list("clips", [
+            + "shake. pixelate: hides a fixed area. flash: white at the start. chromaKey: removes a green screen. cutout: keeps only the people, to put them over another picture. scribble: hand-drawn scratches that follow the largest face, or stay at x and y.", input: list("clips", [
             ("clip", clip, true), ("effects", .array(.object([
                 ("kind", .string("", options: Effect.Kind.allCases.map(\.rawValue)), true),
                 ("amount", .number(0...1, "Strength. Default 0.5; punchIn at 0.5 zooms to 2x, a normal emphasis is 0.1 to 0.15"), false),
@@ -244,6 +251,7 @@ final class AgentTools {
             case "split_clips": return try edit("Split", items, split)
             case "delete_clips": return try edit("Deleted", (input["clips"] as! [String]).map { ["clip": $0] }, delete)
             case "set_speed": return try edit("Changed the speed of", items, speed)
+            case "set_keyframes": return try edit("Animated", items, keyframes)
             case "set_transitions": return try edit("Set the transition of", items, transition)
             case "freeze_frames": return try edit("Froze", items, freeze)
             case "reverse_clips": return try await reverse(input["clips"] as! [String])
@@ -388,6 +396,7 @@ final class AgentTools {
             // Rounding of a sped-up clip can sit one frame past the end of the file.
             let end = min(clip.sourceIn + clip.sourceLength, max(p.frames(media), clip.sourceIn + 1))
             let range = try range(p, media, item, clip.sourceIn..<end)
+            new.shiftKeys(Int((Double(clip.sourceIn - range.lowerBound) / clip.speed).rounded()), p.rate)
             (new.sourceIn, new.duration) = (range.lowerBound, max(1, Int((Double(range.count) / clip.speed).rounded())))
         } else {
             guard let duration = frame(item["duration"], in: p), item.count == 2 else { throw AgentError("Clip \(clip.id.short) has no source range. Give only its duration.") }
@@ -454,6 +463,24 @@ final class AgentTools {
         let (_, clip) = try writable(p, item)
         guard isTimed(p, clip) else { throw AgentError("Clip \(clip.id.short) has no speed. Use trim_clips to change its duration.") }
         p.setSpeed(clip.id, item["speed"] as! Double)
+        return clip.id
+    }
+
+    private func keyframes(_ p: inout Project, _ item: Item) throws -> UUID? {
+        var (t, clip) = try writable(p, item)
+        guard p.tracks[t].kind != .audio, !clip.adjustment else { throw AgentError("Clip \(clip.id.short) has no place on the picture.") }
+        var last = Key(t: 0, scale: clip.scale, x: clip.x, y: clip.y, rotation: clip.rotation, opacity: clip.opacity), keys: [Key] = []
+        for k in item["keys"] as! [Item] {
+            let at = frame(k["at"], in: p)!
+            guard clip.start <= at, at < clip.end else { throw AgentError("Clip \(clip.id.short) runs from \(sec(clip.start, p)) to \(sec(clip.end, p)), so it has no frame at \(sec(at, p)).") }
+            last.t = Double(at - clip.start) / p.rate.fps
+            for (name, path) in [("scale", \Key.scale), ("x", \.x), ("y", \.y), ("rotation", \.rotation), ("opacity", \.opacity)] { if let v = k[name] as? Double { last[keyPath: path] = v } }
+            last.ease = (k["ease"] as? String).flatMap(Motion.Ease.init) ?? .linear
+            guard keys.last.map({ $0.t < last.t }) ?? true else { throw AgentError("The keys must be in order of time, each at its own frame.") }
+            keys.append(last)
+        }
+        (clip.keys, clip.motion) = (keys, nil)
+        p.update(clip.id) { $0 = clip }
         return clip.id
     }
 
@@ -533,6 +560,7 @@ final class AgentTools {
         }
         if p.tracks[t].kind == .audio, item.count > (item["volume"] == nil ? 1 : 2) { throw AgentError("Clip \(clip.id.short) is audio. Only its volume can change.") }
         if clip.adjustment, ["x", "y", "scale", "rotation", "mirrored", "motion"].contains(where: { item[$0] != nil }) { throw AgentError("Clip \(clip.id.short) is an adjustment layer. It has no place of its own, only opacity, colour and effects.") }
+        if !clip.keys.isEmpty, ["x", "y", "scale", "rotation", "opacity"].contains(where: { item[$0] != nil }) { throw AgentError("Clip \(clip.id.short) has keyframes, which set its place. Change them with set_keyframes.") }
         for (key, path) in [("x", \Clip.x), ("y", \.y), ("scale", \.scale), ("rotation", \.rotation), ("opacity", \.opacity)] {
             if let value = item[key] as? Double { clip[keyPath: path] = value }
         }
@@ -870,6 +898,16 @@ final class AgentTools {
         where clip[keyPath: path] != plain[keyPath: path] { d[key] = Self.short(clip[keyPath: path]) }
         if clip.mirrored { d["mirrored"] = true }
         if clip.motion != nil { d["motion"] = MotionPreset.of(clip)?.rawValue ?? "own" }
+        if !clip.keys.isEmpty {
+            d["motion"] = nil
+            d["keys"] = clip.keys.map { k -> Item in
+                var d: Item = ["at": Self.short(p.rate.time(clip.start).seconds + k.t), "scale": Self.short(k.scale), "x": Self.short(k.x), "y": Self.short(k.y)]
+                if k.rotation != 0 { d["rotation"] = Self.short(k.rotation) }
+                if k.opacity != 1 { d["opacity"] = Self.short(k.opacity) }
+                if k.ease != .linear { d["ease"] = k.ease.rawValue }
+                return d
+            }
+        }
         if clip.audioOnly { d["sound_only"] = true }
         if clip.adjustment { d["adjustment_layer"] = true }
         if clip.frozen { d["frozen"] = true }

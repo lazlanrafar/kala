@@ -100,6 +100,20 @@ final class Editor {
         }
     }
 
+    /// Files have new places on disk. Every step of the history gets them too: undo must not bring back a path where nothing is.
+    func moved(_ places: [String: URL]) {
+        guard !places.isEmpty else { return }
+        for i in undoStack.indices { undoStack[i].before.relink(moved: places) }
+        for i in redoStack.indices { redoStack[i].before.relink(moved: places) }
+        var next = project
+        next.relink(moved: places)
+        guard next != project else { return }
+        lastEdit = nil
+        preview.forget()
+        apply(next)
+        saveNow()
+    }
+
     func undo() {
         guard let step = undoStack.popLast() else { return }
         redoStack.append((project, step.turn))
@@ -280,14 +294,35 @@ final class Editor {
         if let next = forward ? frames.first(where: { $0 > now }) : frames.last(where: { $0 < now }) { preview.seek(next) }
     }
 
+    /// Moves and sizes of a clip with keyframes go into the one at the playhead.
     func updateSelection(_ key: String, _ change: (inout Clip) -> Void) {
-        let ids = selection
+        // A move of a clip with keys belongs to one frame, and a running playhead would add a key at each.
+        if preview.isPlaying, project.tracks.contains(where: { $0.clips.contains { selection.contains($0.id) && $0.moves(change) } }) { preview.togglePlay() }
+        let ids = selection, now = preview.frame
         edit(key) { p in
+            let rate = p.rate
             // One pass over the tracks: looking up each clip is slow with thousands selected.
             for t in p.tracks.indices where !p.tracks[t].locked {
-                for c in p.tracks[t].clips.indices where ids.contains(p.tracks[t].clips[c].id) { change(&p.tracks[t].clips[c]) }
+                for c in p.tracks[t].clips.indices where ids.contains(p.tracks[t].clips[c].id) {
+                    let into = now - p.tracks[t].clips[c].start
+                    p.tracks[t].clips[c].change(at: into, rate, change)
+                }
             }
         }
+    }
+
+    /// The place of a clip at the playhead, as the player shows it. Only a clip with keys follows the playhead, and only while it stands still.
+    func atPlayhead(_ clip: Clip) -> Clip {
+        guard !clip.keys.isEmpty else { return clip }
+        return clip.placed(at: preview.isPlaying ? 0 : min(max(preview.frame - clip.start, 0), clip.duration - 1), project.rate)
+    }
+
+    /// Adds a keyframe at the playhead, or takes the one there away.
+    func toggleKey(_ clip: Clip) {
+        let into = preview.frame - clip.start
+        guard (0..<clip.duration).contains(into) else { return }
+        let rate = project.rate
+        edit { $0.update(clip.id) { $0.key(at: into, rate) == nil ? $0.addKey(at: into, rate) : $0.removeKey(at: into, rate) } }
     }
 
     /// Whether any selected clip can be changed.

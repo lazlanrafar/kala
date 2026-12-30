@@ -35,4 +35,19 @@ struct LiveAgentTests {
         print("LIVE exported \(result.bytes) bytes, \(made) s")
         #expect(abs(made - p.rate.time(p.duration).seconds) < 0.05)
     }
+
+    /// Keyframes, and tidying that only suggests.
+    @Test func animatesAndSuggestsFolders() async throws {
+        UserDefaults.standard.register(defaults: ["claudeConfigDir": ProcessInfo.processInfo.environment["GOENTING_AGENT"]!])
+        let editor = Editor(file: FileManager.default.temporaryDirectory.appending(path: "live-\(UUID().uuidString).json"))
+        editor.addText(TextStyle(string: "Bali", size: 200))
+        let session = AgentSession(editor: editor), start = Date(), id = editor.project.tracks[0].clips[0].id
+        session.send("Buat teks Bali masuk dari kiri dalam 0,5 detik, diam di tengah sampai detik 2, lalu keluar ke kanan sambil membesar jadi 2x sampai akhir. Pakai keyframe.")
+        while editor.agent.status != .idle, Date().timeIntervalSince(start) < 120 { try await Task.sleep(for: .milliseconds(200)) }
+        session.stop()
+        for m in editor.agent.messages { print("LIVE \(m.role): \(m.text.replacing("\n", with: " "))") }
+        let clip = try #require(editor.project.clip(id)), at = { (f: Int) in clip.placed(at: f, editor.project.rate) }
+        print("LIVE \(Int(Date().timeIntervalSince(start))) s, \(clip.keys)")
+        #expect(clip.keys.count >= 4 && at(0).x < -500 && abs(at(30).x) < 1 && at(89).x > 500 && at(89).scale > 1.8)
+    }
 }

@@ -23,7 +23,7 @@ agent (MCP) ----+
 | Kendali agent | Server MCP lokal di dalam app (`AgentServer`), dijalankan lewat Claude Code (`AgentSession`) | Ada |
 | Cursor agent | Lapisan Core Animation di atas jendela (`AgentCursor`) | Ada |
 | Pelacakan wajah | Vision (`FaceTrack`) | Ada |
-| Mask orang (cutout) | Vision | Rencana |
+| Mask orang (cutout) | Core Image `personSegmentation`, per frame | Ada |
 | Transkrip dan caption | `whisper-cli` (`Transcriber`) | Ada |
 | Warna | Kernel Metal 32-bit, konversi log kamera, LUT (`Color`) | Ada |
 | Suara dan loudness | Audio tap, BS.1770 (`Loudness`) | Ada |
@@ -51,7 +51,12 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Reverse (`Reverse.swift`) menulis file baru yang diputar mundur ke folder `reversed`, karena macOS tidak bisa memutar mundur di dalam komposisi. Reverse lagi memakai file aslinya.
 - Crop dihitung sebagai bagian dari gambar. Yang tersisa dipaskan lagi ke kanvas.
 - Adjustment layer adalah clip tanpa gambar. Warna, filter, dan efeknya mengenai semua gambar di bawahnya, bukan teks.
+- Keyframe (`Clip.keys`) menggantikan nilai clip dan `motion` selama ada. Waktunya dihitung dari awal clip dalam detik, dan ikut bergeser saat clip dipotong. Mengubah clip di player atau inspector menulis ke keyframe di playhead (`Clip.change`).
 - Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
+
+**Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
+
+File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka (`ProjectStore.sweep`).
 
 ## Aturan antar bagian
 
@@ -71,8 +76,9 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 
 ## Batas saat ini
 
-- Merapikan footage hanya lewat tag dan koleksi di app. File di drive tidak dipindah atau diganti nama.
+- Merapikan file hanya memindahkan di drive yang sama. Folder yang kosong setelahnya tidak dihapus.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
-- Keyframe bebas, cutout orang, dan sticker selain meme belum ada. Emoji bisa diketik sebagai teks.
+- Keyframe mengatur posisi, ukuran, putaran, dan opacity. Warna dan efek belum bisa. Titiknya belum bisa digeser di timeline.
+- Cutout hanya mengenali orang, bukan benda.
 - Suara tidak ikut melebur di transisi. Pakai fade in dan fade out.
 - Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.

@@ -65,7 +65,7 @@ struct TextStyle: Codable, Hashable {
 
 /// A visual effect on one clip, for the whole clip. Split the clip to use it on a part.
 struct Effect: Codable, Hashable, Identifiable {
-    enum Kind: String, Codable, CaseIterable { case punchIn, slowZoom, stretch, shrink, shake, pixelate, flash, chromaKey, scribble }
+    enum Kind: String, Codable, CaseIterable { case punchIn, slowZoom, stretch, shrink, shake, pixelate, flash, chromaKey, cutout, scribble }
     var id = UUID()
     var kind: Kind
     /// 0 to 1.
@@ -173,6 +173,15 @@ struct Motion: Codable, Hashable {
     var into = 0.0
 }
 
+/// Place, size and opacity of a clip at one moment. Between two keys it moves from one to the next.
+struct Key: Codable, Hashable {
+    /// Seconds since the start of the clip. Below 0 after its beginning was cut off.
+    var t: Double
+    var scale = 1.0, x = 0.0, y = 0.0, rotation = 0.0, opacity = 1.0
+    /// On the way to the next key.
+    var ease = Motion.Ease.linear
+}
+
 /// How a clip comes in from the one that ends where it starts. It lies half before and half after the cut and moves nothing.
 struct Transition: Codable, Hashable {
     enum Kind: String, Codable, CaseIterable { case dissolve, black, white, wipe, slide, push, whip, zoom, blur }
@@ -226,6 +235,8 @@ struct Clip: Codable, Identifiable, Hashable {
     /// Only the sound of a video file, on an audio track.
     var audioOnly = false
     var motion: Motion?
+    /// In order of time. While there are any, they place the clip instead of its own values and `motion`.
+    var keys: [Key] = []
     /// Words of a text clip appear one by one, evenly over this many seconds. 0 shows all at once.
     var wordsOver = 0.0
     /// Shows the frame at `sourceIn` for its whole length, without sound.
@@ -416,6 +427,7 @@ struct Project: Codable, Hashable {
             if !packs(t) { clip.start += d }
             clip.duration -= d
             if source != nil { clip.sourceIn = max(0, clip.sourceIn + Int((Double(d) * clip.speed).rounded())) }
+            clip.shiftKeys(-d, rate)
         case .trailing:
             var high = Int.max / 2
             if !packs(t), c + 1 < clips.count { high = clips[c + 1].start - clip.end }
@@ -443,6 +455,7 @@ struct Project: Codable, Hashable {
             right.sourceIn = left.source(at: offset)
             right.transition = nil
             (tracks[t].clips[c].motion, right.motion) = (left.motion(from: 0, rate), left.motion(from: offset, rate))
+            right.shiftKeys(-offset, rate)
             tracks[t].clips[c].duration = offset
             tracks[t].clips.insert(right, at: c + 1)
             return (left.id, right.id)
@@ -463,6 +476,7 @@ struct Project: Codable, Hashable {
         let end = media(clip.mediaID).map { $0.kind == .image ? Int.max : max(1, frames($0) - clip.sourceIn) } ?? .max
         let source = min(clip.sourceLength, end)
         tracks[t].clips[c].speed = min(max(speed, 0.1), 10)
+        for k in tracks[t].clips[c].keys.indices { tracks[t].clips[c].keys[k].t *= clip.speed / tracks[t].clips[c].speed }
         tracks[t].clips[c].duration = max(1, Int((Double(source) / tracks[t].clips[c].speed).rounded()))
         normalize()
     }
@@ -583,6 +597,7 @@ extension Clip {
         fadeOut = try c.read(.fadeOut, fadeOut)
         audioOnly = try c.read(.audioOnly, audioOnly)
         motion = try c.decodeIfPresent(Motion.self, forKey: .motion)
+        keys = try c.read(.keys, keys)
         wordsOver = try c.read(.wordsOver, wordsOver)
         frozen = try c.read(.frozen, frozen)
         crop = try c.decodeIfPresent(Crop.self, forKey: .crop)

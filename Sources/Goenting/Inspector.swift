@@ -74,7 +74,7 @@ struct Inspector: View {
         case "Text":
             TextSection(editor: editor, style: clip.text ?? TextStyle())
             Divider()
-            transform(clip)
+            transform(editor.atPlayhead(clip))
         case "Audio":
             ValueRow("Volume", bind("volume", clip.volume) { $0.volume = $1 }, 0...4, reset: 1, units: Units(factor: 100), unit: "%")
             Text("100% is the original level. Now " + (clip.volume > 0 ? String(format: "%+.1f dB.", 20 * log10(clip.volume)) : "silent.")).foregroundStyle(Theme.dim)
@@ -84,7 +84,7 @@ struct Inspector: View {
         case "Animation": AnimationSection(editor: editor, clip: clip)
         case "Color": ColorPanel(editor: editor, clip: clip)
         case "Blend": blend(clip)
-        default: transform(clip)
+        default: transform(editor.atPlayhead(clip))
         }
     }
 
@@ -92,8 +92,9 @@ struct Inspector: View {
         HStack {
             Text("Transform").fontWeight(.semibold)
             Spacer()
+            KeyframeButtons(editor: editor, clip: clip)
             Button("Reset transform", systemImage: "arrow.counterclockwise") {
-                editor.updateSelection("reset") { $0.scale = 1; $0.x = 0; $0.y = 0; $0.rotation = 0; $0.mirrored = false }
+                editor.updateSelection("reset") { $0.scale = 1; $0.x = 0; $0.y = 0; $0.rotation = 0; $0.mirrored = false; $0.keys = [] }
             }
             .labelStyle(.iconOnly).buttonStyle(.plain)
         }
@@ -170,6 +171,29 @@ struct Inspector: View {
     }
 }
 
+/// The diamond that sets a keyframe at the playhead, and arrows to the ones beside it.
+private struct KeyframeButtons: View {
+    let editor: Editor
+    let clip: Clip
+
+    var body: some View {
+        // While playing the playhead runs, and a click would hit another frame.
+        let playing = editor.preview.isPlaying, into = playing ? -1 : editor.preview.frame - clip.start, rate = editor.project.rate
+        let frames = clip.keys.map { Int(($0.t * rate.fps).rounded()) }.filter { (0..<clip.duration).contains($0) }, here = frames.contains(into)
+        HStack(spacing: 2) {
+            if !frames.isEmpty { step("Previous keyframe", "chevron.left", frames.last { $0 < into }) }
+            Button(here ? "Remove keyframe" : "Add keyframe", systemImage: here ? "diamond.fill" : "diamond") { editor.toggleKey(clip) }
+                .foregroundStyle(here ? Theme.accent : Theme.text).disabled(!(0..<clip.duration).contains(into)).help(here ? "Remove the keyframe at the playhead" : "Add a keyframe at the playhead")
+            if !frames.isEmpty { step("Next keyframe", "chevron.right", frames.first { $0 > into }) }
+        }
+        .labelStyle(.iconOnly).buttonStyle(.plain)
+    }
+
+    private func step(_ name: String, _ icon: String, _ frame: Int?) -> some View {
+        Button(name, systemImage: icon) { if let frame { editor.preview.seek(clip.start + frame) } }.disabled(frame == nil).opacity(frame == nil ? 0.3 : 1)
+    }
+}
+
 struct ValueRow: View {
     let name: String
     @Binding var value: Double
@@ -234,7 +258,17 @@ private struct AnimationSection: View {
                 .buttonStyle(.plain).accessibilityAddTraits(preset == chosen ? .isSelected : [])
             }
         }
-        if let motion = clip.motion {
+        if !clip.keys.isEmpty {
+            Divider()
+            Text("\(clip.keys.count) keyframe\(clip.keys.count == 1 ? "" : "s")").fontWeight(.semibold)
+            Picker("Between them", selection: Binding(get: { clip.keys[0].ease }, set: { ease in editor.updateSelection("key-ease") { for k in $0.keys.indices { $0.keys[k].ease = ease } } })) {
+                Text("Even").tag(Motion.Ease.linear)
+                Text("Slow down").tag(Motion.Ease.easeOut)
+                Text("Slow start and end").tag(Motion.Ease.easeInOut)
+            }
+            Text("Move the playhead, then drag the clip in the player or change its values. The diamond beside Transform adds and removes keyframes. A move above replaces them.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            Button("Remove All Keyframes") { let shown = editor.atPlayhead(clip); editor.edit { $0.update(clip.id) { $0 = shown; $0.keys = [] } } }
+        } else if let motion = clip.motion {
             Divider()
             Text("End of the move").fontWeight(.semibold)
             ValueRow("Scale", end(\.scale), 0.01...4, reset: clip.scale, units: Units(factor: 100), unit: "%")

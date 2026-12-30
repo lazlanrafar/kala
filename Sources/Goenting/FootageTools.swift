@@ -17,9 +17,15 @@ enum FootageTools {
             ])),
         .init(name: "view_footage", label: "Looking at footage", about: "Shows found moments in one picture with their ids.", input: .object([("moments", moments, true)])),
         .init(name: "import_footage", label: "Importing", about: "Adds the files of moments to the library. Returns media ids and source times for add_clips.", input: .object([("moments", moments, true)])),
-        .init(name: "tag_footage", label: "Tagging", about: "Tags files, or saves a search as a collection. Files on disk are never renamed, moved or deleted.", input: .object([
+        .init(name: "tag_footage", label: "Tagging", about: "Tags files, or saves a search as a collection. Nothing changes on disk.", input: .object([
             ("files", .array(.number(1...1e15, ""), 1...500, "File ids"), false), ("tags", .array(.string(""), 1...20, ""), false), ("remove", .bool("Take the tags off"), false),
             ("collection", .string("Name. The next fields are its search"), false), ("words", .string(""), false), ("tag", .string(""), false), ("kind", kind, false), ("speech", .bool(""), false),
+        ])),
+        .init(name: "suggest_tidying", label: "Planning folders", about: "Suggests new folders and names for files on the user's drive. Opens a list that the user confirms or refuses: you cannot move files yourself, and files are never deleted.", input: .object([
+            ("files", .array(.object([
+                ("file", .number(1...1e15, "File id"), true), ("folder", .string("Below the user's footage folder, such as Bali/Pantai. Default: the same folder"), false),
+                ("name", .string("Without ending. Files with the same name get numbers. Default: the old name"), false),
+            ]), 1...2000, ""), true),
         ])),
     ]
 
@@ -30,8 +36,32 @@ enum FootageTools {
         case "view_footage": return try await view(ids(input["moments"]), footage)
         case "import_footage": return try await take(ids(input["moments"]), editor, footage)
         case "tag_footage": return try tidy(input, editor, footage)
+        case "suggest_tidying": return try suggest(input["files"] as! [Item], editor, footage)
         default: return nil
         }
+    }
+
+    private static func suggest(_ items: [Item], _ editor: Editor, _ footage: Footage) throws -> ToolResult {
+        footage.refresh()
+        guard footage.tidying == nil else { throw AgentError("The user is still looking at a list. Wait for their answer.") }
+        let known = Dictionary(uniqueKeysWithValues: try footage.open().rows("SELECT \(FootageStore.fields) FROM file f WHERE gone = 0") { FootageStore.file($0) }.map { ($0.id, $0) })
+        var seen: Set<Int> = [], named: [String: Int] = [:]
+        for item in items { if let name = item["name"] as? String { named[((item["folder"] as? String ?? "") + "/" + TidyPlan.safe(name)).lowercased(), default: 0] += 1 } }
+        func parts(_ folder: String) -> [String] { folder.split(separator: "/").map { TidyPlan.safe(String($0)) } }
+        let wishes = try items.map { item -> (file: FootageFile, folder: String, name: String?, problem: String?) in
+            let id = Int(item["file"] as! Double)
+            guard let file = known[id], seen.insert(id).inserted else { throw AgentError("File \(id) does not exist, or is in the list twice. Call search_footage for the current ids.") }
+            guard let place = footage.places.filter({ $0.volume == file.volume && ($0.path.isEmpty || file.path.hasPrefix($0.path + "/")) }).max(by: { $0.path.count < $1.path.count }), place.url != nil
+            else { throw AgentError("\(file.name) is on a drive that is not connected.") }
+            let folder = (item["folder"] as? String).map { ([place.path] + parts($0)).filter { !$0.isEmpty }.joined(separator: "/") } ?? (file.path as NSString).deletingLastPathComponent
+            return (file, folder, (item["name"] as? String).map(TidyPlan.safe), nil)
+        }
+        let occupied = Set(wishes.map(\.file.volume)).reduce(into: Set<String>()) { $0.formUnion(footage.occupied(on: $1)) }
+        let plan = TidyPlan(wishes, numbered: named.values.contains { $0 > 1 }, occupied: occupied)
+        guard !plan.ready.isEmpty else { throw AgentError(plan.moves.first?.problem ?? "Every file is already in that place.") }
+        footage.tidying = Footage.Tidying(files: wishes.map(\.file), root: "", plan: plan)
+        editor.agent.messages.append(AgentMessage(role: .action, text: "Suggested new places for \(plan.ready.count) files"))
+        return ToolResult(text: "The user now sees the list of \(plan.ready.count) files and decides. Nothing has moved. Do not say that files were moved.")
     }
 
     private static func ids(_ value: Any?) -> [Int] { (value as? [Double] ?? []).map { Int($0) } }

@@ -115,9 +115,9 @@ private struct TransformBox: View {
     var body: some View {
         GeometryReader { area in
             let ratio = area.size.width / editor.project.ratio.size.width
-            if let clip = editor.selected, clip.start <= editor.preview.frame, editor.preview.frame < clip.end,
+            if let clip = editor.selected.map(editor.atPlayhead), clip.start <= editor.preview.frame, editor.preview.frame < clip.end,
                !editor.preview.isPlaying, let base = baseSize(of: clip, in: editor.project) {
-                if let motion = clip.motion {
+                if clip.keys.isEmpty, let motion = clip.motion {
                     var end = clip
                     let _ = (end.scale, end.x, end.y, end.rotation) = (motion.scale, motion.x, motion.y, motion.rotation)
                     box(clip, end, base, area.size, ratio, name: "End") { change, clip in
@@ -126,7 +126,7 @@ private struct TransformBox: View {
                         clip.motion = motion
                     }
                 }
-                box(clip, clip, base, area.size, ratio, name: clip.motion == nil ? nil : "Start") { change, clip in change(&clip.x, &clip.y, &clip.scale) }
+                box(clip, clip, base, area.size, ratio, name: clip.motion == nil || !clip.keys.isEmpty ? nil : "Start") { change, clip in change(&clip.x, &clip.y, &clip.scale) }
                 if !editor.free.isEmpty { ForEach(clip.effects.filter { $0.kind == .scribble }) { ScribbleRing(editor: editor, clip: clip, effect: $0, area: area.size) } }
             }
         }

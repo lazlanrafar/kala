@@ -1,7 +1,7 @@
 import AVFoundation
 import Observation
 
-/// Footage in the user's folders, also on drives that are not connected now. Files are only read: never renamed, moved, changed or deleted.
+/// Footage in the user's folders, also on drives that are not connected now. Files are only read. They are renamed and moved when the user says so in `TidyView`, and nowhere else.
 @MainActor @Observable
 final class Footage {
     static let shared = Footage(ProjectStore.root)
@@ -38,11 +38,16 @@ final class Footage {
     @ObservationIgnored var exporting: () -> Bool = { false }
     @ObservationIgnored weak var preview: Preview?
 
+    /// The sheet for moving files is open with this.
+    var tidying: Tidying?
+
     private(set) var store: FootageStore?
     @ObservationIgnored private let root: URL
     @ObservationIgnored private var model: FootageModel?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var searching: Task<Void, Never>?
+    /// Nothing reads the folders while files are moved.
+    @ObservationIgnored private var halted = false
 
     init(_ root: URL, download: FootageDownload? = nil) {
         self.root = root
@@ -81,7 +86,7 @@ final class Footage {
     private var scanning: Task<Void, Never>?
     @discardableResult
     private func scan(_ folders: [URL]) -> Task<Void, Never>? {
-        guard scanning == nil else { return nil }
+        guard scanning == nil, !halted else { return nil }
         job?.cancel()
         now = "Looking for files"
         scanning = Task {
@@ -99,6 +104,22 @@ final class Footage {
         }
         return scanning
     }
+
+    /// Runs `move` while no file is read, then goes on.
+    func halting<T>(_ move: () async -> T) async -> T {
+        halted = true
+        await scanning?.value
+        job?.cancel()
+        await job?.value
+        let result = await move()
+        halted = false
+        refresh()
+        search()
+        work()
+        return result
+    }
+
+    var log: URL { root.appending(path: "footage/tidied.json") }
 
     func remove(_ place: Place) {
         attempt { try open().remove(folder: place.path, on: place.volume) }
@@ -126,7 +147,7 @@ final class Footage {
 
     /// Looks at every file that is new, one after the other. Stops at the end, so that drives can sleep and be ejected.
     func work() {
-        guard job == nil, scanning == nil, !paused, download.ready else { return }
+        guard job == nil, scanning == nil, !paused, !halted, download.ready else { return }
         job = Task(priority: .utility) {
             do {
                 let store = try open()
