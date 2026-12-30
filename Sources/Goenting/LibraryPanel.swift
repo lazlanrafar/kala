@@ -1,0 +1,316 @@
+import QuickLookThumbnailing
+import SwiftUI
+
+struct LibraryPanel: View {
+    let editor: Editor
+    var memes = MemeStore.shared
+    @State var tab = Tab.media
+    @State var effects = false
+    @State var footage = false
+    var library = Footage.shared
+
+    enum Tab: String, CaseIterable {
+        case media = "Media", audio = "Audio", text = "Text", stickers = "Stickers", effects = "Effects"
+        case transitions = "Transitions", captions = "Captions", filters = "Filters", adjustment = "Adjustment"
+        var icon: String {
+            switch self {
+            case .media: "play.rectangle"
+            case .audio: "music.note"
+            case .text: "textformat"
+            case .stickers: "face.smiling"
+            case .effects: "sparkles"
+            case .transitions: "rectangle.2.swap"
+            case .captions: "captions.bubble"
+            case .filters: "camera.filters"
+            case .adjustment: "slider.horizontal.3"
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(Tab.allCases, id: \.self) { item in
+                    Button { tab = item } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: item.icon).font(.system(size: 15)).frame(height: 18)
+                            Text(item.rawValue).font(.system(size: 10.5)).lineLimit(1).fixedSize()
+                        }
+                        .foregroundStyle(tab == item ? Theme.accent : Theme.text)
+                        .padding(.horizontal, 3).frame(maxWidth: 72, maxHeight: .infinity)
+                        .contentShape(.rect)
+                    }
+                    .accessibilityAddTraits(tab == item ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
+            }
+            .buttonStyle(.plain)
+            .frame(height: 46)
+            .background(Theme.header)
+            switch tab {
+            case .media:
+                if footage { FootagePanel(editor: editor, footage: library) { mediaSides } } else { MediaGrid(editor: editor, audio: false) { mediaSides } }
+            case .audio:
+                if effects {
+                    MemePanel(editor: editor, kind: .sound, store: memes) { audioSides }
+                } else {
+                    MediaGrid(editor: editor, audio: true) { audioSides }
+                }
+            case .stickers: MemePanel(editor: editor, kind: .meme, store: memes) {}
+            case .text: TextPresets(editor: editor)
+            case .filters: FilterGrid(editor: editor)
+            case .effects: EffectsPanel(editor: editor)
+            case .captions: CaptionsPanel(editor: editor)
+            default: Unavailable(name: tab.rawValue)
+            }
+        }
+    }
+
+    @ViewBuilder private var mediaSides: some View {
+        SideButton(name: "Import", active: !footage) { footage = false }
+        SideButton(name: "Footage", active: footage) { footage = true }
+    }
+
+    @ViewBuilder private var audioSides: some View {
+        SideButton(name: "Your audio", active: !effects) { effects = false }
+        SideButton(name: "Sound effects", active: effects) { effects = true }
+        if effects { Divider().padding(.vertical, 6) }
+    }
+}
+
+func fileThumbnail(_ url: URL) async -> NSImage? {
+    let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 264, height: 182), scale: 2, representationTypes: .thumbnail)
+    return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+}
+
+private struct MediaGrid<Side: View>: View {
+    let editor: Editor
+    let audio: Bool
+    @ViewBuilder let side: Side
+    @State private var missing: Set<UUID> = []
+    @State private var search = ""
+
+    var body: some View {
+        let used = Set(editor.project.tracks.flatMap(\.clips).compactMap(\.mediaID))
+        let items = editor.project.media.filter {
+            ($0.kind == .audio) == audio && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
+        }
+        HStack(spacing: 0) {
+            VStack(spacing: 2) {
+                side
+                Spacer()
+            }
+            .padding(10).frame(width: 128)
+            Rectangle().fill(.black.opacity(0.4)).frame(width: 1)
+            VStack(spacing: 10) {
+                let gone = editor.project.media.filter { missing.contains($0.id) }
+                if !gone.isEmpty {
+                    HStack {
+                        Label("\(gone.count) file\(gone.count == 1 ? " is" : "s are") missing. Moved, or on a drive that is not connected.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Spacer()
+                        Button("Find Files…") { Task { await Relinker.run(editor); look() } }
+                    }
+                }
+                HStack {
+                    Button { importPanel(editor) } label: {
+                        Label { Text("Import") } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent) }
+                            .padding(.horizontal, 12).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    TextField("Search for file names", text: $search)
+                        .textFieldStyle(.plain).padding(.horizontal, 10).frame(height: 28)
+                        .background(Theme.control, in: .rect(cornerRadius: 4))
+                }
+                if items.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: audio ? "music.note" : "film.stack").font(.system(size: 28))
+                        Text(search.isEmpty ? "Drop files here or click Import" : "No files match \"\(search)\"")
+                    }
+                    .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
+                            ForEach(items) { MediaCard(editor: editor, media: $0, used: used.contains($0.id), missing: missing.contains($0.id)) }
+                        }
+                    }
+                }
+            }
+            .padding(10)
+        }
+        .contentShape(.rect)
+        .task(id: editor.project.media) { look() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
+        .dropDestination(for: URL.self) { urls, _ in
+            Task { await editor.importFiles(urls) }
+            return true
+        }
+    }
+
+    /// Off the main thread: a sleeping drive can take seconds to answer.
+    private func look() {
+        let media = editor.project.media
+        Task {
+            missing = await Task.detached { Relinker().note(media); return Set(media.filter(Relinker.missing).map(\.id)) }.value
+        }
+    }
+}
+
+private struct MediaCard: View {
+    let editor: Editor
+    let media: Media
+    let used: Bool
+    var missing = false
+    @State private var image: NSImage?
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Theme.control
+                .aspectRatio(1.45, contentMode: .fit)
+                .overlay {
+                    if let image { Image(nsImage: image).resizable().scaledToFit() }
+                    else { Image(systemName: media.kind == .audio ? "waveform" : "photo").font(.title2).foregroundStyle(Theme.dim) }
+                }
+                .overlay(alignment: .topLeading) { if missing { badge("Missing").foregroundStyle(.orange) } else if used { badge("Added") } }
+                .overlay(alignment: .topTrailing) { if media.seconds > 0 { badge(length) } }
+                .overlay(alignment: .bottomTrailing) {
+                    Button { editor.add(media) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
+                        .buttonStyle(.plain).padding(5).opacity(hovering ? 1 : 0)
+                        .accessibilityLabel("Add \(media.name) to timeline")
+                }
+                .clipShape(.rect(cornerRadius: 5))
+            Text(media.name).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+        }
+        .onHover { hovering = $0 }
+        .onTapGesture(count: 2) { editor.add(media) }
+        .onDrag { NSItemProvider(object: media.url as NSURL) }
+        .help(media.url.path)
+        .contextMenu {
+            Button("Add to Timeline") { editor.add(media) }
+            if missing { Button("Find Missing Files…") { Task { await Relinker.run(editor) } } }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([media.url]) }
+            Button("Remove from Project") { editor.edit { p in p.media.removeAll { $0.id == media.id } } }.disabled(used)
+        }
+        .task(id: media.url) { image = await fileThumbnail(media.url) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Add to timeline") { editor.add(media) }
+    }
+
+    private var length: String {
+        let s = max(1, Int(media.seconds))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
+            .background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(4)
+    }
+}
+
+private struct TextPresets: View {
+    let editor: Editor
+    private let presets = [
+        ("Default", TextStyle()),
+        ("Outlined", TextStyle(string: "Outlined", font: "Dosis-Bold", size: 88, outline: 0.07)),
+        ("Handwritten", TextStyle(string: "handwritten", font: "ReenieBeanie", size: 90, color: "#F2D64B")),
+        ("Handwritten white", TextStyle(string: "handwritten", font: "ReenieBeanie", size: 90)),
+        ("Pen", TextStyle(string: "tapi... gimana?", font: "NanumPen-Regular", size: 84)),
+        ("Marker", TextStyle(string: "film making", font: "CoveredByYourGrace", size: 80)),
+        ("Chapter", TextStyle(string: "act 1", font: "CaveatRoman-Bold", size: 80)),
+        ("Serif title", TextStyle(string: "The End", font: "Didot-Bold", size: 150)),
+        ("Subtitle", TextStyle(string: "subtitle", font: "Helvetica", size: 34)),
+    ]
+
+    var body: some View {
+        CardGrid {
+            ForEach(presets, id: \.0) { name, style in
+                Card(name: name, action: { editor.addText(style) }) {
+                    TextSample(style: style)
+                }
+            }
+        }
+    }
+}
+
+/// A text style drawn as it will look in the video.
+struct TextSample: View {
+    let style: TextStyle
+    var body: some View {
+        if let image = style.image {
+            Image(nsImage: { let rep = NSCIImageRep(ciImage: image), out = NSImage(size: rep.size); out.addRepresentation(rep); return out }())
+                .resizable().scaledToFit().frame(maxHeight: style.size * 0.55).padding(4).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct FilterGrid: View {
+    let editor: Editor
+    private let looks: [(Look, String, [UInt32])] = [
+        (.none, "None", [0x3A3A3E, 0x8C8C92]), (.tealOrange, "Teal Orange", [0x0B2F38, 0xD98A4A]), (.faded, "Faded", [0x4A4A46, 0xCFC8B8]),
+        (.night, "Night Blue", [0x05102E, 0x3F6FC0]), (.amber, "Amber", [0x2A1204, 0xE0A040]), (.mono, "Mono", [0x111111, 0xD8D8D8]),
+    ]
+
+    var body: some View {
+        let visual = !editor.pictures.isEmpty
+        VStack(spacing: 0) {
+            if !visual { Text(editor.pictureHint("a filter")).foregroundStyle(Theme.dim).padding(.top, 14) }
+            CardGrid {
+                ForEach(looks, id: \.0) { look, name, colors in
+                    Card(name: name, active: visual && editor.selected?.look == look, action: { editor.updateSelection("look") { $0.look = look } }) {
+                        LinearGradient(colors: colors.map(Theme.color), startPoint: .bottomLeading, endPoint: .topTrailing)
+                    }
+                }
+            }
+            .disabled(!visual).opacity(visual ? 1 : 0.5)
+        }
+    }
+}
+
+extension Editor {
+    /// The selected video and image clips that can be changed.
+    var pictures: [Clip] { free.filter { $0.mediaID != nil && project.trackKind(for: $0) == .video } }
+    /// What to do first when `pictures` is empty.
+    func pictureHint(_ use: String) -> String {
+        selection.isEmpty || !free.isEmpty ? "Select a video or image clip to use \(use)" : "This track is locked. Unlock it in the timeline to use \(use)"
+    }
+}
+
+struct CardGrid<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) { content }.padding(14)
+        }
+    }
+}
+
+struct Card<Content: View>: View {
+    let name: String
+    var active = false
+    let action: () -> Void
+    @ViewBuilder let content: Content
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 5) {
+                Theme.control.aspectRatio(1.45, contentMode: .fit).overlay { content }.clipShape(.rect(cornerRadius: 5))
+                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(active ? Theme.accent : .clear, lineWidth: 2) }
+                Text(name).font(.system(size: 11)).foregroundStyle(active ? Theme.accent : Theme.dim).lineLimit(1)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+extension Color {
+    /// "#RRGGBB", as stored in TextStyle.
+    init(textHex: String) { self = Theme.color(UInt32(textHex.dropFirst(), radix: 16) ?? 0xFFFFFF) }
+
+    var textHex: String {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "#FFFFFF" }
+        func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent))
+    }
+}

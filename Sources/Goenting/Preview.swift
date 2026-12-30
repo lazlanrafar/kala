@@ -1,0 +1,504 @@
+import AVFoundation
+import CoreImage
+import Observation
+
+/// Plays the project and exports it. Both use the same `Cut` and the same `Compositor`.
+@MainActor @Observable
+final class Preview {
+    /// Playhead position. Changes on every displayed frame, so read it only in small views.
+    private(set) var frame = 0
+    private(set) var isPlaying = false
+    /// -2, -1, 1 or 2. Edits and rebuilds keep it.
+    private(set) var speed: Float = 1
+    /// Why part of the preview is missing, for example a file that is gone. nil when all is well.
+    private(set) var problem: String?
+    @ObservationIgnored let player = AVPlayer()
+
+    @ObservationIgnored private var project = Project()
+    @ObservationIgnored private var sources: [URL: Source] = [:]
+    @ObservationIgnored private var built: (timing: Timing, cut: Cut)?
+    @ObservationIgnored private var building: (timing: Timing, task: Task<Void, Never>)?
+    @ObservationIgnored private var swappedAt = Date.distantPast
+    @ObservationIgnored private var seeks = 0
+    @ObservationIgnored private var seeking = false
+    @ObservationIgnored private var sound: [CMPersistentTrackID: VolumeCurve] = [:]
+    @ObservationIgnored private var listening = false
+    /// AVPlayer needs its time observer kept, and removed before the player goes away.
+    @ObservationIgnored private var observers: [Any] = []
+
+    isolated deinit {
+        player.removeTimeObserver(observers[0])
+        NotificationCenter.default.removeObserver(observers[1])
+    }
+
+    init() {
+        player.actionAtItemEnd = .pause
+        observers.append(player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 60), queue: .main) { [weak self] now in
+            MainActor.assumeIsolated {
+                guard let self, self.isPlaying, !self.seeking else { return }
+                self.frame = max(0, min(self.project.rate.frame(now.seconds), self.project.duration))
+                if self.speed < 0, now.seconds <= 0 { self.stop() }
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let item = note.object as AnyObject
+            MainActor.assumeIsolated {
+                // The report of a backward run that reached the start can come after the user pressed play again.
+                guard let self, item === self.player.currentItem, (self.speed < 0) == (self.player.currentTime().seconds <= 0) else { return }
+                self.stop()
+                self.frame = self.speed < 0 ? 0 : self.project.duration
+            }
+        })
+    }
+
+    // MARK: Project
+
+    func sync(_ project: Project) {
+        self.project = project
+        if frame > project.duration { frame = project.duration }
+        let timing = Timing(project)
+        if timing.duration == 0 {
+            building?.task.cancel()
+            (building, built, problem, isPlaying) = (nil, nil, nil, false)
+            player.replaceCurrentItem(with: nil)
+        } else if let building {
+            // The running build reads the newest visuals when it lands.
+            if building.timing != timing { rebuild(timing) }
+        } else if let built, built.timing == timing {
+            guard let item = player.currentItem else { return }
+            problem = Self.problem(built.cut, project)
+            item.videoComposition = built.cut.picture(project)
+            // A new mix starts its filters again, so it is only set when the sound has changed.
+            let sound = built.cut.sound(project)
+            if sound != self.sound { (self.sound, item.audioMix) = (sound, Cut.mix(sound)) }
+            listen()
+        } else {
+            rebuild(timing)
+        }
+    }
+
+    private func rebuild(_ timing: Timing) {
+        building?.task.cancel()
+        let known = sources
+        // Each swap restarts playback, so a burst of edits while playing would freeze the playhead.
+        let wait = isPlaying ? max(0, 1 + swappedAt.timeIntervalSinceNow) : 0
+        building = (timing, Task.detached(priority: .userInitiated) { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            let result: Result<Cut, any Error>
+            do { result = .success(try await Cut(timing, known: known)) } catch { result = .failure(error) }
+            await self?.land(result, timing)
+        })
+    }
+
+    private func land(_ result: Result<Cut, any Error>, _ timing: Timing) {
+        guard building?.timing == timing, !Task.isCancelled else { return }
+        building = nil
+        switch result {
+        case .failure(let error):
+            problem = error.localizedDescription
+        case .success(let cut):
+            sources = cut.sources
+            built = (timing, cut)
+            problem = Self.problem(cut, project)
+            let item = AVPlayerItem(asset: cut.composition)
+            item.audioTimePitchAlgorithm = .spectral
+            item.seekingWaitsForVideoCompositionRendering = true
+            item.videoComposition = cut.picture(project)
+            sound = cut.sound(project)
+            item.audioMix = Cut.mix(sound)
+            // shortcut: a plain swap may flash while playing, use a second pre-rolled player when agent edits go live
+            player.replaceCurrentItem(with: item)
+            swappedAt = .now
+            seek(frame)
+            if isPlaying { player.rate = speed }
+            listen()
+        }
+    }
+
+    /// Finds out in the background where the files speak. The mix is made again when that is known.
+    private func listen() {
+        let files = project.soundFiles.filter { Hearing.known($0) == nil }
+        guard !files.isEmpty, !listening else { return }
+        listening = true
+        Task { [weak self] in
+            var new = false
+            for file in files { if await Hearing.shared.of(file) != nil { new = true } }
+            guard let self else { return }
+            listening = false
+            if new { sync(project) }
+        }
+    }
+
+    private static func problem(_ cut: Cut, _ project: Project) -> String? {
+        let missing = cut.missing.isEmpty ? [] : ["Cannot read: " + cut.missing.joined(separator: ", ")]
+        let all = missing + project.lutProblems
+        return all.isEmpty ? nil : all.joined(separator: "\n")
+    }
+
+    // MARK: Transport
+
+    func seek(_ frame: Int) {
+        self.frame = min(max(frame, 0), project.duration)
+        seeks += 1
+        guard !seeking else { return }
+        seeking = true
+        Task {
+            // One seek in flight. Loose while the target keeps moving, exact once it settles.
+            var loose = false
+            while true {
+                let rate = project.rate, request = seeks, slack = loose ? rate.time(5) : .zero
+                await player.seek(to: rate.time(self.frame), toleranceBefore: slack, toleranceAfter: slack)
+                if seeks != request { loose = true } else if loose { loose = false } else { break }
+            }
+            seeking = false
+            // An item that was still loading refuses to play backwards and leaves the player paused.
+            if isPlaying, player.rate == 0 { player.rate = speed }
+        }
+    }
+
+    func togglePlay() { isPlaying ? pause() : play(1) }
+
+    private func stop() {
+        isPlaying = false
+        player.pause()
+    }
+
+    /// The player runs on for a moment, so without the seek an edit at the playhead can be one frame off the picture.
+    private func pause() {
+        stop()
+        seek(frame)
+    }
+
+    private func play(_ speed: Float) {
+        guard project.duration > 0, speed > 0 || frame > 0 else { return }
+        (self.speed, isPlaying) = (speed, true)
+        if speed > 0, frame >= project.duration { seek(0) }
+        player.rate = speed
+    }
+
+    enum Shuttle { case back, stop, forward }
+    /// J, K and L. Twice the same way plays at 2x, the other way turns round.
+    func shuttle(_ way: Shuttle) {
+        switch way {
+        case .stop: pause()
+        case .forward: play(isPlaying && speed > 0 ? 2 : 1)
+        case .back: play(isPlaying && speed < 0 ? -2 : -1)
+        }
+    }
+}
+
+extension Project {
+    /// The same picture for a canvas `scale` times as large.
+    func enlarged(by scale: Double) -> Project {
+        var p = self
+        for t in p.tracks.indices {
+            for c in p.tracks[t].clips.indices {
+                p.tracks[t].clips[c].x *= scale
+                p.tracks[t].clips[c].y *= scale
+                p.tracks[t].clips[c].text?.size *= scale
+                p.tracks[t].clips[c].motion?.x *= scale
+                p.tracks[t].clips[c].motion?.y *= scale
+            }
+        }
+        return p
+    }
+
+    /// Why the .cube files in use cannot be applied, one text per file.
+    var lutProblems: [String] {
+        Set(tracks.flatMap(\.clips).compactMap(\.grade.lut)).sorted { $0.path < $1.path }.compactMap { url in
+            do { _ = try CubeFile.cached(url); return nil } catch { return error.localizedDescription }
+        }
+    }
+}
+
+struct EngineError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+/// The part of a project that needs a new composition when it changes. All else is only redrawn.
+struct Timing: Hashable, Sendable {
+    struct Piece: Hashable {
+        var url: URL
+        var start, duration, sourceIn: Int
+        var speed: Double
+        var audioOnly = false
+    }
+    var rate: FrameRate
+    var duration: Int
+    /// Without the colour input, which is only drawn.
+    var media: Set<Media>
+    var tracks: [UUID: [Piece]] = [:]
+
+    init(_ project: Project) {
+        rate = project.rate
+        duration = project.duration
+        let byID = Dictionary(project.media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let clips = project.tracks.flatMap(\.clips)
+        media = Set(clips.compactMap { $0.mediaID.flatMap { byID[$0] } }.map { var m = $0; m.input = .rec709; return m })
+        for track in project.tracks {
+            var pieces: [Piece] = []
+            for clip in track.clips {
+                guard let media = clip.mediaID.flatMap({ byID[$0] }), media.kind != .image else { continue }
+                let next = Piece(url: media.url, start: clip.start, duration: clip.duration, sourceIn: clip.sourceIn, speed: clip.speed, audioOnly: clip.audioOnly)
+                // A plain split plays the same, so it needs no rebuild.
+                if let last = pieces.last, last.url == next.url, last.speed == 1, next.speed == 1,
+                   last.start + last.duration == next.start, last.sourceIn + last.duration == next.sourceIn {
+                    pieces[pieces.count - 1].duration += next.duration
+                } else {
+                    pieces.append(next)
+                }
+            }
+            if !pieces.isEmpty { tracks[track.id] = pieces }
+        }
+    }
+}
+
+/// An opened media file.
+struct Source: @unchecked Sendable {
+    var still: CIImage?
+    /// Tracks do not keep their asset alive.
+    var asset: AVURLAsset?
+    var video, audio: AVAssetTrack?
+    var videoRange = CMTimeRange.zero, audioRange = CMTimeRange.zero
+    var orientation = CGImagePropertyOrientation.up
+    /// Codec, sample rate and channels.
+    var audioFormat: [Double] = []
+
+    init?(_ media: Media) async {
+        guard FileManager.default.isReadableFile(atPath: media.url.path) else { return nil }
+        if media.kind == .image {
+            // Decoded once and held: the compositor would otherwise decode the file on every frame.
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 3840] as [CFString: Any]
+            guard let file = CGImageSourceCreateWithURL(media.url as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(file, 0, options as CFDictionary) else { return nil }
+            still = CIImage(cgImage: Self.inSRGB(image) ?? image)
+            return
+        }
+        let asset = AVURLAsset(url: media.url)
+        guard let tracks = try? await asset.load(.tracks) else { return nil }
+        self.asset = asset
+        if let track = tracks.first(where: { $0.mediaType == .video }), media.kind == .video {
+            guard let (range, segments, t) = try? await track.load(.timeRange, .segments, .preferredTransform) else { return nil }
+            // A picture that starts late has an empty first segment.
+            let start = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? range.start
+            (video, videoRange) = (track, CMTimeRange(start: start, end: range.end))
+            let mirrored = t.a * t.d - t.b * t.c < 0
+            orientation = switch (t.a.rounded(), t.b.rounded()) {
+            case (0, 1): mirrored ? .leftMirrored : .right
+            case (0, -1): mirrored ? .rightMirrored : .left
+            case (-1, 0): mirrored ? .upMirrored : .down
+            default: mirrored ? .downMirrored : .up
+            }
+        }
+        if let track = tracks.first(where: { $0.mediaType == .audio }) {
+            guard let (range, formats) = try? await track.load(.timeRange, .formatDescriptions) else { return nil }
+            (audio, audioRange) = (track, range)
+            if let format = formats.first?.audioStreamBasicDescription { audioFormat = [Double(format.mFormatID), format.mSampleRate, Double(format.mChannelsPerFrame)] }
+        }
+        if video == nil && audio == nil { return nil }
+    }
+}
+
+private extension Source {
+    /// The compositor reads raw values, so a photo in Display P3 or Adobe RGB is converted here. sRGB shares its primaries
+    /// with Rec.709 and keeps its values, as in Resolve.
+    static func inSRGB(_ image: CGImage) -> CGImage? {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        if image.colorSpace?.name == srgb.name { return image }
+        let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 16, bytesPerRow: 0, space: srgb,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context?.makeImage()
+    }
+}
+
+/// A composition with the timing of a project, and what is needed to draw on it.
+struct Cut: @unchecked Sendable {
+    let composition: AVComposition
+    private(set) var sources: [URL: Source] = [:]
+    private(set) var missing: [String] = []
+    private let base: CMPersistentTrackID
+    private let rate: FrameRate
+    private var video: [UUID: CMPersistentTrackID] = [:]
+    private var audio: [UUID: [Lane: CMPersistentTrackID]] = [:]
+
+    init(_ timing: Timing, known: [URL: Source]) async throws {
+        for media in timing.media.sorted(by: { $0.name < $1.name }) {
+            if let source = known[media.url] { sources[media.url] = source }
+            else if let source = await Source(media) { sources[media.url] = source }
+            else { missing.append(media.name) }
+        }
+        try Task.checkCancellation()
+        rate = timing.rate
+
+        let result = AVMutableComposition()
+        func newTrack(_ type: AVMediaType) throws -> AVMutableCompositionTrack {
+            guard let track = result.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                throw EngineError("The timeline has too many tracks.")
+            }
+            return track
+        }
+        let (blackAsset, black) = try await Self.black()
+        defer { withExtendedLifetime(blackAsset) {} }
+        let under = try newTrack(.video)
+        try under.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)), of: black, at: .zero)
+        under.scaleTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)), toDuration: rate.time(timing.duration))
+        base = under.trackID
+
+        for (id, pieces) in timing.tracks {
+            try Task.checkCancellation()
+            var picture: AVMutableCompositionTrack?, sound: [Lane: AVMutableCompositionTrack] = [:]
+            for piece in pieces {
+                guard let source = sources[piece.url] else { continue }
+                if let track = source.video, !piece.audioOnly {
+                    try Self.insert(piece, timing.rate, of: track, source.videoRange, into: &picture) { try newTrack(.video) }
+                }
+                if let track = source.audio {
+                    try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed)]) { try newTrack(.audio) }
+                }
+            }
+            video[id] = picture?.trackID
+            audio[id] = sound.mapValues(\.trackID)
+        }
+        composition = result.copy() as! AVComposition
+    }
+
+    /// The sound of one timeline track is spread over several composition tracks, by what may not share one.
+    private struct Lane: Hashable {
+        /// The player freezes when the format changes on a track with an audio tap.
+        let format: [Double]
+        /// Sound that plays faster or slower. macOS stretches it to a slightly wrong length, up to a few ms per clip, and all that
+        /// follows on the same track is late by the sum. Four tracks share what is left of that among those clips.
+        let stretched: Int
+
+        init(_ source: Source, _ start: Int, _ speed: Double) { (format, stretched) = (source.audioFormat, speed == 1 ? 0 : 1 + start % 4) }
+    }
+
+    /// `target` is made when there is something to put on it: macOS plays no composition that has an empty track.
+    private static func insert(_ piece: Timing.Piece, _ rate: FrameRate, of track: AVAssetTrack, _ available: CMTimeRange,
+                               into target: inout AVMutableCompositionTrack?, new: () throws -> AVMutableCompositionTrack) throws {
+        // Many files round the times of their frames, so asking for exactly the start of a frame can give the one before.
+        let first = rate.time(piece.start), end = rate.time(piece.start + piece.duration), moment = CMTime(value: 1, timescale: 1000), video = track.mediaType == .video
+        // Exact, not in whole source frames: a composition longer than its instructions does not play, a shorter one ends in black.
+        let wanted = CMTimeRange(start: rate.time(piece.sourceIn) + (video ? moment : .zero), duration: CMTimeMultiplyByFloat64(rate.time(piece.duration), multiplier: piece.speed))
+        func place(_ t: CMTime) -> CMTime {
+            t <= wanted.start ? first : t >= wanted.end ? end : first + CMTimeMultiplyByFloat64(t - wanted.start, multiplier: 1 / piece.speed)
+        }
+        func put(_ range: CMTimeRange, _ from: CMTime, _ to: CMTime, stretch: Bool) throws {
+            guard range.duration > .zero, to > from else { return }
+            let lane = try target ?? new()
+            target = lane
+            try lane.insertTimeRange(range, of: track, at: from)
+            if stretch { lane.scaleTimeRange(CMTimeRange(start: from, duration: range.duration), toDuration: to - from) }
+        }
+        let (from, to) = (place(available.start), place(available.end))
+        // The picture often starts a little later than the sound, or ends earlier. Its nearest frame stays, as in any player.
+        if video { try put(CMTimeRange(start: available.start, duration: moment).intersection(available), first, from, stretch: true) }
+        try put(wanted.intersection(available), from, to, stretch: piece.speed != 1)
+        if video { try put(CMTimeRange(start: available.end - moment, duration: moment).intersection(available), to, end, stretch: true) }
+    }
+
+    /// The compositor instructions and volumes for `project`, which must have the timing this cut was built from.
+    func visuals(_ project: Project) -> (AVVideoComposition, AVAudioMix) { (picture(project), Self.mix(sound(project))) }
+
+    /// `scale` 2 draws a 1080 canvas at 4K. Text is drawn larger, not enlarged.
+    func picture(_ original: Project, scale: Double = 1) -> AVVideoComposition {
+        let project = scale == 1 ? original : original.enlarged(by: scale)
+        let media = Dictionary(project.media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Bottom to top: tracks are stored top to bottom.
+        let tracks = project.tracks.reversed().filter { $0.kind != .audio && !$0.hidden }.map { track in
+            track.clips.compactMap { clip -> Layer? in
+                var layer = Layer(clip: clip, color: ColorWork(clip, media[clip.mediaID ?? clip.id]))
+                if let text = clip.text {
+                    layer.still = text.image
+                } else if let source = clip.mediaID.flatMap({ media[$0] }).flatMap({ sources[$0.url] }) {
+                    layer.still = source.still
+                    layer.orientation = source.orientation
+                    if source.video != nil { layer.trackID = video[track.id] }
+                }
+                return layer.still == nil && layer.trackID == nil ? nil : layer
+            }
+        }
+        let end = project.duration
+        let cuts = Set(tracks.joined().flatMap { [$0.clip.start, $0.clip.end] } + [0, end]).sorted()
+        var next = Array(repeating: 0, count: tracks.count)
+        let instructions = zip(cuts, cuts.dropFirst()).map { from, to in
+            let layers = tracks.indices.compactMap { t -> Layer? in
+                while next[t] < tracks[t].count, tracks[t][next[t]].clip.end <= from { next[t] += 1 }
+                guard next[t] < tracks[t].count, tracks[t][next[t]].clip.start <= from else { return nil }
+                return tracks[t][next[t]]
+            }
+            return Instruction(CMTimeRange(start: rate.time(from), end: rate.time(to)), layers: layers, rate: rate, base: base)
+        }
+        var settings = AVVideoComposition.Configuration()
+        settings.customVideoCompositorClass = Compositor.self
+        settings.instructions = instructions
+        settings.frameDuration = rate.time(1)
+        settings.renderSize = CGSize(width: project.ratio.size.width * scale, height: project.ratio.size.height * scale)
+        settings.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        settings.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        settings.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+
+        return AVVideoComposition(configuration: settings)
+    }
+
+    /// How loud each audio track is over time.
+    func sound(_ project: Project) -> [CMPersistentTrackID: VolumeCurve] {
+        let ducked = project.ducks()
+        let media = Dictionary(project.media.map { ($0.id, $0.url) }, uniquingKeysWith: { a, _ in a })
+        return project.tracks.reduce(into: [:]) { result, track in
+            let clips = Dictionary(grouping: track.clips) { clip in clip.mediaID.flatMap { media[$0] }.flatMap { sources[$0] }.map { Lane($0, clip.start, clip.speed) } }
+            for (lane, id) in audio[track.id] ?? [:] { result[id] = track.muted ? VolumeCurve(points: [(0, 0)]) : VolumeCurve(clips[lane] ?? [], rate, ducked) }
+        }
+    }
+
+    static func mix(_ sound: [CMPersistentTrackID: VolumeCurve]) -> AVAudioMix {
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = sound.map { id, curve in
+            let input = AVMutableAudioMixInputParameters()
+            input.trackID = id
+            input.audioTapProcessor = curve.tap
+            return input
+        }
+        return mix
+    }
+
+    /// One second of black that is stretched under the timeline.
+    private static func black() async throws -> (AVURLAsset, AVAssetTrack) {
+        let file = URL.cachesDirectory.appending(path: "Goenting/black.mov")
+        func open() async -> (AVURLAsset, AVAssetTrack)? {
+            let asset = AVURLAsset(url: file)
+            return (try? await asset.loadTracks(withMediaType: .video).first).map { (asset, $0) }
+        }
+        if let black = await open() { return black }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let temporary = file.deletingLastPathComponent().appending(path: "\(UUID().uuidString).mov")
+        let writer = try AVAssetWriter(outputURL: temporary, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input)
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? EngineError("Could not prepare the preview.") }
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+        guard let buffer else { throw EngineError("Could not prepare the preview.") }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        memset(CVPixelBufferGetBaseAddress(buffer)!, 0, CVPixelBufferGetDataSize(buffer))
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        for tenth in [CMTimeValue(0), 5] {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            adaptor.append(buffer, withPresentationTime: CMTime(value: tenth, timescale: 10))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 1))
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? EngineError("Could not prepare the preview.") }
+        _ = try FileManager.default.replaceItemAt(file, withItemAt: temporary)
+        guard let black = await open() else { throw EngineError("Could not prepare the preview.") }
+        return black
+    }
+}

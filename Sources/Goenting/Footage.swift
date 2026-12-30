@@ -1,0 +1,254 @@
+import AVFoundation
+import Observation
+
+/// Footage in the user's folders, also on drives that are not connected now. Files are only read: never renamed, moved, changed or deleted.
+@MainActor @Observable
+final class Footage {
+    static let shared = Footage(ProjectStore.root)
+
+    /// A folder the user has added.
+    struct Place: Identifiable, Hashable {
+        var volume, path, drive: String
+        /// nil while the drive is not connected.
+        var url: URL?
+        var total = 0, done = 0, failed = 0
+        var id: String { volume + "|" + path }
+        var name: String { path.isEmpty ? drive : (path as NSString).lastPathComponent }
+    }
+
+    let download: FootageDownload
+    private(set) var places: [Place] = []
+    private(set) var drives: [String: String] = [:]
+    private(set) var collections: [(name: String, filter: FootageFilter)] = []
+    private(set) var choices: [String: [String]] = [:]
+    private(set) var hits: [FootageHit] = []
+    private(set) var groups: [(same: Bool, files: [FootageFile])]?
+    /// Name of the file that is looked at now, or what else goes on.
+    private(set) var now: String?
+    var problem: String?
+    var filter = FootageFilter()
+    /// Kept over restarts.
+    var paused = UserDefaults.standard.bool(forKey: "footagePaused") { didSet { UserDefaults.standard.set(paused, forKey: "footagePaused"); paused ? job?.cancel() : work() } }
+    var listens = UserDefaults.standard.bool(forKey: "footageListens") { didSet {
+        UserDefaults.standard.set(listens, forKey: "footageListens")
+        // Files with speech that were read before are read once more.
+        if listens { attempt { try open().run("UPDATE file SET done = 0 WHERE speech = 1 AND done = 1 AND id NOT IN (SELECT file FROM said)") }; refresh(); work() }
+    } }
+    /// Reading waits during an export and while `preview` plays.
+    @ObservationIgnored var exporting: () -> Bool = { false }
+    @ObservationIgnored weak var preview: Preview?
+
+    private(set) var store: FootageStore?
+    @ObservationIgnored private let root: URL
+    @ObservationIgnored private var model: FootageModel?
+    @ObservationIgnored private var job: Task<Void, Never>?
+    @ObservationIgnored private var searching: Task<Void, Never>?
+
+    init(_ root: URL, download: FootageDownload? = nil) {
+        self.root = root
+        self.download = download ?? FootageDownload(folder: root.appending(path: "models/footage"))
+    }
+
+    func open() throws -> FootageStore {
+        if let store { return store }
+        let new = try FootageStore(root.appending(path: "footage/index.sqlite"))
+        store = new
+        return new
+    }
+
+    private func attempt(_ work: () throws -> Void) { do { try work() } catch { problem = error.localizedDescription } }
+
+    /// Reads the state of the index for the panel.
+    func refresh() {
+        attempt {
+            let store = try open(), mounted = Volume.connected()
+            drives = try store.volumeNames()
+            places = try store.folders().map { volume, path in
+                let count = try store.rows("SELECT count(*), sum(done = 1), sum(done = 2) FROM file f WHERE gone = 0 AND \(FootageStore.inside)", [volume, path, path, path]) { ($0.int(0), $0.int(1), $0.int(2)) }[0]
+                let url = mounted[volume].map { path.isEmpty ? $0.root : $0.root.appending(path: path) }
+                return Place(volume: volume, path: path, drive: drives[volume] ?? "Unknown drive", url: url, total: count.0, done: count.1, failed: count.2)
+            }
+            collections = try store.collections()
+            for column in ["camera", "profile", "tag"] { choices[column] = try store.choices(column) }
+        }
+    }
+
+    // MARK: Folders
+
+    func add(folder url: URL) { scan([url]) }
+    func rescan() { scan(places.compactMap(\.url)) }
+
+    private var scanning: Task<Void, Never>?
+    @discardableResult
+    private func scan(_ folders: [URL]) -> Task<Void, Never>? {
+        guard scanning == nil else { return nil }
+        job?.cancel()
+        now = "Looking for files"
+        scanning = Task {
+            for url in folders {
+                do {
+                    guard let place = Volume.of(url) else { throw EngineError("\(url.lastPathComponent) cannot be reached. Connect the drive and try again.") }
+                    let indexer = FootageIndexer(store: try open())
+                    try await Task.detached(priority: .utility) { try indexer.scan(place.volume, place.path) }.value
+                } catch { problem = error.localizedDescription }
+            }
+            (scanning, now) = (nil, nil)
+            refresh()
+            search()
+            work()
+        }
+        return scanning
+    }
+
+    func remove(_ place: Place) {
+        attempt { try open().remove(folder: place.path, on: place.volume) }
+        refresh()
+        search()
+    }
+
+    /// Where a file is now, or a copy of it on another drive. nil when none is connected.
+    func url(_ file: FootageFile) -> URL? {
+        let mounted = Volume.connected()
+        let copies = file.hash.flatMap { try? store?.rows("SELECT \(FootageStore.fields) FROM file f WHERE hash = ? AND gone = 0", [$0]) { FootageStore.file($0) } } ?? []
+        return ([file] + copies).lazy.compactMap { mounted[$0.volume]?.root.appending(path: $0.path) }.first { FileManager.default.isReadableFile(atPath: $0.path) }
+    }
+
+    // MARK: Index
+
+    private func loaded() async throws -> FootageModel {
+        if let model { return model }
+        guard download.ready else { throw EngineError("The search model is not installed. The user can download it under Media, Footage.") }
+        let folder = download.folder
+        let new = try await Task.detached { try FootageModel(folder: folder) }.value
+        model = new
+        return new
+    }
+
+    /// Looks at every file that is new, one after the other. Stops at the end, so that drives can sleep and be ejected.
+    func work() {
+        guard job == nil, scanning == nil, !paused, download.ready else { return }
+        job = Task(priority: .utility) {
+            do {
+                let store = try open()
+                var skip: Set<Int> = []
+                while !Task.isCancelled {
+                    let mounted = Volume.connected()
+                    let volumes = Array(mounted.keys), marks = volumes.map { _ in "?" }.joined(separator: ", ")
+                    guard let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE done = 0 AND gone = 0 AND volume IN (\(marks)) ORDER BY volume, path LIMIT \(skip.count + 1)", volumes, read: { FootageStore.file($0) })
+                        .first(where: { !skip.contains($0.id) }) else { break }
+                    now = next.name
+                    let model = try await loaded(), url = mounted[next.volume]!.root.appending(path: next.path), indexer = FootageIndexer(store: store, rest: { [weak self] in await self?.rest() })
+                    let hear = listens && next.kind != .image && Captioner.installed && Captioner.shared.ready ? Self.hear : nil
+                    do { try await indexer.look(at: next.id, url, model: model, hear: hear) } catch {
+                        if Task.isCancelled { break }
+                        // A drive that was pulled out is no fault of the file.
+                        if FileManager.default.isReadableFile(atPath: url.path) { try store.run("UPDATE file SET done = 2, problem = ? WHERE id = ?", error.localizedDescription, next.id) } else { skip.insert(next.id) }
+                    }
+                    refresh()
+                }
+            } catch { problem = error.localizedDescription }
+            (job, now) = (nil, nil)
+            search()
+            // Folders may have come in while this was stopping.
+            if Task.isCancelled { work() }
+        }
+    }
+
+    private func rest() async {
+        while !Task.isCancelled, ProcessInfo.processInfo.isLowPowerModeEnabled || preview?.isPlaying == true || exporting() { try? await Task.sleep(for: .seconds(1)) }
+    }
+
+    private static let hear: @Sendable (URL, Double) async throws -> [(Double, Double, String)] = { url, seconds in
+        let piece = Piece(clip: UUID(), url: url, from: 0, length: seconds, start: 0, duration: 1, speed: 1)
+        let words = try await Captioner.shared.listen([piece], language: "auto")
+        return Captions.phrases(words, pieces: [piece], limit: 12).map { ($0[0].start, $0.last!.end, $0.map(\.text).joined(separator: " ")) }
+    }
+
+    /// The model takes about 200 MB, so it goes when nobody needs it.
+    func close() { if job == nil { model = nil } }
+
+    // MARK: Search
+
+    /// `also` are other wordings of the same wish, such as its English translation.
+    func find(_ filter: FootageFilter, also: [String] = [], in project: Project, limit: Int = 60) async throws -> [FootageHit] {
+        let store = try open(), words = ([filter.words] + also).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let model = words.isEmpty || !download.ready ? nil : try await loaded(), media = project.media.map(\.url.path), used = filter.used
+        var filter = filter
+        filter.words = words.joined(separator: " ")
+        return try await Task.detached { [filter] in
+            try store.search(filter, vectors: try words.map { try model?.vector(for: $0) }.compactMap { $0 }, limit: limit) { file in
+                used == nil || media.contains { $0.hasSuffix("/" + file.path) } == used
+            }
+        }.value
+    }
+
+    private var project = Project()
+    func search(in project: Project) {
+        self.project = project
+        search()
+    }
+    private func search() {
+        searching?.cancel()
+        searching = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            do {
+                let found = try await find(filter, in: project)
+                if !Task.isCancelled { (hits, groups) = (found, nil) }
+            } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        }
+    }
+
+    func findDuplicates() {
+        searching?.cancel()
+        searching = Task {
+            do {
+                let store = try open(), found = try await Task.detached { try store.duplicates() }.value
+                if !Task.isCancelled { groups = found }
+            } catch { problem = error.localizedDescription }
+        }
+    }
+
+    // MARK: Tags
+
+    func tag(_ files: [Int], _ names: [String], remove: Bool = false) throws {
+        let store = try open(), names = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        try store.together {
+            for file in files { for name in names { try store.run(remove ? "DELETE FROM tag WHERE file = ? AND name = ?" : "INSERT OR IGNORE INTO tag VALUES (?, ?)", file, String(name.prefix(60))) } }
+        }
+        refresh()
+    }
+    func save(_ name: String, _ filter: FootageFilter) throws { try open().save(name, filter); refresh() }
+    func remove(collection name: String) { attempt { try open().run("DELETE FROM collection WHERE name = ?", name) }; refresh() }
+
+    // MARK: Use
+
+    func `import`(_ hit: FootageHit, to editor: Editor) async -> Media? {
+        guard let url = url(hit.file) else {
+            problem = "\(hit.file.name) is on the drive “\(drives[hit.file.volume] ?? "unknown")”. Connect it to use the file."
+            return nil
+        }
+        return await editor.importFiles([url]).first
+    }
+
+    /// Puts the moment at the end of the main track, or a sound at the playhead.
+    func add(_ hit: FootageHit, to editor: Editor) async {
+        guard let media = await self.import(hit, to: editor) else { return }
+        guard media.kind == .video else { return editor.add(media) }
+        var clip = Clip(mediaID: media.id)
+        editor.edit { p in
+            p.adoptRate(of: media)
+            let length = p.frames(media)
+            clip.sourceIn = min(p.rate.frame(hit.range.start), length - 1)
+            clip.duration = max(1, min(p.rate.frame(hit.range.end), length) - clip.sourceIn)
+            clip.start = p.tracks[p.mainIndex].clips.last?.end ?? 0
+            p.place(clip, on: p.tracks[p.mainIndex].id)
+        }
+        editor.selection = [clip.id]
+    }
+}
+
+extension FootageHit {
+    /// What to use of a long moment: a little before the picture that matched, some seconds after it.
+    var range: Span { Span(start: max(start, at - 2), end: min(end, at + 4)) }
+}

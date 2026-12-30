@@ -1,0 +1,510 @@
+import AVFoundation
+import CoreImage
+import Observation
+import UniformTypeIdentifiers
+
+/// The one command layer. Mouse, menus and later the agent all change the project through here.
+@MainActor @Observable
+final class Editor {
+    private(set) var project = Project()
+    var selection: Set<UUID> = []
+    var snapping = true
+    /// Timeline zoom in points per frame.
+    var zoom = 2.0
+    var savedAt: Date?
+    var alert: String?
+    let preview = Preview()
+    let agent = AgentState()
+    /// Clips the user is dragging or trimming right now. Agent edits to these are refused.
+    @ObservationIgnored var held: Set<UUID> = []
+    /// Stays when another project is opened, so clips can go from one to the other.
+    private(set) var copied: Copied?
+
+    /// One undoable step: the project before it, and the agent turn that made it. nil is the user.
+    private typealias Step = (before: Project, turn: Int?)
+    @ObservationIgnored private var undoStack: [Step] = []
+    @ObservationIgnored private var redoStack: [Step] = []
+    /// The latest agent turn. The session raises it for every message.
+    @ObservationIgnored var turn = 0 { didSet { canUndoTurn = undoStack.contains { $0.turn == turn } } }
+    /// Runs when the project closes, before it is cleared.
+    @ObservationIgnored var onClose: (() -> Void)?
+    /// True while the project still holds edits from the latest agent turn.
+    private(set) var canUndoTurn = false
+    @ObservationIgnored private var lastEdit: (key: String, at: Date)?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    /// The project as it is on disk. nil when there is no file yet.
+    @ObservationIgnored private var saved: Project?
+    /// The open project file. nil while the home page is showing.
+    private(set) var file: URL?
+    private(set) var canUndo = false
+    private(set) var canRedo = false
+
+    /// The clip the inspector shows.
+    var selected: Clip? { selection.count == 1 ? selection.first.flatMap(project.clip) : nil }
+
+    init(file: URL? = nil) {
+        if let file { open(file) }
+    }
+
+    // MARK: Commands
+
+    /// Runs one undoable edit. Edits with the same `key` within a second share one undo step, for sliders.
+    /// Keys that start with "drag:" are unique per drag and merge however long it takes.
+    func edit(_ key: String? = nil, _ change: (inout Project) -> Void) {
+        var next = project
+        change(&next)
+        next.settle(from: project)
+        guard next != project else { return }
+        let merges = key != nil && lastEdit?.key == key && (key!.hasPrefix("drag:") || Date.now.timeIntervalSince(lastEdit!.at) < 1)
+        if !merges { undoStack.append((project, nil)) }
+        lastEdit = key.map { ($0, .now) }
+        redoStack = []
+        apply(next)
+    }
+
+    /// Runs one agent edit as its own undo step. Throws, and changes nothing, when it would do nothing
+    /// or would touch a clip the user is holding.
+    func agentEdit(_ change: (inout Project) throws -> Void) throws {
+        var next = project
+        try change(&next)
+        next.settle(from: project)
+        guard next != project else { throw AgentError("Nothing changed: the project already looks like that.") }
+        // A number that is not finite would make every later save fail.
+        guard (try? JSONEncoder().encode(next)) != nil else { throw AgentError("This would put a number into the project that cannot be saved. Nothing was changed.") }
+        if let id = held.first(where: { next.clip($0) != project.clip($0) || next.content($0) != project.content($0) }) {
+            throw AgentError("The user is moving clip \(id.short) right now, and this would change it. Nothing was changed. Work on something else, then try again.")
+        }
+        // A copy from before the request, that outlives the undo list.
+        if let file, !undoStack.contains(where: { $0.turn == turn }) { try? Version.keep(JSONEncoder().encode(project), of: file, agent: true) }
+        undoStack.append((project, turn))
+        lastEdit = nil
+        redoStack = []
+        apply(next)
+    }
+
+    func restore(_ version: Version) {
+        guard let file else { return }
+        do {
+            let old = try JSONDecoder().decode(Project.self, from: Data(contentsOf: version.url))
+            try Version.keep(JSONEncoder().encode(project), of: file)
+            guard old != project else { return }
+            undoStack.append((project, nil))
+            (lastEdit, redoStack) = (nil, [])
+            apply(old)
+        } catch {
+            alert = "That version could not be restored. \(error.localizedDescription)"
+        }
+    }
+
+    func undo() {
+        guard let step = undoStack.popLast() else { return }
+        redoStack.append((project, step.turn))
+        lastEdit = nil
+        apply(step.before)
+    }
+
+    func redo() {
+        guard let step = redoStack.popLast() else { return }
+        undoStack.append((project, step.turn))
+        lastEdit = nil
+        apply(step.before)
+    }
+
+    /// Undoes the latest step only when this agent turn made it.
+    func undoAgentStep() throws {
+        guard let last = undoStack.last else { throw AgentError("There is nothing to undo.") }
+        guard last.turn == turn else { throw AgentError("The latest change is not yours from this turn, so it was left alone.") }
+        guard held.isEmpty else { throw AgentError("The user is moving a clip right now. Try again in a moment.") }
+        undo()
+    }
+
+    /// Takes back every edit of the latest agent turn and keeps what the user did meanwhile.
+    /// Returns the clips that stay as they are because the user changed them after the agent.
+    @discardableResult
+    func undoTurn() -> [Clip] {
+        guard canUndoTurn, let first = undoStack.firstIndex(where: { $0.turn == turn }) else { return [] }
+        let states = undoStack.map(\.before) + [project]
+        let steps = undoStack.indices.filter { undoStack[$0].turn == turn }.map { (before: states[$0], after: states[$0 + 1]) }
+        var next = undoStack[first].before, kept: [Clip] = []
+        if steps.count < undoStack.count - first { (next, kept) = project.reverting(steps) }
+        let changed = next != project
+        // The steps stay in the history as plain steps, so the turn cannot be undone twice.
+        for i in undoStack.indices where undoStack[i].turn == turn { undoStack[i].turn = nil }
+        if changed { undoStack.append((project, nil)) }
+        lastEdit = nil
+        redoStack = []
+        apply(next)
+        return kept
+    }
+
+    private func apply(_ next: Project) {
+        project = next
+        canUndo = !undoStack.isEmpty
+        canRedo = !redoStack.isEmpty
+        canUndoTurn = undoStack.contains { $0.turn == turn }
+        selection = selection.filter { next.clip($0) != nil }
+        preview.sync(next)
+        save()
+    }
+
+    func split() {
+        let frame = preview.frame, ids = selection
+        var parts: [(left: UUID, right: UUID)] = []
+        edit { parts = $0.cut(at: frame, ids: ids) }
+        if !parts.isEmpty { selection = Set(parts.map(\.right)) }
+    }
+
+    /// Splits at the playhead and deletes the part before (.leading) or after (.trailing) it.
+    func splitAndDelete(_ edge: Edge) {
+        let frame = preview.frame, ids = selection
+        edit { p in
+            let parts = p.cut(at: frame, ids: ids)
+            p.remove(Set(parts.map { edge == .leading ? $0.left : $0.right }))
+        }
+    }
+
+    func deleteSelection() {
+        let ids = selection
+        edit { $0.remove(ids) }
+    }
+
+    // MARK: Several clips
+
+    func copySelection() { if let new = project.copy(selection) { copied = new } }
+
+    func cutSelection() {
+        copySelection()
+        deleteSelection()
+    }
+
+    func paste() {
+        guard file != nil, let copied else { return }
+        paste(copied, at: preview.frame)
+    }
+
+    /// Copies the selection right behind itself.
+    func duplicate() {
+        guard let copy = project.copy(selection) else { return }
+        paste(copy, at: copy.clips.map(\.end).max()!)
+    }
+
+    private func paste(_ copy: Copied, at frame: Int) {
+        var new: Set<UUID> = []
+        edit { new = $0.paste(copy, at: frame) }
+        selection = new
+    }
+
+    func pasteAttributes(_ which: Attributes) {
+        guard let model = copied?.clips.first else { return }
+        let ids = selection
+        edit { $0.paste(which, of: model, to: ids) }
+    }
+
+    func selectAll() { selection = project.clips(from: 0) }
+
+    /// From the first selected clip, or from the playhead.
+    func selectToTheRight() { selection = project.clips(from: selection.compactMap(project.clip).map(\.start).min() ?? preview.frame) }
+
+    func detachSound() {
+        let ids = selection
+        var made: Set<UUID> = []
+        edit { made = $0.detachSound(ids) }
+        if !made.isEmpty { selection = made }
+    }
+
+    func attachSound() {
+        let ids = selection
+        edit { $0.attachSound(ids) }
+    }
+
+    func nudge(_ frames: Int) {
+        let ids = selection
+        edit("nudge") { $0.nudge(ids, by: frames) }
+    }
+
+    // MARK: Moments
+
+    /// Adds a marker at the playhead. On a marker it returns that one, so that a second press can name it.
+    @discardableResult
+    func mark() -> (marker: Marker, new: Bool)? {
+        guard file != nil else { return nil }
+        let frame = preview.frame, count = project.markers.count
+        var marker: Marker?
+        edit { marker = $0.mark(frame) }
+        return marker.map { ($0, project.markers.count > count) }
+    }
+
+    func name(_ marker: UUID, _ name: String) { edit { p in p.markers.firstIndex { $0.id == marker }.map { p.markers[$0].name = name } } }
+    func remove(marker: UUID) { edit { $0.markers.removeAll { $0.id == marker } } }
+
+    enum Stop { case cut, marker }
+    func jump(_ stop: Stop, forward: Bool) {
+        let frames = stop == .cut ? project.cuts : project.markers.map(\.frame), now = preview.frame
+        if let next = forward ? frames.first(where: { $0 > now }) : frames.last(where: { $0 < now }) { preview.seek(next) }
+    }
+
+    func updateSelection(_ key: String, _ change: (inout Clip) -> Void) {
+        let ids = selection
+        edit(key) { p in
+            // One pass over the tracks: looking up each clip is slow with thousands selected.
+            for t in p.tracks.indices where !p.tracks[t].locked {
+                for c in p.tracks[t].clips.indices where ids.contains(p.tracks[t].clips[c].id) { change(&p.tracks[t].clips[c]) }
+            }
+        }
+    }
+
+    /// Whether any selected clip can be changed.
+    var canEditSelection: Bool { project.tracks.contains { !$0.locked && $0.clips.contains { selection.contains($0.id) } } }
+
+    func updateTrack(_ id: UUID, _ change: (inout Track) -> Void) {
+        edit { p in p.tracks.firstIndex { $0.id == id }.map { change(&p.tracks[$0]) } }
+    }
+
+    /// Adds media to the end of the main track, or to an audio track at the playhead.
+    func add(_ media: Media) {
+        let end = project.tracks[project.mainIndex].clips.last?.end ?? 0
+        add(media, on: project.tracks[project.mainIndex].id, at: media.kind == .audio ? preview.frame : end)
+    }
+
+    func add(_ media: Media, on track: UUID?, at start: Int, newTrackAt: Int? = nil) {
+        var clip = Clip(mediaID: media.id)
+        edit { p in
+            p.adoptRate(of: media)
+            clip.start = start
+            clip.duration = media.kind == .image ? p.rate.nominal * 5 : max(1, p.frames(media))
+            p.place(clip, on: track, newTrackAt: newTrackAt)
+        }
+        selection = [clip.id]
+    }
+
+    func addText(_ style: TextStyle) {
+        let clip = Clip(text: style, start: preview.frame, duration: project.rate.nominal * 3)
+        edit { $0.place(clip, on: nil) }
+        selection = [clip.id]
+    }
+
+    // MARK: Import
+
+    /// Adds files to the library and returns them. A file that is already there is reused.
+    @discardableResult
+    func importFiles(_ urls: [URL]) async -> [Media] {
+        let opened = file
+        var result: [Media] = [], failed: [String] = []
+        for url in urls {
+            if let known = project.media.first(where: { $0.url == url }) { result.append(known); continue }
+            let media = await Self.read(url)
+            // Another project may have been opened while the file was read.
+            guard file == opened else { return [] }
+            if let media { result.append(media) } else { failed.append(url.lastPathComponent) }
+        }
+        // The same file may have come in twice, or with another import while this one was reading.
+        var new: [Media] = []
+        result = result.map { media in
+            if let known = (project.media + new).first(where: { $0.url == media.url }) { return known }
+            new.append(media)
+            return media
+        }
+        if !new.isEmpty { edit { $0.media += new } }
+        if !failed.isEmpty { alert = "macOS cannot open: " + failed.joined(separator: ", ") }
+        return result
+    }
+
+    private static func read(_ url: URL) async -> Media? {
+        guard let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType else { return nil }
+        if type.conforms(to: .image) {
+            guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
+            return Media(url: url, kind: .image, width: image.extent.width, height: image.extent.height)
+        }
+        let asset = AVURLAsset(url: url)
+        guard let (duration, tracks) = try? await asset.load(.duration, .tracks), duration.seconds.isFinite else { return nil }
+        let audio = tracks.contains { $0.mediaType == .audio }
+        guard let video = tracks.first(where: { $0.mediaType == .video }) else {
+            return audio ? Media(url: url, kind: .audio, seconds: duration.seconds, hasAudio: true) : nil
+        }
+        guard let (size, transform, rate) = try? await video.load(.naturalSize, .preferredTransform, .nominalFrameRate) else { return nil }
+        let shown = size.applying(transform)
+        return Media(url: url, kind: .video, seconds: duration.seconds, fps: Double(rate), width: abs(shown.width), height: abs(shown.height), hasAudio: audio)
+    }
+
+    // MARK: File
+
+    /// Opens a project file, or starts an empty project there when it does not exist yet.
+    func open(_ url: URL) {
+        close()
+        file = url
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        load(url)
+    }
+
+    /// Saves, then clears everything that belongs to the open project.
+    func close() {
+        guard file != nil else { return }
+        if preview.isPlaying { preview.togglePlay() }
+        onClose?()
+        saveNow()
+        (project, file, selection, held, saved, savedAt, lastEdit) = (Project(), nil, [], [], nil, nil, nil)
+        (undoStack, redoStack, canUndo, canRedo, canUndoTurn) = ([], [], false, false, false)
+        preview.sync(project)
+        preview.seek(0)
+    }
+
+    private func load(_ file: URL) {
+        do {
+            project = try JSONDecoder().decode(Project.self, from: Data(contentsOf: file))
+            saved = project
+            preview.sync(project)
+        } catch {
+            // Keep the unreadable file: the next autosave would overwrite it.
+            let aside = file.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date.now.timeIntervalSince1970)).json")
+            do {
+                try FileManager.default.moveItem(at: file, to: aside)
+                alert = "The saved project could not be read. It was kept as \(aside.lastPathComponent)."
+            } catch {
+                // Without an open file nothing is ever saved over it.
+                self.file = nil
+                alert = "The saved project could not be read. It was left as it is: \(file.path)"
+            }
+        }
+    }
+
+    private func save() {
+        // Half a second after the first unsaved edit, not after the last: a long drag or a busy agent must not hold the save back.
+        guard saving == nil else { return }
+        saving = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { saveNow() }
+        }
+    }
+
+    /// Returns whether the project is safe on disk. Only looking at a project does not write it.
+    @discardableResult
+    func saveNow() -> Bool {
+        saving?.cancel()
+        saving = nil
+        guard let file, project != saved else { return true }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // The state on disk is kept every ten minutes, before it is replaced.
+            if Version.all(of: file).first(where: { !$0.agent }).map({ Date.now.timeIntervalSince($0.date) > 600 }) ?? true, let old = try? Data(contentsOf: file) {
+                // Without room for the copy the work itself still goes first.
+                try? Version.keep(old, of: file)
+            }
+            try JSONEncoder().encode(project).write(to: file, options: .atomic)
+            (saved, savedAt) = (project, .now)
+            return true
+        } catch {
+            alert = "Autosave failed: \(error.localizedDescription)"
+            return false
+        }
+    }
+}
+
+extension Project {
+    /// The first video sets the frame rate, so its frames play one to one.
+    mutating func adoptRate(of media: Media) {
+        if duration == 0, let rate = media.fps.flatMap(FrameRate.nearest) { setRate(rate) }
+    }
+
+    struct Content: Hashable {
+        var clip: Clip
+        var track: UUID
+    }
+
+    /// A clip and its track, without the start when that only follows from its neighbours.
+    func content(_ id: UUID) -> Content? {
+        locate(id).map { content(tracks[$0.track].clips[$0.clip], tracks[$0.track]) }
+    }
+
+    private func content(_ clip: Clip, _ track: Track) -> Content {
+        var clip = clip
+        if track.isMain && magnet { clip.start = 0 }
+        return Content(clip: clip, track: track.id)
+    }
+
+    /// Clips that differ between two projects, not counting clips that only shifted along a packed main track.
+    func changes(to other: Project) -> Set<UUID> {
+        func contents(_ p: Project) -> [UUID: Content] {
+            Dictionary(p.tracks.flatMap { track in track.clips.map { ($0.id, p.content($0, track)) } }, uniquingKeysWith: { a, _ in a })
+        }
+        let old = contents(self), new = contents(other)
+        return Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }
+    }
+
+    /// The same, plus clips that changed places on the packed main track.
+    private func moves(to other: Project) -> Set<UUID> {
+        var result = changes(to: other)
+        let order = other.tracks[other.mainIndex].clips.map(\.id).difference(from: tracks[mainIndex].clips.map(\.id)).inferringMoves()
+        for case .insert(_, let id, .some) in order { result.insert(id) }
+        return result
+    }
+
+    /// This project without the given agent steps, plus the clips left alone because the user changed them since.
+    /// The parts of one split are taken back together or not at all, else footage would show twice.
+    func reverting(_ steps: [(before: Project, after: Project)]) -> (Project, kept: [Clip]) {
+        // The user may have changed the frame rate since, and frames only compare at the same rate.
+        func now(_ p: Project) -> Project {
+            var p = p
+            if p.rate != rate { p.setRate(rate) }
+            return p
+        }
+        let steps = steps.map { (before: now($0.before), after: now($0.after)) }
+        var origin: [UUID: Int] = [:], latest: [UUID: Content?] = [:], touched: Set<UUID> = [], group: [UUID: UUID] = [:]
+        func root(_ id: UUID) -> UUID { group[id].map(root) ?? id }
+        for (number, step) in steps.enumerated() {
+            let ids = step.before.moves(to: step.after)
+            for id in ids {
+                if origin[id] == nil { origin[id] = number }
+                else if step.before.content(id) != latest[id]! { touched.insert(id) }
+                latest[id] = .some(step.after.content(id))
+                guard step.before.clip(id) == nil, let new = step.after.clip(id) else { continue }
+                let parent = step.before.tracks.flatMap(\.clips).first {
+                    ids.contains($0.id) && $0.mediaID == new.mediaID && $0.text == new.text
+                        && $0.sourceIn <= new.sourceIn && new.sourceIn < $0.sourceIn + max($0.sourceLength, 1)
+                }
+                if let parent, root(parent.id) != root(id) { group[root(id)] = root(parent.id) }
+            }
+        }
+        for id in origin.keys where content(id) != latest[id]! { touched.insert(id) }
+        let blocked = Set(touched.map(root))
+        var next = self
+        // The user asked for this, so a track they locked is restored too.
+        let locked = Set(tracks.filter(\.locked).map(\.id))
+        for t in next.tracks.indices { next.tracks[t].locked = false }
+        /// A setting goes back when it is still as the agent left it.
+        func back<T: Equatable>(_ path: WritableKeyPath<Project, T>) {
+            let changes = steps.filter { $0.before[keyPath: path] != $0.after[keyPath: path] }
+            if let first = changes.first, changes.last!.after[keyPath: path] == self[keyPath: path] { next[keyPath: path] = first.before[keyPath: path] }
+        }
+        back(\.ratio)
+        back(\.magnet)
+        back(\.linked)
+        for step in steps.reversed() {
+            for new in Set(step.after.markers).subtracting(step.before.markers) {
+                guard let i = next.markers.firstIndex(of: new) else { continue }
+                if let old = step.before.markers.first(where: { $0.id == new.id }) { next.markers[i] = old } else { next.markers.remove(at: i) }
+            }
+        }
+        let ids = Set(origin.keys.filter { !blocked.contains(root($0)) })
+        for t in next.tracks.indices { next.tracks[t].clips.removeAll { ids.contains($0.id) } }
+        // From the last step to the first and in timeline order, so each clip finds its old neighbours in place.
+        for (number, step) in steps.enumerated().reversed() {
+            for track in step.before.tracks {
+                for (i, clip) in track.clips.enumerated() where origin[clip.id] == number && ids.contains(clip.id) {
+                    guard track.isMain, next.magnet else { next.place(clip, on: track.id); continue }
+                    // Only the order counts there, and the frames of the others may have changed.
+                    let row = next.tracks[next.mainIndex].clips, left = track.clips[..<i].last { old in row.contains { $0.id == old.id } }
+                    next.tracks[next.mainIndex].clips.insert(clip, at: left.flatMap { old in row.firstIndex { $0.id == old.id } }.map { $0 + 1 } ?? 0)
+                    next.normalize()
+                }
+            }
+        }
+        next.normalize()
+        for t in next.tracks.indices { next.tracks[t].locked = locked.contains(next.tracks[t].id) }
+        return (next, origin.keys.filter { blocked.contains(root($0)) }.compactMap(clip).sorted { $0.start < $1.start })
+    }
+}
+
+extension UUID {
+    /// The first eight characters, enough to name a clip to the agent.
+    var short: String { String(uuidString.prefix(8)).lowercased() }
+}

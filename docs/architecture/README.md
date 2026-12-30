@@ -1,0 +1,67 @@
+# Arsitektur
+
+Halaman ini menjelaskan bagian yang sudah ada di kode, dilihat pada 30 Desember 2026. Semuanya baru diuji dengan media buatan, belum dengan footage kamera asli.
+
+## Bentuk
+
+Mouse, menu, dan agent mengubah project lewat satu lapisan perintah. Perubahan itu lalu dibaca oleh preview, timeline, dan export.
+
+```text
+mouse, menu ----+
+                +--> Editor (perintah, undo, autosave) --> Project --> preview, timeline, export
+agent (MCP) ----+
+```
+
+## Stack
+
+| Bagian | Teknologi | Status |
+| --- | --- | --- |
+| App | Swift, SwiftPM, macOS 26, tanpa library tambahan | Ada |
+| Panel dan inspector | SwiftUI | Ada |
+| Timeline | AppKit, satu `NSView` | Ada |
+| Preview dan export | AVFoundation dengan compositor Core Image dan Metal | Ada |
+| Kendali agent | Server MCP lokal di dalam app (`AgentServer`), dijalankan lewat Claude Code (`AgentSession`) | Ada |
+| Cursor agent | Lapisan Core Animation di atas jendela (`AgentCursor`) | Ada |
+| Pelacakan wajah | Vision (`FaceTrack`) | Ada |
+| Mask orang (cutout) | Vision | Rencana |
+| Transkrip dan caption | `whisper-cli` (`Transcriber`) | Ada |
+| Warna | Kernel Metal 32-bit, konversi log kamera, LUT (`Color`) | Ada |
+| Suara dan loudness | Audio tap, BS.1770 (`Loudness`) | Ada |
+| Referensi | Analisis file atau jendela lewat ScreenCaptureKit (`Reference`, `ReferenceCapture`) | Ada |
+| Indeks footage | SQLite dan EmbeddingGemma 2 lewat Core ML (`Footage*`) | Ada |
+
+Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `media_engine.md` dan `app_shell_ui_stack.md`, di folder `../research_notes/Video editor Mac ala itsdzee/`.
+
+## Yang sudah ada
+
+**Project** di `Sources/Goenting/Model.swift` adalah seluruh dokumen sebagai satu nilai: media, track, rasio, dan magnet track utama. Fungsinya `place`, `move`, `trim`, `split`, `remove`, `setSpeed`, dan `update`. Fungsi itu tidak menyentuh layar atau file, jadi bisa diuji langsung.
+
+**Editor** di `Sources/Goenting/Editor.swift` adalah lapisan perintahnya:
+
+- `edit` menjalankan satu perubahan yang bisa di-undo. Perubahan slider dengan kunci yang sama dalam satu detik menjadi satu langkah undo.
+- Undo dan redo menyimpan salinan project.
+- Import membaca video, audio, dan gambar, lalu melaporkan file yang tidak bisa dibuka.
+- Autosave berjalan setengah detik setelah perubahan pertama yang belum tersimpan, jadi edit beruntun tidak menundanya. Versi lama disimpan di `.versions`. File yang tidak terbaca disimpan dengan nama lain, tidak ditimpa. Project yang hanya dilihat tidak ditulis ulang. Kalau simpan gagal saat app ditutup, app bertanya dulu.
+- Hanya satu salinan app yang bisa memakai satu folder project, lewat `ProjectStore.claim`.
+
+## Aturan antar bagian
+
+1. Tidak ada UI yang mengubah `Project` secara langsung. Semua lewat `Editor`.
+2. Klip di satu track tidak pernah bertumpuk. Track yang dikunci tidak berubah.
+3. Perubahan visual tidak menyusun ulang komposisi video. Perubahan waktu menyusunnya ulang di latar belakang.
+4. Decode, thumbnail, dan indeks tidak berjalan di main thread.
+5. Membaca timeline tidak boleh menghentikan playback.
+
+## Agent
+
+- Agent memanggil fungsi `Editor` yang sama dengan mouse, lewat perintah yang divalidasi.
+- Setiap perintah mencatat pembuat dan giliran, supaya hasil satu giliran bisa dibatalkan tanpa menghapus edit pengguna.
+- Cursor menyimpan targetnya, misalnya klip dan waktu, bukan posisi piksel.
+
+Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
+
+## Batas saat ini
+
+- Merapikan footage hanya lewat tag dan koleksi di app. File di drive tidak dipindah atau diganti nama.
+- Warna belum dibandingkan dengan DaVinci Resolve asli.
+- Sticker selain meme, transisi, freeze, reverse, crop, dan rekam suara belum ada.

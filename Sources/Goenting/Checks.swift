@@ -1,0 +1,214 @@
+import AppKit
+import SwiftUI
+
+/// Something in the timeline that is probably a mistake.
+struct Finding: Identifiable, Hashable {
+    enum Level { case stop, warn }
+    var level: Level
+    var text: String
+    /// Where the first one is.
+    var frame: Int
+    var clips: [UUID] = []
+    var id: String { text }
+}
+
+extension Project {
+    /// Technical slips only. Matters of taste, such as pace, are not listed.
+    func findings() -> [Finding] {
+        var result: [Finding] = []
+        func seconds(_ s: Double) -> Int { Int((s * rate.fps).rounded()) }
+        /// One line per kind of problem, however many clips have it.
+        func add(_ level: Finding.Level, _ clips: [Clip], _ one: String, _ many: String) {
+            guard let first = clips.min(by: { $0.start < $1.start }) else { return }
+            result.append(Finding(level: level, text: clips.count == 1 ? one : "\(clips.count) " + many, frame: first.start, clips: clips.map(\.id)))
+        }
+        let pictures = tracks.filter { $0.kind == .video && !$0.hidden }, texts = tracks.filter { $0.kind == .text && !$0.hidden }.flatMap(\.clips)
+
+        // Empty picture.
+        var end = 0, bare: [Range<Int>] = []
+        for clip in pictures.flatMap(\.clips).filter({ $0.opacity > 0 }).sorted(by: { $0.start < $1.start }) {
+            if clip.start > end { bare.append(end..<clip.start) }
+            end = max(end, clip.end)
+        }
+        if end < duration { bare.append(end..<duration) }
+        for (level, holes) in [(Finding.Level.stop, bare.filter { h in !texts.contains { $0.start <= h.lowerBound && $0.end >= h.upperBound } }),
+                               (.warn, bare.filter { h in texts.contains { $0.start <= h.lowerBound && $0.end >= h.upperBound } })] {
+            guard let first = holes.first else { continue }
+            let what = level == .stop ? "Empty picture" : "Text on black"
+            result.append(Finding(level: level, text: holes.count == 1 ? "\(what) for \(String(format: "%.1f", rate.time(first.count).seconds)) s" : "\(what) in \(holes.count) places", frame: first.lowerBound))
+        }
+
+        // Shots too short to see. Several in a row are a burst, and meant.
+        var flashes: [Clip] = [], blinks: [Clip] = []
+        for track in pictures {
+            for (i, clip) in track.clips.enumerated() where clip.duration < 10 {
+                let near = [i - 1, i + 1].filter(track.clips.indices.contains).map { track.clips[$0] }.filter { $0.end == clip.start || $0.start == clip.end }
+                if near.contains(where: { $0.duration < 10 }) { continue }
+                if clip.duration <= 3 { flashes.append(clip) }
+                else if track.isMain, near.count == 2, near.allSatisfy({ $0.duration >= rate.nominal }) { blinks.append(clip) }
+            }
+        }
+        add(.stop, flashes, "A shot of 3 frames or less, probably left over", "shots of 3 frames or less, probably left over")
+        add(.warn, blinks, "A very short shot between long ones", "very short shots between long ones")
+
+        // Captions.
+        let captions = texts.filter(\.caption)
+        func letters(_ clip: Clip) -> Double { Double(clip.text?.string.count ?? 0) }
+        add(.warn, captions.filter { letters($0) / rate.time($0.duration).seconds > 20 }, "A caption is too fast to read", "captions are too fast to read (over 20 characters per second)")
+        add(.warn, captions.filter { $0.duration > seconds(7) }, "A caption stays longer than 7 seconds", "captions stay longer than 7 seconds")
+        add(.warn, captions.filter { ($0.text?.string.split(separator: "\n") ?? []).contains { $0.count > 42 } || ($0.text?.string.split(separator: "\n").count ?? 0) > 2 },
+            "A caption is too long for two lines", "captions are too long for two lines")
+        if ratio == .vertical {
+            // Buttons and descriptions of the apps cover these parts.
+            let size = ratio.size, height = size.height
+            add(.warn, texts.filter { clip in
+                let box = clip.text?.extent ?? .zero, half = box.height * clip.scale / 2, middle = height / 2 - clip.y
+                return middle + half > height * 0.65 + 2 || middle - half < height * 0.14 - 2 || abs(clip.x) + box.width * clip.scale / 2 > size.width * 0.44
+            }, "A text sits where TikTok or Reels may cover it", "texts sit where TikTok or Reels may cover them")
+        }
+
+        // Repeated footage.
+        let files = Dictionary(media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), least = seconds(0.3)
+        // Only the numbers of the earlier shots per file: this runs on every edit, and looks at every pair.
+        var seen: [UUID: [(end: Int, from: Int, to: Int)]] = [:]
+        add(.warn, pictures.flatMap(\.clips).sorted { $0.start < $1.start }.filter { clip in
+            guard let id = clip.mediaID, files[id]?.kind == .video else { return false }
+            let from = clip.sourceIn, to = from + clip.sourceLength
+            defer { seen[id, default: []].append((clip.end, from, to)) }
+            return seen[id]?.contains { $0.end <= clip.start && min($0.to, to) - max($0.from, from) > least } ?? false
+        }, "The same footage is used twice", "shots repeat footage that was shown before")
+
+        // Loudness and true peak are set at export.
+        add(.warn, loudBeds, "Music or ambience is too loud under the voice", "music or ambience clips are too loud under the voice")
+
+        // Left behind.
+        for track in tracks where !track.clips.isEmpty && (track.hidden || track.muted) {
+            let state = track.hidden ? "hidden" : "muted"
+            result.append(Finding(level: .warn, text: "A \(track.kind.rawValue) track with \(track.clips.count) clip\(track.clips.count == 1 ? "" : "s") is \(state)", frame: track.clips[0].start))
+        }
+        add(.warn, pictures.flatMap(\.clips).filter { clip in
+            guard let media = clip.mediaID.flatMap({ files[$0] }), media.width > 0 else { return false }
+            return min(ratio.size.width / media.width, ratio.size.height / media.height) * clip.scale > 1.3
+        }, "A picture is enlarged so much that it looks soft", "pictures are enlarged so much that they look soft")
+        return result.sorted { ($0.level == .stop ? 0 : 1, $0.frame) < ($1.level == .stop ? 0 : 1, $1.frame) }
+    }
+}
+
+extension Project {
+    /// What a viewer sees as one shot. A plain split is no cut, a change of size, colour or effect is.
+    func shots() -> [Range<Int>] {
+        let layers = tracks.filter { $0.kind == .video && !$0.hidden }.map { $0.clips.filter { $0.opacity > 0 } }
+        let edges = Set(layers.joined().flatMap { [$0.start, $0.end] }).sorted()
+        var result: [(range: Range<Int>, clip: Clip)] = []
+        for (from, to) in zip(edges, edges.dropFirst()) {
+            guard let top = layers.lazy.compactMap({ $0.first { $0.start <= from && from < $0.end } }).first else { continue }
+            if let last = result.last, last.range.upperBound == from {
+                var before = last.clip
+                let runsOn = before.mediaID == top.mediaID && before.speed == top.speed && abs(before.sourceIn + Int(Double(from - before.start) * before.speed) - top.sourceIn - Int(Double(from - top.start) * top.speed)) <= 1
+                (before.id, before.start, before.duration, before.sourceIn, before.volume, before.fadeIn, before.fadeOut) = (top.id, top.start, top.duration, top.sourceIn, top.volume, top.fadeIn, top.fadeOut)
+                if runsOn && before == top { result[result.count - 1].range = last.range.lowerBound..<to; continue }
+            }
+            result.append((from..<to, top))
+        }
+        return result.map(\.range)
+    }
+
+    /// Pace, captions and speech in numbers, without a judgement. `known` gives words that were heard before, in source seconds.
+    func numbers(known: (Piece) -> [Word]?) -> [String] {
+        func s(_ frames: Int) -> Double { rate.time(frames).seconds }
+        func f(_ v: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", v) }
+        let shots = shots(), total = s(duration)
+        guard let longest = shots.max(by: { $0.count < $1.count }), total > 0 else { return [] }
+        var lines = ["\(f(total)) s, \(shots.count) shot\(shots.count == 1 ? "" : "s"), average \(f(s(shots.map(\.count).reduce(0, +)) / Double(shots.count), 2)) s, "
+            + "longest \(f(s(longest.count))) s at \(f(s(longest.lowerBound))), \(f(Double(shots.count - 1) / total * 60)) cuts per minute"]
+        let step = total > 180 ? 60.0 : 15.0
+        if total > step * 1.5 {
+            let parts = stride(from: 0, to: total, by: step).map { at in shots.filter { at..<at + step ~= s($0.lowerBound) } }
+            lines.append("Average shot per \(Int(step)) s: " + parts.map { $0.isEmpty ? "no cut" : f(s($0.map(\.count).reduce(0, +)) / Double($0.count)) }.joined(separator: ", "))
+        }
+        let captions = tracks.filter { !$0.hidden }.flatMap(\.clips).filter(\.caption).map(\.duration).reduce(0, +)
+        if captions > 0 { lines.append("Captions are on screen \(Int((Double(captions) / Double(duration) * 100).rounded()))% of the time") }
+
+        // Speech, as far as it was transcribed.
+        var spoken: [Range<Double>] = [], other: [Range<Int>] = [], inside: [Double] = []
+        for clip in tracks.filter({ !$0.muted }).flatMap(\.clips) where clip.volume > 0 {
+            guard let piece = Captions.pieces([clip], in: self).first else { continue }
+            guard let words = known(piece) else { other.append(clip.start..<clip.end); continue }
+            func at(_ t: Double) -> Double { s(clip.start) + (t - piece.from) / clip.speed }
+            spoken += words.map { at($0.start)..<max(at($0.end), at($0.start)) }
+            // Only a word that runs over the edge by more than the error of its times counts.
+            for (edge, frame) in [(piece.from, clip.start), (piece.from + piece.length, clip.end)] {
+                var around = piece
+                (around.from, around.length) = (max(0, edge - 1), 2)
+                if let near = known(around), near.contains(where: { $0.start + 0.15 < edge && edge < $0.end - 0.15 }),
+                   !tracks.flatMap(\.clips).contains(where: { $0.id != clip.id && $0.mediaID == clip.mediaID && (frame == clip.start ? $0.end == frame && abs($0.sourceIn + $0.sourceLength - clip.sourceIn) <= 1 : $0.start == frame && abs($0.sourceIn - clip.sourceIn - clip.sourceLength) <= 1) }) {
+                    inside.append(s(frame))
+                }
+            }
+        }
+        if !spoken.isEmpty {
+            var end = 0.0, silent: [Range<Double>] = []
+            for word in spoken.sorted(by: { $0.lowerBound < $1.lowerBound }) + [total..<total] {
+                if word.lowerBound - end >= 1, !other.contains(where: { s($0.lowerBound) <= end + 0.5 && s($0.upperBound) >= word.lowerBound - 0.5 }) { silent.append(end..<word.lowerBound) }
+                end = max(end, word.upperBound)
+            }
+            if !silent.isEmpty { lines.append("No speech or other sound track for 1 s or more at: " + silent.prefix(12).map { "\(f($0.lowerBound))-\(f($0.upperBound))" }.joined(separator: ", ")) }
+            if !inside.isEmpty { lines.append("Cuts that seem to be inside a word at: " + Set(inside).sorted().prefix(12).map { f($0, 2) }.joined(separator: ", ")) }
+        }
+        return lines
+    }
+}
+
+/// The list of findings behind a toolbar button.
+struct ChecksButton: View {
+    let editor: Editor
+    @State private var open = false
+
+    var body: some View {
+        let findings = editor.project.findings(), stops = findings.contains { $0.level == .stop }
+        Button { open = true } label: {
+            Image(systemName: "checklist").font(.system(size: 13)).frame(width: 30, height: 28).contentShape(.rect)
+                .overlay(alignment: .topTrailing) {
+                    if !findings.isEmpty {
+                        Text("\(findings.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 4)
+                            .background(stops ? .orange : Theme.dim, in: .capsule).offset(x: 1, y: 2)
+                    }
+                }
+        }
+        .help("Check timeline").accessibilityLabel("Check timeline, \(findings.count) findings")
+        .popover(isPresented: $open, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                if findings.isEmpty { Label("Nothing found", systemImage: "checkmark.circle").padding(8) }
+                ForEach(editor.project.numbers(known: { Captioner.shared.known($0) }), id: \.self) { Text($0).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 2) }
+                ForEach(findings) { finding in
+                    Button {
+                        editor.preview.seek(finding.frame)
+                        editor.selection = Set(finding.clips)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Image(systemName: finding.level == .stop ? "exclamationmark.triangle.fill" : "info.circle").foregroundStyle(finding.level == .stop ? .orange : .secondary)
+                            Text(finding.text)
+                            Spacer(minLength: 24)
+                            Text(timecode(finding.frame, editor.project.rate)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .padding(8).contentShape(.rect)
+                    }
+                }
+            }
+            .buttonStyle(.plain).padding(8).frame(minWidth: 380)
+        }
+    }
+}
+
+/// Asks before exporting a timeline with likely mistakes. True means go on.
+@MainActor
+func confirmExport(_ project: Project) -> Bool {
+    let findings = project.findings()
+    guard findings.contains(where: { $0.level == .stop }) else { return true }
+    let alert = NSAlert()
+    alert.messageText = "Check these before you export"
+    alert.informativeText = findings.prefix(8).map { "\(timecode($0.frame, project.rate))  \($0.text)" }.joined(separator: "\n")
+    alert.addButton(withTitle: "Go Back")
+    alert.addButton(withTitle: "Export Anyway")
+    return alert.runModal() == .alertSecondButtonReturn
+}

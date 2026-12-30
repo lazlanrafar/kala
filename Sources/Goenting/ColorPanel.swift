@@ -1,0 +1,243 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// How a stored value is shown. Resolve's neutral values are not all zero.
+struct Units {
+    var zero = 0.0
+    var factor = 1.0
+    var digits: Int?
+
+    static let contrast = Units(digits: 3)
+    static let saturation = Units(factor: 50, digits: 2)
+    /// Resolve shows hue from 0 to 100 around 50, for -180 to 180 degrees.
+    static let hue = Units(zero: 50, factor: 100 / 360, digits: 2)
+    static let temperature = Units(factor: 4000, digits: 0)
+    static let percent = Units(factor: 100, digits: 1)
+    static let wheel = Units(digits: 2)
+    /// One unit is one percent of the signal, around 25.
+    static let offset = Units(zero: 25, factor: 100, digits: 2)
+
+    func shown(_ value: Double) -> Double { zero + value * factor }
+    func stored(_ number: Double) -> Double { (number - zero) / factor }
+}
+
+/// Colour balance as a point on a disc: Cb across, Cr up, like the vectorscope. Keeps brightness.
+enum Balance {
+    static func rgb(_ p: CGPoint) -> SIMD3<Double> {
+        let r = 1.5748 * p.y, b = 1.8556 * p.x
+        return SIMD3(r, -(0.2126 * r + 0.0722 * b) / 0.7152, b)
+    }
+    static func luma(_ c: SIMD3<Double>) -> Double { (c * SIMD3(0.2126, 0.7152, 0.0722)).sum() }
+    static func point(_ c: SIMD3<Double>) -> CGPoint {
+        let y = luma(c)
+        return CGPoint(x: (c.z - y) / 1.8556, y: (c.x - y) / 1.5748)
+    }
+}
+
+extension Wheel {
+    var rgb: SIMD3<Double> {
+        get { SIMD3(r, g, b) }
+        set { (r, g, b) = (newValue.x, newValue.y, newValue.z) }
+    }
+}
+
+/// Edits all selected video and image clips together. With several, it shows the values of the first.
+struct ColorPanel: View {
+    let editor: Editor
+    let clip: Clip
+
+    private var grade: ColorGrade { clip.grade }
+
+    var body: some View {
+        HStack {
+            Text("Primaries").fontWeight(.semibold)
+            Spacer()
+            Button("Reset all") { editor.updateSelection("grade") { $0.grade = ColorGrade() } }
+                .buttonStyle(.plain).foregroundStyle(Theme.dim).disabled(grade == ColorGrade()).help("Reset wheels, sliders and LUT")
+        }
+        input
+        Divider()
+        Grid(horizontalSpacing: 12, verticalSpacing: 16) {
+            GridRow { wheel("Lift", \.lift, 0, reach: 0.15, range: -0.5...0.5); wheel("Gamma", \.gamma, 0, reach: 0.3, range: -1...1) }
+            GridRow { wheel("Gain", \.gain, 1, reach: 0.5, range: 0...2); wheel("Offset", \.offset, 0, reach: 0.15, range: -0.5...0.5, .offset) }
+        }
+        Divider()
+        row("Contrast", \.contrast, 0...2, .contrast)
+        row("Pivot", \.pivot, 0...1, .contrast)
+        row("Saturation", \.saturation, 0...2, .saturation)
+        row("Hue", \.hue, -180...180, .hue)
+        row("Temp", \.temperature, -1...1, .temperature)
+        row("Tint", \.tint, -1...1, .percent)
+        row("Shadows", \.shadows, -1...1, .percent)
+        row("Highlights", \.highlights, -1...1, .percent)
+        Divider()
+        lut
+    }
+
+    // MARK: Input colour space
+
+    @ViewBuilder private var input: some View {
+        let ids = Set(editor.free.compactMap(\.mediaID))
+        if let media = editor.project.media(clip.mediaID) {
+            VStack(alignment: .leading, spacing: 5) {
+                Picker("Input", selection: Binding(get: { media.input }, set: { new in
+                    editor.edit { p in for i in p.media.indices where ids.contains(p.media[i].id) { p.media[i].input = new } }
+                })) {
+                    ForEach(ColorInput.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                Text(ids.count > 1 ? "Applies to every clip of the \(ids.count) selected files." : "Applies to every clip of \(media.name).")
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+            }
+        }
+    }
+
+    // MARK: Wheels and sliders
+
+    private func wheel(_ name: String, _ path: WritableKeyPath<ColorGrade, Wheel>, _ neutral: Double, reach: Double,
+                       range: ClosedRange<Double>, _ units: Units = .wheel) -> some View {
+        WheelView(name: name, value: grade[keyPath: path], neutral: neutral, reach: reach, range: range, units: units) { key, new in
+            editor.updateSelection("\(key) \(name)") { $0.grade[keyPath: path] = new }
+        }
+    }
+
+    private func row(_ name: String, _ path: WritableKeyPath<ColorGrade, Double>, _ range: ClosedRange<Double>, _ units: Units) -> some View {
+        ValueRow(name, Binding(get: { grade[keyPath: path] }, set: { new in editor.updateSelection(name) { $0.grade[keyPath: path] = new } }),
+                 range, reset: ColorGrade()[keyPath: path], units: units)
+    }
+
+    // MARK: LUT
+
+    @ViewBuilder private var lut: some View {
+        HStack {
+            Text("LUT").frame(width: 76, alignment: .leading)
+            Text(grade.lut?.deletingPathExtension().lastPathComponent ?? "None").lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(grade.lut == nil ? Theme.dim : Theme.text).help(grade.lut?.path ?? "")
+            Spacer()
+            Button(grade.lut == nil ? "Import .cube…" : "Replace…", action: importLUT)
+            if grade.lut != nil { Button("Remove") { editor.updateSelection("lut") { $0.grade.lut = nil; $0.grade.lutAmount = 1 } } }
+        }
+        .controlSize(.small)
+        if grade.lut != nil {
+            row("LUT amount", \.lutAmount, 0...1, .percent)
+            Text("Applied last, on Rec.709 values.").font(.system(size: 11)).foregroundStyle(Theme.dim)
+        }
+    }
+
+    private func importLUT() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "cube")].compactMap { $0 }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            _ = try CubeFile(url)
+            editor.updateSelection("lut") { $0.grade.lut = url }
+        } catch {
+            editor.alert = "\(url.lastPathComponent) cannot be used: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// One Resolve wheel: a colour balance disc, a master slider and the four numbers.
+private struct WheelView: View {
+    let name: String
+    let value: Wheel
+    let neutral: Double
+    /// Chroma at the rim of the disc.
+    let reach: Double
+    let range: ClosedRange<Double>
+    let units: Units
+    /// The first argument is an undo key: one per drag.
+    let set: (String, Wheel) -> Void
+    @State private var drag: (key: String, last: CGPoint, point: CGPoint)?
+
+    private static let size = 104.0
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack {
+                Text(name)
+                Spacer()
+                Button("Reset \(name)", systemImage: "arrow.counterclockwise") { set("reset", Wheel(neutral)) }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .opacity(value == Wheel(neutral) ? 0.3 : 1).disabled(value == Wheel(neutral))
+            }
+            disc
+            Slider(value: Binding(get: { min(max(value.master, range.lowerBound), range.upperBound) }, set: { change(\.master, $0) }), in: range)
+                .controlSize(.mini).accessibilityLabel("\(name) master")
+            HStack(spacing: 2) {
+                field("master", \.master, .white)
+                field("red", \.r, Theme.color(0xE5484D))
+                field("green", \.g, Theme.color(0x46A758))
+                field("blue", \.b, Theme.color(0x3E7BFA))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var disc: some View {
+        let r = Self.size / 2, p = limited(position)
+        return ZStack {
+            Circle().fill(Theme.color(0x151517))
+            Circle().strokeBorder(AngularGradient(stops: Self.rim, center: .center), lineWidth: 5)
+            Path { $0.move(to: CGPoint(x: r, y: 8)); $0.addLine(to: CGPoint(x: r, y: r * 2 - 8)); $0.move(to: CGPoint(x: 8, y: r)); $0.addLine(to: CGPoint(x: r * 2 - 8, y: r)) }
+                .stroke(.white.opacity(0.12))
+            Circle().strokeBorder(.white, lineWidth: 1.5).background(Circle().fill(.black.opacity(0.4))).frame(width: 11, height: 11)
+                .offset(x: p.x * (r - 8), y: -p.y * (r - 8))
+        }
+        .frame(width: Self.size, height: Self.size)
+        .contentShape(.circle)
+        .onTapGesture(count: 2) { var new = value; new.rgb = SIMD3(repeating: neutral); set("balance", new) }
+        .gesture(DragGesture(minimumDistance: 1).onChanged { move($0) }.onEnded { _ in drag = nil })
+        .help("Drag for colour balance, hold Shift for fine control, double-click to reset")
+        .accessibilityHidden(true) // the four fields offer the same control
+    }
+
+    /// The balance as a point, 1 at the rim.
+    private var position: CGPoint {
+        let p = Balance.point(value.rgb - neutral)
+        return CGPoint(x: p.x / reach, y: p.y / reach)
+    }
+
+    private func limited(_ p: CGPoint) -> CGPoint {
+        let d = max(1, hypot(p.x, p.y))
+        return CGPoint(x: p.x / d, y: p.y / d)
+    }
+
+    private func move(_ gesture: DragGesture.Value) {
+        var now = drag ?? (key: "drag:\(UUID().uuidString)", last: gesture.startLocation, point: limited(position))
+        // Relative steps, so pressing Shift halfway does not make the point jump.
+        let step = (NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1) / (Self.size / 2 - 8)
+        now.point = limited(CGPoint(x: now.point.x + (gesture.location.x - now.last.x) * step, y: now.point.y - (gesture.location.y - now.last.y) * step))
+        now.last = gesture.location
+        drag = now
+        var new = value
+        let bright = Balance.luma(value.rgb - neutral)
+        new.rgb = Balance.rgb(CGPoint(x: now.point.x * reach, y: now.point.y * reach)) + bright + neutral
+        set(now.key, new)
+    }
+
+    private func change(_ path: WritableKeyPath<Wheel, Double>, _ number: Double) {
+        var new = value
+        new[keyPath: path] = number
+        set("wheel", new)
+    }
+
+    private func field(_ part: String, _ path: WritableKeyPath<Wheel, Double>, _ color: Color) -> some View {
+        // Typed values may pass the slider, up to where a grade still makes sense.
+        let limits = neutral == 1 ? 0.0...16.0 : -2.0...2.0
+        return TextField(part, value: Binding(get: { units.shown(value[keyPath: path]) }, set: { change(path, min(max(units.stored($0), limits.lowerBound), limits.upperBound)) }).finite,
+                         format: .number.precision(.fractionLength(2)).grouping(.never))
+            .textFieldStyle(.plain).multilineTextAlignment(.center).font(.system(size: 10)).monospacedDigit()
+            .frame(height: 20).background(Theme.control)
+            .overlay(alignment: .bottom) { color.frame(height: 1.5) }
+            .clipShape(.rect(cornerRadius: 3))
+            .accessibilityLabel("\(name) \(part)")
+    }
+
+    /// The colour that dragging in each direction adds. Gradient angles run clockwise from the right.
+    private static let rim: [Gradient.Stop] = (0...24).map { i in
+        let angle = Double(i) / 24 * 2 * .pi
+        let c = Balance.rgb(CGPoint(x: cos(angle), y: -sin(angle)))
+        let low = c.min(), top = c.max() - low
+        return .init(color: Color(.sRGB, red: (c.x - low) / top, green: (c.y - low) / top, blue: (c.z - low) / top), location: Double(i) / 24)
+    }
+}

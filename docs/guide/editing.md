@@ -1,0 +1,52 @@
+# Cara edit yang rapi dan cepat
+
+**Sebelum mulai**
+1. Beri nama file yang jelas, misalnya `jalan_kota_001`.
+2. Tandai footage terbaik. Yang ragu, simpan di folder lain.
+3. Tulis satu kalimat: video ini tentang apa?
+
+**Urutan kerja**
+1. Suara dulu. Rapikan voice over atau bagian yang kamu ucapkan.
+2. Susun gambar sampai ceritanya jelas. Jangan pasang efek dulu.
+3. Tonton sampai habis. Buang yang mengulang atau tidak menambah cerita.
+4. Rapikan potongan dan jeda.
+5. Tambah musik, suara latar, dan efek suara.
+6. Atur warna.
+7. Pasang caption paling akhir.
+
+**Timeline**
+- Satu track untuk satu jenis isi. Suara, efek, suara latar, dan musik dipisah.
+- Biarkan tombol Linkage menyala: teks, overlay, dan suara pendek ikut bergeser saat track utama berubah. Voice over dan musik tetap di tempatnya, jadi cek lagi setelah memotong gambar.
+- Untuk video esai dengan voice over di track audio, matikan magnet supaya gambar sesudahnya tidak ikut bergeser.
+- Tombol Check timeline menunjukkan layar kosong, potongan sisa, dan caption yang terlalu cepat.
+- Sebelum perubahan besar, duplikat project dan beri nomor: v2, v3.
+
+**Memotong**
+- Setiap potongan harus punya alasan: info baru, reaksi, gerakan, atau lucu.
+- Jangan memotong di tengah kata.
+- Setelah kalimat penting, beri napas sekitar 1 detik.
+- Jangan pindah gambar sebelum punchline selesai.
+- Tidak semua potongan harus pas di beat. Pilih ketukan yang kuat saja.
+
+**Video esai**
+- Rata-rata 1 sampai 3 detik per gambar.
+- Dalam setiap menit, tahan satu gambar minimal 4 detik.
+- Satu babak, satu suasana warna.
+
+**Vlog, Shorts, TikTok, Reels**
+- Tunjukkan bagian terbaik atau janji video di 3 detik pertama.
+- Potong jeda lebih dari setengah detik, tetapi sisakan jeda untuk lucu.
+- Zoom sedikit saja, sekitar 1,2 kali, pada kata yang penting.
+- Meme cukup 1 sampai 2 detik. Suara yang sama paling banyak 2 kali.
+
+**Caption**
+- Maksimal 2 baris. Pecah per frasa, bukan asal per jumlah kata.
+- Cek ejaan: "di rumah" dipisah, "dilihat" disambung.
+- Di video vertikal, jangan taruh teks di sepertiga bawah. Tombol aplikasi akan menutupinya.
+
+**Sebelum export**
+- [ ] Tonton sekali tanpa berhenti.
+- [ ] Dengar sekali lewat speaker HP. Suara orang harus paling jelas.
+- [ ] Tidak ada layar hitam atau gambar yang berkedip sekejap.
+- [ ] Caption cocok dengan suara dan tidak menutupi wajah.
+- [ ] Warna dan huruf konsisten.

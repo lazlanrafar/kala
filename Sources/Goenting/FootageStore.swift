@@ -1,0 +1,311 @@
+import Accelerate
+import Foundation
+import SQLite3
+
+/// A drive as macOS knows it. The id stays when the drive is renamed or mounted somewhere else.
+struct Volume: Hashable {
+    let id, name: String
+    let root: URL
+    static let keys: Set<URLResourceKey> = [.volumeUUIDStringKey, .volumeNameKey, .volumeURLKey, .volumeTotalCapacityKey]
+
+    /// The drive that holds `url`, and the path on it. nil when it cannot be reached.
+    static func of(_ url: URL) -> (volume: Volume, path: String)? {
+        // A fresh URL: values cached on an old one outlive the drive.
+        guard let v = try? URL(filePath: url.path).resourceValues(forKeys: keys), let root = v.volume else { return nil }
+        // Files on the startup disk are shown under "/", also when they are on its data part.
+        let base = root.path == "/" || !url.path.hasPrefix(root.path + "/") && url.path != root.path ? "/" : root.path + "/"
+        let name = v.volumeName ?? root.lastPathComponent
+        return (Volume(id: v.volumeUUIDString ?? "\(name) \(v.volumeTotalCapacity ?? 0)", name: name, root: URL(filePath: base)), String(url.path.dropFirst(base.count)))
+    }
+
+    static func connected() -> [String: Volume] {
+        let all = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys)) ?? []) + [URL(filePath: NSHomeDirectory())]
+        return Dictionary(all.compactMap { of($0)?.volume }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+}
+
+/// A file the app has seen in one of the user's folders.
+struct FootageFile: Identifiable, Hashable {
+    var id = 0
+    var volume, path: String
+    var kind = MediaKind.video
+    var seconds = 0.0, fps = 0.0
+    var width = 0, height = 0
+    var camera, profile: String?
+    var taken = Date.distantPast
+    var speech = false
+    var hash: String?
+    var name: String { (path as NSString).lastPathComponent }
+}
+
+/// What the user or the agent asks for. Saved as a smart collection it fills itself.
+struct FootageFilter: Codable, Hashable {
+    var words = ""
+    var kind: MediaKind?
+    var folder, camera, profile, tag: String?
+    /// Only files taken within this many days.
+    var days: Int?
+    var from, to: Date?
+    /// Smallest height of the picture, and lowest frame rate.
+    var lines: Int?
+    var rate: Double?
+    var speech, used: Bool?
+    var isEmpty: Bool { self == FootageFilter() }
+}
+
+/// One moment that fits.
+struct FootageHit: Identifiable, Hashable {
+    var id: Int
+    var file: FootageFile
+    var start, end, at: Double
+    var score = 0.0
+    /// What besides the picture spoke for it: a smile, laughter, words that were said.
+    var why: [String] = []
+}
+
+/// The index on this Mac: files, moments, small pictures, words and tags. Search needs no drive.
+final class FootageStore: @unchecked Sendable {
+    private var db: OpaquePointer?
+    private let lock = NSRecursiveLock()
+
+    init(_ file: URL, model: String = FootageModel.version) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else { throw problem() }
+        sqlite3_busy_timeout(db, 3000)
+        try run("PRAGMA journal_mode = WAL")
+        try run("PRAGMA synchronous = NORMAL")
+        try run("PRAGMA foreign_keys = ON")
+        for table in [
+            "setting (name TEXT PRIMARY KEY, value TEXT)",
+            "volume (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+            "folder (volume TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (volume, path))",
+            "file (id INTEGER PRIMARY KEY, volume TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, date REAL NOT NULL, hash TEXT, kind TEXT NOT NULL, seconds REAL DEFAULT 0, fps REAL DEFAULT 0, width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, camera TEXT, profile TEXT, taken REAL DEFAULT 0, speech INTEGER DEFAULT 0, done INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, problem TEXT, UNIQUE (volume, path))",
+            "moment (id INTEGER PRIMARY KEY, file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, at REAL, smile INTEGER DEFAULT 0, laugh REAL DEFAULT 0, vector BLOB)",
+            "picture (moment INTEGER PRIMARY KEY REFERENCES moment ON DELETE CASCADE, jpeg BLOB)",
+            "said (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, text TEXT)",
+            "tag (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (file, name))",
+            "collection (name TEXT PRIMARY KEY, filter TEXT NOT NULL)",
+        ] { try run("CREATE TABLE IF NOT EXISTS " + table) }
+        for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
+        // Vectors of another model mean something else, so those files are looked at again. Tags stay.
+        if try rows("SELECT value FROM setting WHERE name = 'model'", read: { $0.text(0) }).first != model {
+            try run("DELETE FROM moment")
+            try run("UPDATE file SET done = 0")
+            try run("INSERT OR REPLACE INTO setting VALUES ('model', ?)", model)
+        }
+    }
+
+    deinit { sqlite3_close_v2(db) }
+
+    // MARK: SQL
+
+    private func problem() -> EngineError { EngineError("The footage index could not be used: \(db.map { String(cString: sqlite3_errmsg($0)) } ?? "no memory").") }
+
+    struct Row {
+        fileprivate let s: OpaquePointer?
+        func int(_ i: Int32) -> Int { Int(sqlite3_column_int64(s, i)) }
+        func number(_ i: Int32) -> Double { sqlite3_column_double(s, i) }
+        func text(_ i: Int32) -> String? { sqlite3_column_text(s, i).map { String(cString: $0) } }
+        func data(_ i: Int32) -> Data? { sqlite3_column_blob(s, i).map { Data(bytes: $0, count: Int(sqlite3_column_bytes(s, i))) } }
+        fileprivate func bytes(_ i: Int32) -> UnsafeRawBufferPointer { UnsafeRawBufferPointer(start: sqlite3_column_blob(s, i), count: Int(sqlite3_column_bytes(s, i))) }
+    }
+
+    @discardableResult
+    func rows<T>(_ sql: String, _ values: [Any?] = [], read: (Row) throws -> T) throws -> [T] {
+        lock.lock()
+        defer { lock.unlock() }
+        var s: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK else { throw problem() }
+        defer { sqlite3_finalize(s) }
+        let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (i, value) in values.enumerated() {
+            let i = Int32(i + 1)
+            switch value {
+            case let v as Int: sqlite3_bind_int64(s, i, Int64(v))
+            case let v as Bool: sqlite3_bind_int(s, i, v ? 1 : 0)
+            case let v as Double: sqlite3_bind_double(s, i, v)
+            case let v as Date: sqlite3_bind_double(s, i, v.timeIntervalSince1970)
+            case let v as String: sqlite3_bind_text(s, i, v, -1, copy)
+            case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(s, i, $0.baseAddress, Int32($0.count), copy) }
+            default: sqlite3_bind_null(s, i)
+            }
+        }
+        var result: [T] = []
+        while true {
+            switch sqlite3_step(s) {
+            case SQLITE_ROW: result.append(try read(Row(s: s)))
+            case SQLITE_DONE: return result
+            default: throw problem()
+            }
+        }
+    }
+
+    func run(_ sql: String, _ values: Any?...) throws { try rows(sql, values) { _ in } }
+
+    /// All of `work` or nothing of it.
+    func together(_ work: () throws -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try run("BEGIN IMMEDIATE")
+        do { try work(); try run("COMMIT") } catch { try? run("ROLLBACK"); throw error }
+    }
+    var lastID: Int { Int(sqlite3_last_insert_rowid(db)) }
+
+    // MARK: Files
+
+    static let fields = "f.id, f.volume, f.path, f.kind, f.seconds, f.fps, f.width, f.height, f.camera, f.profile, f.taken, f.speech, f.hash"
+    static func file(_ r: Row, _ i: Int32 = 0) -> FootageFile {
+        FootageFile(id: r.int(i), volume: r.text(i + 1)!, path: r.text(i + 2)!, kind: MediaKind(rawValue: r.text(i + 3)!) ?? .video, seconds: r.number(i + 4), fps: r.number(i + 5),
+                    width: r.int(i + 6), height: r.int(i + 7), camera: r.text(i + 8), profile: r.text(i + 9), taken: Date(timeIntervalSince1970: r.number(i + 10)), speech: r.int(i + 11) == 1, hash: r.text(i + 12))
+    }
+
+    /// In a folder, or in one below it. An empty path is the whole drive.
+    static let inside = "f.volume = ? AND (? = '' OR substr(f.path, 1, length(?) + 1) = ? || '/')"
+
+    func folders() throws -> [(volume: String, path: String)] { try rows("SELECT volume, path FROM folder ORDER BY volume, path") { ($0.text(0)!, $0.text(1)!) } }
+    func volumeNames() throws -> [String: String] { Dictionary(uniqueKeysWithValues: try rows("SELECT id, name FROM volume") { ($0.text(0)!, $0.text(1)!) }) }
+
+    /// Forgets a folder. The files in it are not touched.
+    func remove(folder path: String, on volume: String) throws {
+        try together {
+            try run("DELETE FROM folder WHERE volume = ? AND path = ?", volume, path)
+            let left = try folders().filter { $0.volume == volume }
+            for file in try rows("SELECT \(Self.fields) FROM file f WHERE \(Self.inside)", [volume, path, path, path], read: { Self.file($0) })
+            where !left.contains(where: { $0.path.isEmpty || file.path.hasPrefix($0.path + "/") }) { try run("DELETE FROM file WHERE id = ?", file.id) }
+        }
+    }
+
+    /// Values to choose from in the filters.
+    func choices(_ column: String) throws -> [String] {
+        try rows(column == "tag" ? "SELECT DISTINCT name FROM tag ORDER BY 1" : "SELECT DISTINCT \(column) FROM file WHERE \(column) IS NOT NULL AND gone = 0 ORDER BY 1") { $0.text(0)! }
+    }
+
+    func tags(_ file: Int) throws -> [String] { try rows("SELECT name FROM tag WHERE file = ? ORDER BY 1", [file]) { $0.text(0)! } }
+    func picture(_ moment: Int) throws -> Data? { try rows("SELECT jpeg FROM picture WHERE moment = ?", [moment]) { $0.data(0) }.first ?? nil }
+
+    func collections() throws -> [(name: String, filter: FootageFilter)] {
+        try rows("SELECT name, filter FROM collection ORDER BY name") { ($0.text(0)!, try JSONDecoder().decode(FootageFilter.self, from: Data($0.text(1)!.utf8))) }
+    }
+    func save(_ name: String, _ filter: FootageFilter) throws {
+        try run("INSERT OR REPLACE INTO collection VALUES (?, ?)", name, String(decoding: try JSONEncoder().encode(filter), as: UTF8.self))
+    }
+
+    // MARK: Search
+
+    /// Words for joy, in Indonesian and English. A picture of joy is hard to tell from its vector alone, so smiles and laughter count too.
+    private static let joy = #/\b(senang|bahagia|gembira|ceria|seru|tawa|(ke|ter)?tawa|ketawa|tertawa|tersenyum|senyum|riang|girang|happy|happi\w*|joy\w*|laugh\w*|smil\w*|cheer\w*|fun|excited|giggl\w*)\b/#.ignoresCase()
+
+    private func condition(_ filter: FootageFilter) -> (sql: String, values: [Any?]) {
+        var parts = ["f.gone = 0", "f.done = 1"], values: [Any?] = []
+        func add(_ sql: String, _ v: Any?...) { parts.append(sql); values += v }
+        if let kind = filter.kind { add("f.kind = ?", kind.rawValue) }
+        if let folder = filter.folder, let split = folder.firstIndex(of: "|") {
+            let path = String(folder[folder.index(after: split)...])
+            add(Self.inside, String(folder[..<split]), path, path, path)
+        }
+        if let v = filter.camera { add("f.camera = ?", v) }
+        if let v = filter.profile { add("f.profile = ?", v) }
+        if let v = filter.tag { add("f.id IN (SELECT file FROM tag WHERE name = ? COLLATE NOCASE)", v) }
+        if let v = filter.days { add("f.taken >= ?", Date.now - Double(v) * 86400) }
+        if let v = filter.from { add("f.taken >= ?", v) }
+        if let v = filter.to { add("f.taken < ?", v) }
+        // The short side, so that upright video counts too.
+        if let v = filter.lines { add("min(f.width, f.height) >= ?", v) }
+        if let v = filter.rate { add("f.fps >= ?", v) }
+        if let v = filter.speech { add("f.speech = ?", v) }
+        return (parts.joined(separator: " AND "), values)
+    }
+
+    /// The best moments, best first. `vectors` are the same wish in one or more wordings. `allowed` can leave files out.
+    func search(_ filter: FootageFilter, vectors: [[Float]] = [], limit: Int = 60, allowed: (FootageFile) -> Bool = { _ in true }) throws -> [FootageHit] {
+        let (sql, values) = condition(filter)
+        let files = Dictionary(uniqueKeysWithValues: try rows("SELECT \(Self.fields) FROM file f WHERE \(sql)", values) { Self.file($0) }.filter(allowed).map { ($0.id, $0) })
+        guard !files.isEmpty else { return [] }
+
+        struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8 }
+        let glad = filter.words.contains(Self.joy)
+        var spoken: [Int: [(Double, Double, String)]] = [:], named: Set<Int> = []
+        for word in Set(filter.words.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)) where word.count > 3 {
+            for r in try rows("SELECT file, start, end, text FROM said WHERE instr(lower(text), ?)", [word], read: { ($0.int(0), $0.number(1), $0.number(2), $0.text(3)!) }) { spoken[r.0, default: []].append((r.1, r.2, r.3)) }
+            named.formUnion(try rows("SELECT file FROM tag WHERE lower(name) = ?", [word]) { $0.int(0) })
+            named.formUnion(files.values.filter { $0.name.lowercased().contains(word) }.map(\.id))
+        }
+
+        // Every vector is read from disk for each search. That is fast enough for hundreds of hours and holds no memory.
+        var seen: [Seen] = [], row = [Float](repeating: 0, count: FootageModel.size)
+        try rows("SELECT m.id, m.file, m.smile, m.laugh, m.start, m.end, m.vector FROM moment m") { r in
+            let file = r.int(1)
+            guard files[file] != nil else { return }
+            var s = Seen(id: r.int(0), file: file, picture: -1, bonus: 0, why: 0)
+            let raw = r.bytes(6)
+            if !vectors.isEmpty, raw.count == row.count * 2 {
+                row.withUnsafeMutableBufferPointer { out in
+                    var from = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: raw.baseAddress!), height: 1, width: UInt(out.count), rowBytes: raw.count)
+                    var to = vImage_Buffer(data: out.baseAddress!, height: 1, width: UInt(out.count), rowBytes: out.count * 4)
+                    vImageConvert_Planar16FtoPlanarF(&from, &to, 0)
+                }
+                s.picture = vectors.map { vDSP.dot($0, row) }.max()!
+            }
+            if glad, r.int(2) > 0 { s.bonus += 0.8; s.why |= 1 }
+            if glad, r.number(3) > 0.3 { s.bonus += 0.8; s.why |= 2 }
+            if spoken[file]?.contains(where: { $0.0 < r.number(5) && $0.1 > r.number(4) }) == true { s.bonus += 3; s.why |= 4 }
+            if named.contains(file) { s.bonus += 1.5; s.why |= 8 }
+            seen.append(s)
+        }
+
+        // How far a picture stands out, not its raw likeness: that differs from query to query.
+        let likeness = seen.map(\.picture).filter { $0 > -1 }
+        let mean = likeness.isEmpty ? 0 : vDSP.mean(likeness), spread = max(vDSP.rootMeanSquare(vDSP.add(-mean, likeness.isEmpty ? [0] : likeness)), 1e-4)
+        if filter.words.isEmpty {
+            seen.sort { (files[$0.file]!.taken, $1.id) > (files[$1.file]!.taken, $0.id) }
+        } else {
+            for i in seen.indices { seen[i].bonus += seen[i].picture > -1 ? (seen[i].picture - mean) / spread : -1 }
+            // Without the model only names, tags and words that were said can be found.
+            if vectors.isEmpty { seen.removeAll { $0.bonus <= 0 } }
+            seen.sort { $0.bonus > $1.bonus }
+        }
+
+        // One long shot would fill the list: at most three moments of a file, some seconds apart. Without words one per file. Copies count as one.
+        var hits: [FootageHit] = [], taken: [String: [FootageHit]] = [:]
+        for s in seen where hits.count < limit {
+            let key = files[s.file]!.hash ?? "\(s.file)", mine = taken[key] ?? []
+            guard mine.count < (filter.words.isEmpty ? 1 : 3) else { continue }
+            var hit = try rows("SELECT start, end, at FROM moment WHERE id = ?", [s.id]) { FootageHit(id: s.id, file: files[s.file]!, start: $0.number(0), end: $0.number(1), at: $0.number(2), score: Double(s.bonus)) }[0]
+            guard mine.allSatisfy({ abs($0.at - hit.at) > 6 }) else { continue }
+            if s.why & 1 > 0 { hit.why.append("Smiling") }
+            if s.why & 2 > 0 { hit.why.append("Laughter or cheers") }
+            if s.why & 4 > 0, let line = spoken[s.file]!.first(where: { $0.0 < hit.end && $0.1 > hit.start }) { hit.why.append("“\(line.2)”") }
+            if s.why & 8 > 0 { hit.why.append("Name or tag") }
+            hits.append(hit)
+            taken[key, default: []].append(hit)
+        }
+        return hits
+    }
+
+    /// Files that hold the same or nearly the same. The first of a group is the oldest.
+    /// shortcut: compares every pair, fine for some thousand files, group by date first when libraries get larger
+    func duplicates() throws -> [(same: Bool, files: [FootageFile])] {
+        var files = try rows("SELECT \(Self.fields) FROM file f WHERE gone = 0 AND done = 1 ORDER BY taken, id") { Self.file($0) }
+        var result: [(Bool, [FootageFile])] = []
+        for group in Dictionary(grouping: files.filter { $0.hash != nil }, by: { $0.hash! }).values where group.count > 1 {
+            result.append((true, group))
+            let extra = Set(group.dropFirst().map(\.id))
+            files.removeAll { extra.contains($0.id) }
+        }
+        var means: [Int: [Float]] = [:]
+        try rows("SELECT file, vector FROM moment WHERE vector IS NOT NULL") { r in
+            guard r.bytes(1).count == FootageModel.size * 2 else { return }
+            means[r.int(0)] = vDSP.add(means[r.int(0)] ?? [Float](repeating: 0, count: FootageModel.size), r.bytes(1).bindMemory(to: Float16.self).map(Float.init))
+        }
+        for (id, v) in means { means[id] = vDSP.divide(v, max(vDSP.sumOfSquares(v).squareRoot(), 1e-6)) }
+        var taken: Set<Int> = []
+        for (i, a) in files.enumerated() where !taken.contains(a.id) {
+            guard let va = means[a.id] else { continue }
+            let near = files[(i + 1)...].filter { b in
+                !taken.contains(b.id) && a.kind == b.kind && abs(a.seconds - b.seconds) <= 0.2 * max(a.seconds, b.seconds) && means[b.id].map { vDSP.dot(va, $0) > 0.96 } == true
+            }
+            if !near.isEmpty { result.append((false, [a] + near)); taken.formUnion(near.map(\.id)) }
+        }
+        return result.sorted { ($0.0 ? 0 : 1, $0.1[0].path) < ($1.0 ? 0 : 1, $1.1[0].path) }
+    }
+}

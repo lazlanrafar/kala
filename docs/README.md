@@ -1,0 +1,16 @@
+# Dokumentasi Goenting
+
+Indeks semua halaman. Goenting adalah nama kerja untuk editor video Mac pribadi.
+
+| Folder | Halaman | Isi |
+| --- | --- | --- |
+| Produk | [Kebutuhan produk](product/README.md) | Masalah, tujuan, kebutuhan, dan batas cakupan |
+| Arsitektur | [Arsitektur](architecture/README.md) | Stack, lapisan perintah, dan aturan antar bagian |
+| Keputusan | [Keputusan dan pertanyaan terbuka](decisions/README.md) | Alasan pilihan dan hal yang belum diputuskan |
+| Rencana | [Rencana kerja](plans/README.md) | Urutan epic dan estimasi tanggal |
+| Rencana | [Epic Video Engine](plans/video-engine.md) | Preview, renderer, dan export |
+| Rencana | [Epic Timeline](plans/timeline.md) | Klip, track, trim, dan zoom |
+| Rencana | [Epic Editor UI](plans/editor-ui.md) | Jendela dan panel bergaya CapCut |
+| Rencana | [Epic Agent](plans/agent.md) | Kendali agent, cursor, dan undo per giliran |
+| Rencana | [Epic Style Effects](plans/style-effects.md) | Coretan wajah, teks, warna, dan cutout |
+| Rencana | [Epic Footage Library](plans/footage-library.md) | Pencarian footage dan perapihan file |
