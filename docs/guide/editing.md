@@ -28,6 +28,13 @@
 - Jangan pindah gambar sebelum punchline selesai.
 - Tidak semua potongan harus pas di beat. Pilih ketukan yang kuat saja.
 
+**Transisi dan alat potong**
+- Cut biasa adalah pilihan utama. Pakai transisi hanya saat pindah tempat, waktu, atau babak: 0,3 sampai 0,8 detik.
+- Transisi masuk ke cut terdekat dari playhead, atau ke awal clip yang dipilih.
+- Freeze menahan frame di playhead selama 3 detik. Tarik ujungnya untuk mengubah lama.
+- Adjustment layer cocok untuk satu warna di banyak clip sekaligus.
+- Rekam suara dengan tombol mic. Video tidak bersuara selama merekam.
+
 **Video esai**
 - Rata-rata 1 sampai 3 detik per gambar.
 - Dalam setiap menit, tahan satu gambar minimal 4 detik.

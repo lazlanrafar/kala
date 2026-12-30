@@ -1,6 +1,6 @@
 # Arsitektur
 
-Halaman ini menjelaskan bagian yang sudah ada di kode, dilihat pada 30 Desember 2026. Semuanya baru diuji dengan media buatan, belum dengan footage kamera asli.
+Halaman ini menjelaskan bagian yang sudah ada di kode, dilihat pada 31 Desember 2026. Semuanya baru diuji dengan media buatan, belum dengan footage kamera asli.
 
 ## Bentuk
 
@@ -44,6 +44,15 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Autosave berjalan setengah detik setelah perubahan pertama yang belum tersimpan, jadi edit beruntun tidak menundanya. Versi lama disimpan di `.versions`. File yang tidak terbaca disimpan dengan nama lain, tidak ditimpa. Project yang hanya dilihat tidak ditulis ulang. Kalau simpan gagal saat app ditutup, app bertanya dulu.
 - Hanya satu salinan app yang bisa memakai satu folder project, lewat `ProjectStore.claim`.
 
+**Alat potong**
+
+- Transisi (`Transitions.swift`) disimpan di clip yang masuk. Letaknya setengah sebelum dan setengah sesudah cut, dan tidak menggeser clip. Dua gambar dipasang di dua track komposisi (`Track.lanes`). Kalau file habis, frame pertama atau terakhirnya ditahan.
+- Freeze adalah clip video biasa dengan `frozen`. Ia menampilkan satu frame dan tidak bersuara.
+- Reverse (`Reverse.swift`) menulis file baru yang diputar mundur ke folder `reversed`, karena macOS tidak bisa memutar mundur di dalam komposisi. Reverse lagi memakai file aslinya.
+- Crop dihitung sebagai bagian dari gambar. Yang tersisa dipaskan lagi ke kanvas.
+- Adjustment layer adalah clip tanpa gambar. Warna, filter, dan efeknya mengenai semua gambar di bawahnya, bukan teks.
+- Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
+
 ## Aturan antar bagian
 
 1. Tidak ada UI yang mengubah `Project` secara langsung. Semua lewat `Editor`.
@@ -64,4 +73,6 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 
 - Merapikan footage hanya lewat tag dan koleksi di app. File di drive tidak dipindah atau diganti nama.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
-- Sticker selain meme, transisi, freeze, reverse, crop, dan rekam suara belum ada.
+- Keyframe bebas, cutout orang, dan sticker selain meme belum ada. Emoji bisa diketik sebagai teks.
+- Suara tidak ikut melebur di transisi. Pakai fade in dan fade out.
+- Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.

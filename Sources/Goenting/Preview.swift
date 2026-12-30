@@ -21,6 +21,8 @@ final class Preview {
     @ObservationIgnored private var swappedAt = Date.distantPast
     @ObservationIgnored private var seeks = 0
     @ObservationIgnored private var seeking = false
+    /// The frame under the pointer, shown instead of the one at the playhead.
+    @ObservationIgnored private var peeked: Int?
     @ObservationIgnored private var sound: [CMPersistentTrackID: VolumeCurve] = [:]
     @ObservationIgnored private var listening = false
     /// AVPlayer needs its time observer kept, and removed before the player goes away.
@@ -139,6 +141,19 @@ final class Preview {
 
     func seek(_ frame: Int) {
         self.frame = min(max(frame, 0), project.duration)
+        peeked = nil
+        show()
+    }
+
+    /// Shows another frame while the playhead stays. nil goes back to it.
+    func peek(_ frame: Int?) {
+        let frame = isPlaying ? nil : frame.map { min(max($0, 0), project.duration) }
+        guard frame != peeked else { return }
+        peeked = frame
+        show()
+    }
+
+    private func show() {
         seeks += 1
         guard !seeking else { return }
         seeking = true
@@ -147,7 +162,7 @@ final class Preview {
             var loose = false
             while true {
                 let rate = project.rate, request = seeks, slack = loose ? rate.time(5) : .zero
-                await player.seek(to: rate.time(self.frame), toleranceBefore: slack, toleranceAfter: slack)
+                await player.seek(to: rate.time(peeked ?? self.frame), toleranceBefore: slack, toleranceAfter: slack)
                 if seeks != request { loose = true } else if loose { loose = false } else { break }
             }
             seeking = false
@@ -172,7 +187,7 @@ final class Preview {
     private func play(_ speed: Float) {
         guard project.duration > 0, speed > 0 || frame > 0 else { return }
         (self.speed, isPlaying) = (speed, true)
-        if speed > 0, frame >= project.duration { seek(0) }
+        if speed > 0, frame >= project.duration { seek(0) } else if peeked != nil { seek(frame) }
         player.rate = speed
     }
 
@@ -223,6 +238,11 @@ struct Timing: Hashable, Sendable {
         var start, duration, sourceIn: Int
         var speed: Double
         var audioOnly = false
+        var frozen = false
+        /// Frames of picture a transition needs before the start and after the end.
+        var before = 0, after = 0
+        /// The two pictures of a transition are on different composition tracks.
+        var lane = 0
     }
     var rate: FrameRate
     var duration: Int
@@ -238,18 +258,32 @@ struct Timing: Hashable, Sendable {
         media = Set(clips.compactMap { $0.mediaID.flatMap { byID[$0] } }.map { var m = $0; m.input = .rec709; return m })
         for track in project.tracks {
             var pieces: [Piece] = []
-            for clip in track.clips {
+            let lanes = track.lanes(rate)
+            for (c, clip) in track.clips.enumerated() {
                 guard let media = clip.mediaID.flatMap({ byID[$0] }), media.kind != .image else { continue }
-                let next = Piece(url: media.url, start: clip.start, duration: clip.duration, sourceIn: clip.sourceIn, speed: clip.speed, audioOnly: clip.audioOnly)
+                let next = Piece(url: media.url, start: clip.start, duration: clip.duration, sourceIn: clip.sourceIn, speed: clip.speed, audioOnly: clip.audioOnly,
+                                 frozen: clip.frozen, before: track.blend(into: c, rate)?.before ?? 0, after: track.blend(into: c + 1, rate)?.after ?? 0, lane: lanes[c])
                 // A plain split plays the same, so it needs no rebuild.
-                if let last = pieces.last, last.url == next.url, last.speed == 1, next.speed == 1,
+                if let last = pieces.last, last.url == next.url, last.speed == 1, next.speed == 1, last.lane == next.lane, !last.frozen, !next.frozen,
                    last.start + last.duration == next.start, last.sourceIn + last.duration == next.sourceIn {
                     pieces[pieces.count - 1].duration += next.duration
+                    pieces[pieces.count - 1].after = next.after
                 } else {
                     pieces.append(next)
                 }
             }
             if !pieces.isEmpty { tracks[track.id] = pieces }
+        }
+    }
+}
+
+extension Track {
+    /// The composition track of each clip's picture: it changes at every transition.
+    func lanes(_ rate: FrameRate) -> [Int] {
+        var lane = 0
+        return clips.indices.map { c in
+            if blend(into: c, rate) != nil { lane = 1 - lane }
+            return lane
         }
     }
 }
@@ -321,7 +355,7 @@ struct Cut: @unchecked Sendable {
     private(set) var missing: [String] = []
     private let base: CMPersistentTrackID
     private let rate: FrameRate
-    private var video: [UUID: CMPersistentTrackID] = [:]
+    private var video: [UUID: [Int: CMPersistentTrackID]] = [:]
     private var audio: [UUID: [Lane: CMPersistentTrackID]] = [:]
 
     init(_ timing: Timing, known: [URL: Source]) async throws {
@@ -349,17 +383,17 @@ struct Cut: @unchecked Sendable {
 
         for (id, pieces) in timing.tracks {
             try Task.checkCancellation()
-            var picture: AVMutableCompositionTrack?, sound: [Lane: AVMutableCompositionTrack] = [:]
+            var picture: [Int: AVMutableCompositionTrack] = [:], sound: [Lane: AVMutableCompositionTrack] = [:]
             for piece in pieces {
                 guard let source = sources[piece.url] else { continue }
                 if let track = source.video, !piece.audioOnly {
-                    try Self.insert(piece, timing.rate, of: track, source.videoRange, into: &picture) { try newTrack(.video) }
+                    try Self.insert(piece, timing.rate, of: track, source.videoRange, into: &picture[piece.lane]) { try newTrack(.video) }
                 }
-                if let track = source.audio {
+                if let track = source.audio, !piece.frozen {
                     try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed)]) { try newTrack(.audio) }
                 }
             }
-            video[id] = picture?.trackID
+            video[id] = picture.mapValues(\.trackID)
             audio[id] = sound.mapValues(\.trackID)
         }
         composition = result.copy() as! AVComposition
@@ -380,9 +414,11 @@ struct Cut: @unchecked Sendable {
     private static func insert(_ piece: Timing.Piece, _ rate: FrameRate, of track: AVAssetTrack, _ available: CMTimeRange,
                                into target: inout AVMutableCompositionTrack?, new: () throws -> AVMutableCompositionTrack) throws {
         // Many files round the times of their frames, so asking for exactly the start of a frame can give the one before.
-        let first = rate.time(piece.start), end = rate.time(piece.start + piece.duration), moment = CMTime(value: 1, timescale: 1000), video = track.mediaType == .video
+        let moment = CMTime(value: 1, timescale: 1000), video = track.mediaType == .video, (before, after) = video ? (piece.before, piece.after) : (0, 0)
+        let first = rate.time(piece.start - before), end = rate.time(piece.start + piece.duration + after)
         // Exact, not in whole source frames: a composition longer than its instructions does not play, a shorter one ends in black.
-        let wanted = CMTimeRange(start: rate.time(piece.sourceIn) + (video ? moment : .zero), duration: CMTimeMultiplyByFloat64(rate.time(piece.duration), multiplier: piece.speed))
+        let wanted = CMTimeRange(start: rate.time(piece.sourceIn) + (video ? moment : .zero) - CMTimeMultiplyByFloat64(rate.time(before), multiplier: piece.speed),
+                                 duration: CMTimeMultiplyByFloat64(rate.time(before + piece.duration + after), multiplier: piece.speed))
         func place(_ t: CMTime) -> CMTime {
             t <= wanted.start ? first : t >= wanted.end ? end : first + CMTimeMultiplyByFloat64(t - wanted.start, multiplier: 1 / piece.speed)
         }
@@ -392,6 +428,10 @@ struct Cut: @unchecked Sendable {
             target = lane
             try lane.insertTimeRange(range, of: track, at: from)
             if stretch { lane.scaleTimeRange(CMTimeRange(start: from, duration: range.duration), toDuration: to - from) }
+        }
+        if piece.frozen {
+            let at = max(available.start, min(rate.time(piece.sourceIn) + moment, available.end - moment))
+            return try put(CMTimeRange(start: at, duration: moment), first, end, stretch: true)
         }
         let (from, to) = (place(available.start), place(available.end))
         // The picture often starts a little later than the sound, or ends earlier. Its nearest frame stays, as in any player.
@@ -408,27 +448,39 @@ struct Cut: @unchecked Sendable {
         let project = scale == 1 ? original : original.enlarged(by: scale)
         let media = Dictionary(project.media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Bottom to top: tracks are stored top to bottom.
-        let tracks = project.tracks.reversed().filter { $0.kind != .audio && !$0.hidden }.map { track in
-            track.clips.compactMap { clip -> Layer? in
+        let tracks = project.tracks.reversed().filter { $0.kind != .audio && !$0.hidden }.map { track -> [(from: Int, to: Int, layer: Layer)] in
+            let lanes = track.lanes(rate)
+            let layers = track.clips.enumerated().map { c, clip -> Layer in
                 var layer = Layer(clip: clip, color: ColorWork(clip, media[clip.mediaID ?? clip.id]))
                 if let text = clip.text {
                     layer.still = text.image
                 } else if let source = clip.mediaID.flatMap({ media[$0] }).flatMap({ sources[$0.url] }) {
                     layer.still = source.still
                     layer.orientation = source.orientation
-                    if source.video != nil { layer.trackID = video[track.id] }
+                    if source.video != nil { layer.trackID = video[track.id]?[lanes[c]] }
                 }
-                return layer.still == nil && layer.trackID == nil ? nil : layer
+                return layer
+            }
+            func drawn(_ layer: Layer) -> Bool { layer.still != nil || layer.trackID != nil || layer.clip.adjustment }
+            return layers.indices.flatMap { c -> [(from: Int, to: Int, layer: Layer)] in
+                let clip = layers[c].clip, blend = track.blend(into: c, rate), next = track.blend(into: c + 1, rate)
+                var spans = drawn(layers[c]) ? [(from: clip.start + (blend?.after ?? 0), to: clip.end - (next?.before ?? 0), layer: layers[c])] : []
+                if let blend, let transition = clip.transition {
+                    var layer = layers[c]
+                    layer.blend = Blend(kind: transition.kind, start: clip.start - blend.before, length: blend.before + blend.after, under: [layers[c - 1]].filter(drawn))
+                    spans.insert((clip.start - blend.before, clip.start + blend.after, layer), at: 0)
+                }
+                return spans.filter { $0.from < $0.to }
             }
         }
         let end = project.duration
-        let cuts = Set(tracks.joined().flatMap { [$0.clip.start, $0.clip.end] } + [0, end]).sorted()
+        let cuts = Set(tracks.joined().flatMap { [$0.from, $0.to] } + [0, end]).sorted()
         var next = Array(repeating: 0, count: tracks.count)
         let instructions = zip(cuts, cuts.dropFirst()).map { from, to in
             let layers = tracks.indices.compactMap { t -> Layer? in
-                while next[t] < tracks[t].count, tracks[t][next[t]].clip.end <= from { next[t] += 1 }
-                guard next[t] < tracks[t].count, tracks[t][next[t]].clip.start <= from else { return nil }
-                return tracks[t][next[t]]
+                while next[t] < tracks[t].count, tracks[t][next[t]].to <= from { next[t] += 1 }
+                guard next[t] < tracks[t].count, tracks[t][next[t]].from <= from else { return nil }
+                return tracks[t][next[t]].layer
             }
             return Instruction(CMTimeRange(start: rate.time(from), end: rate.time(to)), layers: layers, rate: rate, base: base)
         }

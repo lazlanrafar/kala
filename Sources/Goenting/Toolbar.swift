@@ -5,7 +5,7 @@ struct Toolbar: View {
     @State private var width = 0.0
 
     var body: some View {
-        let project = editor.project, free = editor.free, none = free.isEmpty, unseen = !free.contains { project.trackKind(for: $0) != .audio }
+        let project = editor.project, free = editor.free, none = free.isEmpty, unseen = !free.contains { project.trackKind(for: $0) != .audio && !$0.adjustment }
         // A cut falls on the selected clips or on the main track.
         let empty = project.duration == 0, whole = empty || none && project.tracks[project.mainIndex].locked
         HStack(spacing: 4) {
@@ -18,19 +18,19 @@ struct Toolbar: View {
             cut("Delete right (W)", left: true, right: false, off: whole) { editor.splitAndDelete(.trailing) }
             tool("Delete (⌫)", "trash", off: none) { editor.deleteSelection() }
             tool("Marker (M)", "bookmark", off: empty) { markPlayhead(editor) }
-            missing("Freeze", "square.on.square")
-            missing("Reverse", "play.circle")
-            tool("Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right", off: unseen) { editor.updateSelection("mirror") { $0.mirrored.toggle() } }
-            tool("Rotate", "rotate.right", off: unseen) { editor.updateSelection("rotate") { $0.rotation = ($0.rotation + 90).truncatingRemainder(dividingBy: 360) } }
-            missing("Crop", "crop")
+            tool("Freeze the frame at the playhead", "square.on.square", off: !editor.canFreeze) { editor.freeze() }
+            tool("Reverse", "play.circle", off: !free.contains { project.reversal(of: $0) != nil }) { Reverser.shared.start(editor) }
+            tool("Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right", off: unseen) { editor.updateSelection("mirror") { if !$0.adjustment { $0.mirrored.toggle() } } }
+            tool("Rotate", "rotate.right", off: unseen) { editor.updateSelection("rotate") { if !$0.adjustment { $0.rotation = ($0.rotation + 90).truncatingRemainder(dividingBy: 360) } } }
+            tool("Crop", "crop", off: editor.croppable == nil) { editor.cropping = editor.croppable?.id }
             Spacer()
             ChecksButton(editor: editor)
-            missing("Record voiceover", "mic")
+            RecordButton(editor: editor)
             Divider().frame(height: 14).padding(.horizontal, 4)
             tool("Main track magnet", "arrow.right.and.line.vertical.and.arrow.left", active: editor.project.magnet) { editor.edit { $0.magnet.toggle(); $0.normalize() } }
             tool("Auto snapping", "rectangle.split.3x1", active: editor.snapping) { editor.snapping.toggle() }
             tool("Linkage: text and overlays follow the main track", "link", active: editor.project.linked) { editor.edit { $0.linked.toggle() } }
-            missing("Preview axis", "line.diagonal")
+            tool("Preview axis: show the frame under the pointer", "line.diagonal", active: editor.skimming) { editor.skimming.toggle() }
             Divider().frame(height: 14).padding(.horizontal, 4)
             tool("Zoom to fit", "arrow.left.and.right.square", off: empty) { editor.zoom = TimelineView.zoomToFit(frames: editor.project.duration, width: width) }
             tool("Zoom out", "minus.magnifyingglass") { zoom(by: 0.7) }
@@ -54,9 +54,6 @@ struct Toolbar: View {
         .disabled(off).opacity(off ? 0.35 : 1).help(name).accessibilityLabel(name)
     }
 
-    /// CapCut has these too. They stay visible but disabled until they work.
-    private func missing(_ name: String, _ icon: String) -> some View { tool("\(name) (not available yet)", icon, off: true) {} }
-
     private func cut(_ name: String, left: Bool, right: Bool, off: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 2) {
@@ -66,5 +63,22 @@ struct Toolbar: View {
             .font(.system(size: 15, weight: .medium)).frame(width: 30, height: 28).contentShape(.rect)
         }
         .disabled(off).opacity(off ? 0.35 : 1).help(name).accessibilityLabel(name)
+    }
+}
+
+/// Its own view, so the running time does not redraw the toolbar.
+private struct RecordButton: View {
+    let editor: Editor
+    private let recorder = VoiceRecorder.shared
+
+    var body: some View {
+        Button { recorder.toggle(editor) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: recorder.since == nil ? "mic" : "stop.circle.fill").font(.system(size: 13))
+                if let since = recorder.since { Text(since, style: .timer).monospacedDigit() }
+            }
+            .foregroundStyle(recorder.since == nil ? Theme.text : .red).frame(minWidth: 30, minHeight: 28).contentShape(.rect)
+        }
+        .help(recorder.since == nil ? "Record voiceover from the playhead" : "Stop recording").accessibilityLabel(recorder.since == nil ? "Record voiceover" : "Stop recording")
     }
 }

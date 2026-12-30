@@ -246,6 +246,8 @@ final class TimelineCanvas: NSView {
     private var zoomAnchor: CGFloat?
     private let playhead = CAShapeLayer()
     let glow = CAShapeLayer()
+    /// The line under the pointer while the preview axis is on.
+    private let skim = CALayer()
     /// Called when clips may have moved on screen.
     var moved: () -> Void = {}
 
@@ -265,6 +267,10 @@ final class TimelineCanvas: NSView {
         glow.opacity = 0
         glow.actions = ["path": NSNull()]
         layer?.addSublayer(glow)
+        skim.backgroundColor = NSColor.systemYellow.cgColor
+        skim.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
+        skim.isHidden = true
+        layer?.addSublayer(skim)
         registerForDraggedTypes([.fileURL])
         visuals.onUpdate = { [weak self] in self?.needsDisplay = true }
         NotificationCenter.default.addObserver(self, selector: #selector(recheckMedia), name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -428,6 +434,7 @@ final class TimelineCanvas: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        look(at: nil)
         downAt = convert(event.locationInWindow, from: nil)
         pointer = downAt
         dragging = false
@@ -625,12 +632,26 @@ final class TimelineCanvas: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect, .cursorUpdate], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect, .cursorUpdate], owner: self))
     }
 
     override func cursorUpdate(with event: NSEvent) { mouseMoved(with: event) }
 
-    override func mouseMoved(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil), event.modifierFlags) }
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        point(at: p, event.modifierFlags)
+        look(at: editor.skimming && !editor.preview.isPlaying && bounds.contains(p) && p.x >= TimelineLayout.header ? p.x : nil)
+    }
+
+    override func mouseExited(with event: NSEvent) { look(at: nil) }
+
+    /// Shows the frame under the pointer in the player, or the playhead's again.
+    private func look(at x: CGFloat?) {
+        let frame = x.map { layout(editor.project).frame($0) }.flatMap { $0 < editor.project.duration ? $0 : nil }
+        editor.preview.peek(frame)
+        skim.isHidden = frame == nil
+        if let x { skim.frame = CGRect(x: x, y: 0, width: 1, height: bounds.height) }
+    }
 
     override func flagsChanged(with event: NSEvent) {
         if let window, drag == nil { point(at: convert(window.mouseLocationOutsideOfEventStream, from: nil), event.modifierFlags) }
@@ -715,6 +736,8 @@ final class TimelineCanvas: NSView {
             ("Split", cuts, editor.split), ("Delete", open, editor.deleteSelection),
             ("Delete left", cuts, { [editor] in editor.splitAndDelete(.leading) }), ("Delete right", cuts, { [editor] in editor.splitAndDelete(.trailing) }), nil,
             ("Cut", open, editor.cutSelection), ("Copy", true, editor.copySelection), ("Duplicate", true, editor.duplicate), ("Paste Attributes", open && editor.copied != nil, {}), nil,
+            ("Freeze Frame", editor.freezable != nil, editor.freeze), ("Reverse", free.contains { editor.project.reversal(of: $0) != nil }, { [editor] in Reverser.shared.start(editor) }),
+            ("Crop…", editor.croppable != nil, { [editor] in editor.cropping = editor.croppable?.id }), nil,
             ("Detach Audio", editor.project.canDetach(editor.selection), editor.detachSound), ("Reattach Audio", editor.project.canAttach(editor.selection), editor.attachSound), nil,
             ("Select All to the Right", true, editor.selectToTheRight),
         ])
@@ -806,7 +829,7 @@ final class TimelineCanvas: NSView {
             NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         }
         static let back = hex(0x1B1B1D), band = hex(0x222225), main = hex(0x29292D), line = hex(0x343438), dim = hex(0x8A8A90)
-        static let video = hex(0x0F5257), videoWave = hex(0x2E8C91), text = hex(0x9A4B3A), audio = hex(0x1D4478), audioWave = hex(0x5B95DA)
+        static let adjustment = hex(0x5A3D86), video = hex(0x0F5257), videoWave = hex(0x2E8C91), text = hex(0x9A4B3A), audio = hex(0x1D4478), audioWave = hex(0x5B95DA)
         static let missing = hex(0x8E2430), accent = hex(0x00C1CD)
         static let label: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white]
         static let marker: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: accent]
@@ -840,6 +863,15 @@ final class TimelineCanvas: NSView {
             for clip in project.tracks[t].clips {
                 let r = l.rect(clip, track: t)
                 if r.maxX > TimelineLayout.header, r.minX < bounds.width { draw(clip, in: r, track: t, l, context) }
+            }
+            for (c, clip) in project.tracks[t].clips.enumerated() where clip.transition != nil {
+                guard let blend = project.tracks[t].blend(into: c, project.rate) else { continue }
+                let from = l.x(clip.start - blend.before), to = max(from + 14, l.x(clip.start + blend.after))
+                guard to > TimelineLayout.header, from < bounds.width else { continue }
+                let box = CGRect(x: from, y: band.midY - 9, width: to - from, height: 18)
+                NSColor.white.withAlphaComponent(0.85).setFill()
+                NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
+                if let icon = Self.symbol("rectangle.2.swap", .black) { icon.draw(in: CGRect(x: box.midX - 6, y: box.midY - 5, width: 12, height: 10), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
             }
             context.restoreGState()
         }
@@ -879,12 +911,12 @@ final class TimelineCanvas: NSView {
         // One point of air between neighbours, except on slivers that would vanish.
         let r = CGRect(x: full.minX, y: full.minY, width: max(1, full.width - (full.width > 3 ? 1 : 0)), height: full.height)
         let media = l.project.media(clip.mediaID), selected = editor.selection.contains(clip.id)
-        let gone = clip.text == nil && (media == nil || missing.contains(media!.id))
+        let gone = clip.text == nil && !clip.adjustment && (media == nil || missing.contains(media!.id))
         let shape = CGPath(roundedRect: r, cornerWidth: min(4, r.width / 4), cornerHeight: 4, transform: nil)
         context.saveGState()
         context.addPath(shape)
         context.clip()
-        let color = gone ? Paint.missing : clip.text != nil ? Paint.text : l.project.trackKind(for: clip) == .audio ? Paint.audio : Paint.video
+        let color = gone ? Paint.missing : clip.text != nil ? Paint.text : clip.adjustment ? Paint.adjustment : l.project.trackKind(for: clip) == .audio ? Paint.audio : Paint.video
         color.setFill()
         r.fill()
         let seen = r.intersection(CGRect(x: TimelineLayout.header, y: r.minY, width: bounds.width - TimelineLayout.header, height: r.height))
@@ -892,9 +924,9 @@ final class TimelineCanvas: NSView {
             if media.kind == .audio || clip.audioOnly {
                 drawWave(clip, media, in: CGRect(x: r.minX, y: r.minY + 17, width: r.width, height: r.height - 19), seen, Paint.audioWave, context)
             } else {
-                let wave: CGFloat = media.hasAudio ? 14 : 3
+                let sounds = media.hasAudio && !clip.frozen, wave: CGFloat = sounds ? 14 : 3
                 drawThumbnails(clip, media, in: CGRect(x: r.minX, y: r.minY + 17, width: r.width, height: r.height - 17 - wave), seen)
-                if media.hasAudio {
+                if sounds {
                     drawWave(clip, media, in: CGRect(x: r.minX, y: r.maxY - wave + 1, width: r.width, height: wave - 2), seen, Paint.videoWave, context)
                 }
             }
@@ -910,7 +942,7 @@ final class TimelineCanvas: NSView {
         context.fillPath()
         // The name stays readable while the clip's start is scrolled out of view.
         if seen.width > 20 {
-            let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? media?.name ?? ""
+            let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? (clip.adjustment ? "Adjustment" : clip.frozen ? "Freeze  " + (media?.name ?? "") : media?.name ?? "")
             let text = clip.text != nil ? "T  " + name : seen.width > 150 && !gone ? name + "   " + timecode(clip.duration, editor.project.rate) : name
             let y = clip.text != nil ? r.midY - 7 : r.minY + 2
             // Room for the fade dot of a selected clip.
@@ -938,7 +970,7 @@ final class TimelineCanvas: NSView {
     private func drawThumbnails(_ clip: Clip, _ media: Media, in r: CGRect, _ seen: CGRect) {
         guard media.height > 0, seen.width > 4 else { return }
         let width = min(max(r.height * media.width / media.height, 12), 240)
-        let seconds = Double(width) / editor.zoom * clip.speed / editor.project.rate.fps
+        let seconds = clip.frozen ? 0 : Double(width) / editor.zoom * clip.speed / editor.project.rate.fps
         // Power of two steps, so nearby zoom levels share thumbnails.
         let step = max(1, Int(pow(2, ceil(log2(max(seconds, 1))))))
         var i = Int((seen.minX - r.minX) / width)

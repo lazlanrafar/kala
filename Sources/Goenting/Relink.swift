@@ -31,13 +31,13 @@ struct Relinker {
         var found: [UUID: URL] = [:], other: [String] = []
         if let folder {
             var candidates: [String: [URL]] = [:]
-            let names = Set(gone.map { $0.name.lowercased() })
+            let names = Set(gone.map { $0.url.lastPathComponent.lowercased() })
             for case let url as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) ?? .init() {
                 let name = url.lastPathComponent.lowercased()
                 if names.contains(name) { candidates[name, default: []].append(url) }
             }
             for item in gone {
-                let same = candidates[item.name.lowercased()] ?? []
+                let same = candidates[item.url.lastPathComponent.lowercased()] ?? []
                 var match: [URL] = []
                 for url in same where await fits(url, item, notes[item.url.path]) { match.append(url) }
                 // Two different files that both fit cannot be told apart.
@@ -78,12 +78,23 @@ struct Relinker {
             } else if found.isEmpty { return }
         }
         guard editor.file == opened else { return }
-        editor.edit { p in for i in p.media.indices { if let url = found[p.media[i].id] { p.media[i].url = url } } }
+        editor.edit { $0.relink(found) }
         relinker.note(editor.project.media)
         let left = gone.filter { found[$0.id] == nil }.map(\.name)
         if !left.isEmpty {
             editor.alert = "Linked \(found.count) of \(gone.count) files. Still missing: \(left.prefix(6).joined(separator: ", "))."
                 + (other.isEmpty ? "" : " Files named \(other.prefix(3).joined(separator: ", ")) were found, but their size or length is different, so they were not used.")
+        }
+    }
+}
+
+extension Project {
+    /// Gives files their new places. A reversed copy keeps track of the file it came from.
+    mutating func relink(_ found: [UUID: URL]) {
+        let moved = Dictionary(media.compactMap { m in found[m.id].map { (m.url, $0) } }, uniquingKeysWith: { a, _ in a })
+        for i in media.indices {
+            if let url = found[media[i].id] { media[i].url = url }
+            if let old = media[i].reversed?.url, let url = moved[old] { media[i].reversed?.url = url }
         }
     }
 }

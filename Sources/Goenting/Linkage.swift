@@ -20,6 +20,16 @@ extension Project {
                 if old[middle].start <= frame { low = middle + 1 } else { high = middle }
             }
             guard low > 0, case let anchor = old[low - 1], frame < anchor.end else { return nil }
+            // A held frame has no moments of its own to look for.
+            if anchor.frozen {
+                let parts = [now[anchor.id]].compactMap { $0 } + fresh.filter { $0.frozen && $0.mediaID == anchor.mediaID && $0.sourceIn == anchor.sourceIn }
+                var rest = frame - anchor.start
+                for part in parts {
+                    if rest < part.duration { return part.start + rest }
+                    rest -= part.duration
+                }
+                return parts.last.map { $0.end - 1 }
+            }
             let source = Double(anchor.sourceIn) + Double(frame - anchor.start) * anchor.speed
             let same = now[anchor.id]
             // The right part of a split has a new id.

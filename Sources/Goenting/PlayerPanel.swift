@@ -96,8 +96,8 @@ func baseSize(of clip: Clip, in project: Project) -> CGSize? {
         return NSAttributedString(string: text.string, attributes: [.font: font]).size()
     }
     guard let media = project.media(clip.mediaID), media.width > 0, media.height > 0 else { return nil }
-    let fit = Clip.fit(CGSize(width: media.width, height: media.height), in: project.ratio.size)
-    return CGSize(width: media.width * fit, height: media.height * fit)
+    let kept = (clip.crop ?? Crop()).kept(of: CGRect(x: 0, y: 0, width: media.width, height: media.height)).size, fit = Clip.fit(kept, in: project.ratio.size)
+    return CGSize(width: kept.width * fit, height: kept.height * fit)
 }
 
 /// The room a clip takes on the canvas, with its scale and turned as it is.
@@ -224,6 +224,6 @@ extension Clip {
     func onCanvas(at frame: Int, media: Media, canvas: CGSize, _ rate: FrameRate) -> CGAffineTransform {
         let box = CGRect(x: 0, y: 0, width: media.width, height: media.height), effects = EffectMoment(self, frame: frame, rate: rate)
         return CGAffineTransform(scaleX: box.width, y: -box.height).concatenating(CGAffineTransform(translationX: 0, y: box.height))
-            .concatenating(effects.zoom(box)).concatenating(moved(at: frame, rate).place(of: box, on: CGRect(origin: .zero, size: canvas), shrink: effects.shrink))
+            .concatenating(effects.zoom(box)).concatenating(moved(at: frame, rate).place(of: crop?.kept(of: box) ?? box, on: CGRect(origin: .zero, size: canvas), shrink: effects.shrink))
     }
 }

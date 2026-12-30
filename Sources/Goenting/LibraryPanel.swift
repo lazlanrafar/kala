@@ -61,7 +61,8 @@ struct LibraryPanel: View {
             case .filters: FilterGrid(editor: editor)
             case .effects: EffectsPanel(editor: editor)
             case .captions: CaptionsPanel(editor: editor)
-            default: Unavailable(name: tab.rawValue)
+            case .transitions: TransitionsPanel(editor: editor)
+            case .adjustment: AdjustmentPanel(editor: editor)
             }
         }
     }
@@ -243,6 +244,21 @@ struct TextSample: View {
     }
 }
 
+private struct AdjustmentPanel: View {
+    let editor: Editor
+    var body: some View {
+        ScrollView { VStack(alignment: .leading, spacing: 14) {
+            Card(name: "Adjustment layer", action: editor.addAdjustment) {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 26)).foregroundStyle(Theme.dim)
+            }
+            .frame(width: 132)
+            Text("A layer over all pictures, at the playhead. Its color, filter and effects apply to everything under it. Text stays as it is.")
+                .foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+    }
+}
+
 private struct FilterGrid: View {
     let editor: Editor
     private let looks: [(Look, String, [UInt32])] = [
@@ -268,7 +284,7 @@ private struct FilterGrid: View {
 
 extension Editor {
     /// The selected video and image clips that can be changed.
-    var pictures: [Clip] { free.filter { $0.mediaID != nil && project.trackKind(for: $0) == .video } }
+    var pictures: [Clip] { free.filter { ($0.mediaID != nil || $0.adjustment) && project.trackKind(for: $0) == .video } }
     /// What to do first when `pictures` is empty.
     func pictureHint(_ use: String) -> String {
         selection.isEmpty || !free.isEmpty ? "Select a video or image clip to use \(use)" : "This track is locked. Unlock it in the timeline to use \(use)"

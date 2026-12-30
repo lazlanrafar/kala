@@ -76,11 +76,12 @@ private let pcm: [String: any Sendable] = [
 ]
 
 /// Reads 48 kHz stereo samples of some tracks, with a mix or as they are. Blocks, so keep it off Swift's shared threads.
-func readSamples(_ asset: AVAsset, _ tracks: [AVAssetTrack], mix: AVAudioMix? = nil, stopped: () -> Bool = { false }, _ take: ([Float]) throws -> Void) throws {
+func readSamples(_ asset: AVAsset, _ tracks: [AVAssetTrack], mix: AVAudioMix? = nil, range: CMTimeRange? = nil, stopped: () -> Bool = { false }, _ take: ([Float]) throws -> Void) throws {
     let reader = try AVAssetReader(asset: asset), output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: pcm)
     (output.audioMix, output.audioTimePitchAlgorithm, output.alwaysCopiesSampleData) = (mix, .spectral, false)
     guard reader.canAdd(output) else { throw EngineError("macOS cannot read this sound.") }
     reader.add(output)
+    if let range { reader.timeRange = range }
     guard reader.startReading() else { throw reader.error ?? EngineError("macOS cannot read this sound.") }
     defer { reader.cancelReading() }
     while let sample = output.copyNextSampleBuffer() {
@@ -250,7 +251,7 @@ struct Duck: Hashable, Sendable {
 extension Project {
     private var audible: [(clip: Clip, media: Media, track: Track)] {
         tracks.filter { !$0.muted }.flatMap { track in
-            track.clips.compactMap { clip in media(clip.mediaID).flatMap { $0.hasAudio && clip.volume > 0 ? (clip, $0, track) : nil } }
+            track.clips.compactMap { clip in media(clip.mediaID).flatMap { $0.hasAudio && clip.volume > 0 && !clip.frozen ? (clip, $0, track) : nil } }
         }
     }
 

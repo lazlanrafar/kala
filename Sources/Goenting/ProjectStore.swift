@@ -36,7 +36,9 @@ enum ProjectSort: String, CaseIterable {
 /// The project files on disk: one .json per project, with a .jpg cover of the same name next to it.
 struct ProjectStore {
     /// GOENTING_FOLDER keeps test runs away from the user's projects.
-    static let root = ProcessInfo.processInfo.environment["GOENTING_FOLDER"].map { URL(filePath: $0) } ?? .applicationSupportDirectory.appending(path: "Goenting")
+    static let root = ProcessInfo.processInfo.environment["GOENTING_FOLDER"].map { URL(filePath: $0) }
+        // Tests too, also when nobody sets it.
+        ?? (ProcessInfo.processInfo.arguments.contains { $0.contains(".xctest") } ? URL.temporaryDirectory : .applicationSupportDirectory).appending(path: "Goenting")
     let folder: URL
     var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     private var files: FileManager { .default }

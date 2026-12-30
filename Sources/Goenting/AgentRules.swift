@@ -17,6 +17,7 @@ enum AgentRules {
     - You cannot hear. Never say that it sounds good: ask the user to listen.
     - The peak of a sound effect lands on the event, from 1 frame early to 3 frames late.
     - At most 3 flashes in any second.
+    - Hard cuts are the normal cut. A transition marks a change of place, time or act: 0.3 to 0.8 s, one or two kinds per video.
     - One caption style, two font families, one look per place or act. Copy values from the clips already there.
     - Before you delete or reorder more than a quarter of the main track, say so in one sentence first.
     - From raw footage: transcribe, choose the phrases that tell the story, rough_cut, then cut_speech. Keep the last good take. Do not cut speech by hand times.

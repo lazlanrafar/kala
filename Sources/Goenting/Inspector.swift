@@ -53,12 +53,14 @@ struct Inspector: View {
     /// The selected clips in timeline order, when all of them are video or images. Empty otherwise.
     private var visuals: [Clip] {
         let clips = editor.project.tracks.flatMap(\.clips).filter { editor.selection.contains($0.id) }
-        return clips.allSatisfy { $0.mediaID != nil && editor.project.trackKind(for: $0) == .video } ? clips : []
+        return clips.allSatisfy { ($0.mediaID != nil || $0.adjustment) && editor.project.trackKind(for: $0) == .video } ? clips : []
     }
 
     private func tabs(for clip: Clip) -> [String] {
         if clip.text != nil { return ["Text", "Animation"] }
         if clip.audioOnly { return ["Audio", "Speed"] }
+        if clip.adjustment { return ["Color", "Blend"] }
+        if clip.frozen { return ["Video", "Animation", "Color"] }
         guard let media = editor.project.media(clip.mediaID) else { return ["Video"] }
         switch media.kind {
         case .audio: return ["Audio", "Speed"]
@@ -81,6 +83,7 @@ struct Inspector: View {
             SpeedSection(editor: editor, clip: clip)
         case "Animation": AnimationSection(editor: editor, clip: clip)
         case "Color": ColorPanel(editor: editor, clip: clip)
+        case "Blend": blend(clip)
         default: transform(clip)
         }
     }
@@ -115,6 +118,10 @@ struct Inspector: View {
         }
         .frame(height: 30).background(Theme.control, in: .rect(cornerRadius: 4))
         Divider()
+        blend(clip)
+    }
+
+    @ViewBuilder private func blend(_ clip: Clip) -> some View {
         Text("Blend").fontWeight(.semibold)
         ValueRow("Opacity", bind("opacity", clip.opacity) { $0.opacity = $1 }, 0...1, reset: 1, units: Units(factor: 100), unit: "%")
     }

@@ -232,11 +232,12 @@ extension Project {
                 for hole in (holes[clip.id] ?? []) + [clip.duration..<clip.duration] {
                     if hole.lowerBound > at {
                         var part = clip
-                        if !kept.isEmpty { part.id = UUID() }
+                        if !kept.isEmpty { (part.id, part.transition) = (UUID(), nil) }
+                        if holes[clip.id] != nil { part.motion = clip.motion(from: at, rate) }
                         origin[part.id] = clip.id
                         part.start = clip.start + at - shift
                         part.duration = hole.lowerBound - at
-                        part.sourceIn = clip.sourceIn + Int((Double(at) * clip.speed).rounded())
+                        part.sourceIn = clip.source(at: at)
                         (part.fadeIn, part.fadeOut) = (0, 0)
                         kept.append(part)
                     }

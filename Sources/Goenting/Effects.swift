@@ -39,12 +39,13 @@ struct EffectMoment {
 
     init(_ clip: Clip, frame: Int, rate: FrameRate) {
         let effects = clip.effects, duration = clip.duration
-        let time = Double(frame) / rate.fps, progress = duration > 1 ? Double(frame) / Double(duration - 1) : 1
+        let time = Double(frame) / rate.fps, progress = Self.progress(frame, duration)
         (self.time, seconds, step) = (time, clip.seconds(at: frame, rate), clip.speed / rate.fps)
         scribbles = Array(effects.filter { $0.kind == .scribble }.enumerated())
         source = effects.filter { $0.kind == .chromaKey || $0.kind == .pixelate }
         var zoom = SIMD2(1.0, 1.0), centre = SIMD2(0.5, 0.5), shift = SIMD2(0.0, 0.0)
         for e in effects {
+            let time = e.held?.time ?? time, progress = e.held?.progress ?? progress
             switch e.kind {
             case .punchIn:
                 zoom *= 1 + e.amount * 2 * Self.ease(time / Self.snap)
@@ -63,13 +64,16 @@ struct EffectMoment {
                 shift.x += size * across
                 shift.y += size * down
             case .shrink: shrink *= 1 - 0.8 * e.amount * Self.ease(progress)
-            case .flash: flash = max(flash, e.amount * max(0, 1 - time / 0.35))
-            case .pixelate, .chromaKey, .scribble: break
+            case .flash where time >= 0: flash = max(flash, e.amount * max(0, 1 - time / 0.35))
+            case .flash, .pixelate, .chromaKey, .scribble: break
             }
         }
         let size = 1 / zoom, corner = simd_clamp(centre - size / 2 + shift * size, .zero, 1 - size)
         window = CGRect(x: corner.x, y: corner.y, width: size.x, height: size.y)
     }
+
+    /// A transition shows a clip before its start. Nothing has begun there.
+    static func progress(_ frame: Int, _ duration: Int) -> Double { duration > 1 ? max(0, Double(frame) / Double(duration - 1)) : 1 }
 
     /// Five frames at 30 fps.
     private static let snap = 5.0 / 30
@@ -88,7 +92,7 @@ struct EffectMoment {
 
     private func draw(under: Bool, on image: CIImage, _ box: CGRect, _ transform: CGAffineTransform) -> CIImage {
         scribbles.filter { $0.element.underGrade == under }.reduce(image) {
-            $1.element.scribble(at: seconds, step: step, since: time, offset: $1.offset, in: box, transform)?.composited(over: $0) ?? $0
+            $1.element.scribble(at: seconds, step: step, since: $1.element.held?.time ?? max(time, 0), offset: $1.offset, in: box, transform)?.composited(over: $0) ?? $0
         }
     }
 
@@ -107,11 +111,7 @@ struct EffectMoment {
         guard window != CGRect(x: 0, y: 0, width: 1, height: 1) else { return image.put(place) }
         let zoomed = image.clampedToExtent().transformed(by: zoom(box).concatenating(place), highQualityDownsample: true)
         // The zoom stays inside the place of the picture, which is a plain rectangle unless the clip is turned.
-        if place.level { return zoomed.cropped(to: box.applying(place)) }
-        let filter = CIFilter.sourceInCompositing()
-        filter.inputImage = zoomed
-        filter.backgroundImage = CIImage(color: .white).cropped(to: box).transformed(by: place)
-        return filter.outputImage ?? zoomed
+        return zoomed.masked(to: box, place)
     }
 
     func flashed(_ image: CIImage) -> CIImage {
@@ -224,6 +224,6 @@ enum FaceFinder {
     static func centre(of clip: Clip, in project: Project, at frame: Int) async throws -> CGPoint? {
         guard let media = project.media(clip.mediaID) else { return nil }
         let into = clip.start <= frame && frame < clip.end ? frame - clip.start : 0
-        return try await centre(in: media, at: project.rate.time(clip.sourceIn + Int(Double(into) * clip.speed)).seconds)
+        return try await centre(in: media, at: clip.seconds(at: into, project.rate))
     }
 }

@@ -32,7 +32,7 @@ enum Captions {
         let rate = project.rate
         var result: [Piece] = []
         for clip in clips.sorted(by: { $0.start < $1.start }) {
-            guard let media = project.media(clip.mediaID), media.hasAudio else { continue }
+            guard let media = project.media(clip.mediaID), media.hasAudio, !clip.frozen else { continue }
             var next = Piece(clip: clip.id, url: media.url, from: rate.time(clip.sourceIn).seconds, length: rate.time(clip.sourceLength).seconds,
                              start: clip.start, duration: clip.duration, speed: clip.speed)
             if let last = result.last {

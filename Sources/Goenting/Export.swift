@@ -256,7 +256,7 @@ private final class FileExport: @unchecked Sendable {
                    AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]
                 : [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: preset.audioBits]) {
                 let at = chunks.frame
-                return chunks.next().flatMap { Self.sample($0, at: at) }
+                return chunks.next().flatMap { stereoSample($0, at: at) }
             }
         }
     }
@@ -268,19 +268,6 @@ private final class FileExport: @unchecked Sendable {
         guard writer.canAdd(input) else { throw EngineError("macOS cannot export this timeline.") }
         writer.add(input)
         pumps.append((input, next, true))
-    }
-
-    private static let stereo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 2, interleaved: true)!
-
-    private static func sample(_ data: [Float], at frame: Int) -> CMSampleBuffer? {
-        var block: CMBlockBuffer?, sample: CMSampleBuffer?
-        let bytes = data.count * 4
-        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil,
-                                                 offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr, let block,
-              CMBlockBufferReplaceDataBytes(with: data, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) == noErr else { return nil }
-        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: stereo.formatDescription, sampleCount: data.count / 2,
-                                                             presentationTimeStamp: CMTime(value: CMTimeValue(frame), timescale: 48000), packetDescriptions: nil, sampleBufferOut: &sample)
-        return sample
     }
 
     func run(_ progress: @escaping @MainActor (Double) -> Void) async throws {
@@ -355,4 +342,18 @@ private final class FileExport: @unchecked Sendable {
     private func close() { (pumps, reader, writer) = ([], nil, nil) }
 
     private func finish() { done.withLock { let next = $0; $0 = nil; return next }?.resume() }
+}
+
+private let stereo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 2, interleaved: true)!
+
+/// 48 kHz stereo floats for a writer, `frame` samples into the file.
+func stereoSample(_ data: [Float], at frame: Int) -> CMSampleBuffer? {
+    var block: CMBlockBuffer?, sample: CMSampleBuffer?
+    let bytes = data.count * 4
+    guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil,
+                                             offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr, let block,
+          CMBlockBufferReplaceDataBytes(with: data, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) == noErr else { return nil }
+    CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: stereo.formatDescription, sampleCount: data.count / 2,
+                                                         presentationTimeStamp: CMTime(value: CMTimeValue(frame), timescale: 48000), packetDescriptions: nil, sampleBufferOut: &sample)
+    return sample
 }

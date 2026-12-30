@@ -113,6 +113,17 @@ final class AgentTools {
         Tool(name: "set_speed", label: "Changing speed", about: "Plays the same source range faster or slower, which changes the length.", input: list("clips", [
             ("clip", clip, true), ("speed", .number(0.1...10, "1 is normal"), true),
         ])),
+        Tool(name: "set_transitions", label: "Adding a transition", about: "How a clip comes in from the clip that ends where it starts. Moves nothing: it lies half before and half after the cut.", input: list("clips", [
+            ("clip", .string("Id of the clip that comes in"), true), ("kind", .string("none removes it. whip is a fast pan", options: ["none"] + Transition.Kind.allCases.map(\.rawValue)), true),
+            ("seconds", .number(0.1...3, "Default 0.5"), false),
+        ])),
+        Tool(name: "freeze_frames", label: "Freezing", about: "Holds one frame of a video clip, without sound. What comes after moves back.", input: list("clips", [
+            ("clip", clip, true), ("at", .number(seconds, "Timeline second of the frame"), true), ("duration", .number(0.02...600, "Default 3"), false),
+        ])),
+        Tool(name: "reverse_clips", label: "Reversing", about: "Plays clips backwards, sound included. Again on a reversed clip brings the original back. Takes a while for long clips.", input: .object([("clips", .array(clip, 1...100, "Ids"), true)])),
+        Tool(name: "add_adjustments", label: "Adding a layer", about: "Adds adjustment layers over all pictures. Give them colour and effects with set_color and set_effects: these then apply to every picture under the layer.", input: list("layers", [
+            ("start", .number(seconds, "Timeline start"), true), ("duration", .number(0.02...86400, ""), true),
+        ])),
         Tool(name: "fine_edit", label: "Fine-tuning", about: "detach_sound: gives the sound of a video clip its own clip, for J and L cuts; attach_sound: undoes that. roll: moves the cut after the clip. "
             + "slip: shows a later (or with a minus an earlier) part of the file in the same place. fade_in, fade_out: picture and sound. mark: adds a marker.", input: list("steps", [
             ("action", .string("", options: ["detach_sound", "attach_sound", "roll", "slip", "fade_in", "fade_out", "mark"]), true), ("clip", .string("All but mark"), false),
@@ -125,7 +136,8 @@ final class AgentTools {
             ("clip", clip, true), ("text", .string("Text clips: the new words. Fields as in add_text"), false),
         ] + bare(place) + [
             ("scale", .number(0.01...10, "1 fits the canvas"), false), ("rotation", .number(-360...360, "Degrees, clockwise"), false),
-            ("opacity", .number(0...1, ""), false), ("mirrored", .bool("Flip left and right"), false), ("volume", .number(0...4, "1 is as recorded"), false),
+            ("opacity", .number(0...1, ""), false), ("mirrored", .bool("Flip left and right"), false),
+            ("crop", .array(.number(0...0.95, ""), 4...4, "Shares cut off: [left, top, right, bottom]. What stays fits the canvas. Zeros remove it"), false), ("volume", .number(0...4, "1 is as recorded"), false),
             ("motion", .string("Replaces the move of the clip", options: MotionPreset.allCases.map(\.rawValue)), false),
         ] + bare(textStyle))),
         Tool(name: "set_color", label: "Grading", about: "Colour of video and image clips. Only the given fields change. 1 is neutral for contrast, saturation and gain, 0 for the rest.", input: list("clips", [
@@ -232,6 +244,14 @@ final class AgentTools {
             case "split_clips": return try edit("Split", items, split)
             case "delete_clips": return try edit("Deleted", (input["clips"] as! [String]).map { ["clip": $0] }, delete)
             case "set_speed": return try edit("Changed the speed of", items, speed)
+            case "set_transitions": return try edit("Set the transition of", items, transition)
+            case "freeze_frames": return try edit("Froze", items, freeze)
+            case "reverse_clips": return try await reverse(input["clips"] as! [String])
+            case "add_adjustments":
+                return try edit("Added", input["layers"] as! [Item]) { p, item in
+                    guard let id = p.adjust(from: frame(item["start"], in: p)!, for: frame(item["duration"], in: p)!) else { throw AgentError("The video ends at \(sec(p.duration, p)), and a layer needs pictures under it.") }
+                    return id
+                }
             case "fine_edit": return try edit("Fine-tuned", input["steps"] as! [Item], fine)
             case "add_text": return try edit("Added", items, addText)
             case "set_clips": return try edit("Adjusted", items, adjust)
@@ -320,7 +340,7 @@ final class AgentTools {
         return track.id
     }
 
-    private func isTimed(_ p: Project, _ clip: Clip) -> Bool { p.media(clip.mediaID).map { $0.kind != .image } ?? false }
+    private func isTimed(_ p: Project, _ clip: Clip) -> Bool { p.source(clip) != nil }
 
     /// The wanted source frames, checked against the file.
     private func range(_ p: Project, _ media: Media, _ item: Item, _ now: Range<Int>) throws -> Range<Int> {
@@ -437,6 +457,39 @@ final class AgentTools {
         return clip.id
     }
 
+    private func transition(_ p: inout Project, _ item: Item) throws -> UUID? {
+        let (t, clip) = try writable(p, item), kind = Transition.Kind(rawValue: item["kind"] as! String)
+        p.update(clip.id) { $0.transition = kind.map { Transition(kind: $0, seconds: item["seconds"] as? Double ?? 0.5) } }
+        if kind != nil, let at = p.locate(clip.id), p.tracks[t].kind != .video || p.tracks[t].blend(into: at.clip, p.rate) == nil {
+            throw AgentError("Clip \(clip.id.short) has no picture right before it on its track, so there is nothing to come from.")
+        }
+        return clip.id
+    }
+
+    private func freeze(_ p: inout Project, _ item: Item) throws -> UUID? {
+        let (_, clip) = try writable(p, item), at = frame(item["at"], in: p)!
+        guard p.source(clip) != nil, p.trackKind(for: clip) == .video else { throw AgentError("Clip \(clip.id.short) is not a playing video.") }
+        guard let id = p.freeze(clip.id, at: at, for: frame(item["duration"], in: p) ?? p.rate.nominal * 3) else {
+            throw AgentError("Clip \(clip.id.short) runs from \(sec(clip.start, p)) to \(sec(clip.end, p)), so it has no frame at \(sec(at, p)).")
+        }
+        return id
+    }
+
+    private func reverse(_ ids: [String]) async throws -> ToolResult {
+        let project = editor.project, clips = try ids.map { try writable(project, ["clip": $0]).clip }
+        if let still = clips.first(where: { project.reversal(of: $0) == nil }) { throw AgentError("Clip \(still.id.short) does not play a file, so it cannot be reversed.") }
+        var result: ToolResult?
+        try await waiting {
+            try await Reverser.shared.reverse(clips, editor) { change in
+                result = try edit("Reversed", clips.map { ["clip": $0.id.short] }) { p, item in
+                    if item["clip"] as? String == clips[0].id.short { change(&p) }
+                    return try writable(p, item).clip.id
+                }
+            }
+        }
+        return result!
+    }
+
     private func style(_ item: Item, _ style: inout TextStyle) throws {
         if let text = item["text"] as? String {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentError("The text is empty.") }
@@ -475,14 +528,21 @@ final class AgentTools {
             clip.text = text
         }
         if let volume = item["volume"] as? Double {
-            guard p.media(clip.mediaID)?.hasAudio == true else { throw AgentError("Clip \(clip.id.short) has no sound.") }
+            guard p.media(clip.mediaID)?.hasAudio == true, !clip.frozen else { throw AgentError("Clip \(clip.id.short) has no sound.") }
             clip.volume = volume
         }
         if p.tracks[t].kind == .audio, item.count > (item["volume"] == nil ? 1 : 2) { throw AgentError("Clip \(clip.id.short) is audio. Only its volume can change.") }
+        if clip.adjustment, ["x", "y", "scale", "rotation", "mirrored", "motion"].contains(where: { item[$0] != nil }) { throw AgentError("Clip \(clip.id.short) is an adjustment layer. It has no place of its own, only opacity, colour and effects.") }
         for (key, path) in [("x", \Clip.x), ("y", \.y), ("scale", \.scale), ("rotation", \.rotation), ("opacity", \.opacity)] {
             if let value = item[key] as? Double { clip[keyPath: path] = value }
         }
         if let mirrored = item["mirrored"] as? Bool { clip.mirrored = mirrored }
+        if let c = item["crop"] as? [Double] {
+            guard clip.mediaID != nil else { throw AgentError("Clip \(clip.id.short) has no picture to crop.") }
+            guard c[0] + c[2] <= 0.95, c[1] + c[3] <= 0.95 else { throw AgentError("crop leaves nothing of clip \(clip.id.short).") }
+            let crop = Crop(left: c[0], top: c[1], right: c[2], bottom: c[3])
+            clip.crop = crop == Crop() ? nil : crop
+        }
         if let name = item["motion"] as? String, let size = baseSize(of: clip, in: p) {
             MotionPreset(rawValue: name)!.apply(to: &clip, size: size, canvas: p.ratio.size, rate: p.rate)
             // Some moves enlarge the clip a little each time they are set.
@@ -803,7 +863,7 @@ final class AgentTools {
             (d["text"], d["font"], d["size"], d["color"]) = (text.string, text.font, text.size, text.color)
         } else if let media = p.media(clip.mediaID) {
             d["media"] = media.id.short
-            if media.kind != .image { (d["source_in"], d["source_out"]) = (sec(clip.sourceIn, p), sec(clip.sourceIn + clip.sourceLength, p)) }
+            if p.source(clip) != nil || clip.frozen { (d["source_in"], d["source_out"]) = (sec(clip.sourceIn, p), sec(clip.sourceIn + clip.sourceLength, p)) }
         }
         let plain = Clip()
         for (key, path) in [("speed", \Clip.speed), ("volume", \.volume), ("scale", \.scale), ("x", \.x), ("y", \.y), ("rotation", \.rotation), ("opacity", \.opacity)]
@@ -811,6 +871,10 @@ final class AgentTools {
         if clip.mirrored { d["mirrored"] = true }
         if clip.motion != nil { d["motion"] = MotionPreset.of(clip)?.rawValue ?? "own" }
         if clip.audioOnly { d["sound_only"] = true }
+        if clip.adjustment { d["adjustment_layer"] = true }
+        if clip.frozen { d["frozen"] = true }
+        if let c = clip.crop { d["crop"] = [c.left, c.top, c.right, c.bottom].map { Self.short($0) } }
+        if let transition = clip.transition { d["transition_in"] = ["kind": transition.kind.rawValue, "seconds": Self.short(transition.seconds)] as Item }
         if clip.fadeIn > 0 { d["fade_in"] = sec(clip.fadeIn, p) }
         if clip.fadeOut > 0 { d["fade_out"] = sec(clip.fadeOut, p) }
         if !clip.effects.isEmpty {
@@ -889,10 +953,10 @@ final class AgentTools {
         case "split_clips":
             let targets = ids("clip", clips, \.id), cuts = times("at")
             return pointer(zip(targets, cuts).map { .clipTime($0, frame: $1) })
-        case "delete_clips":
+        case "delete_clips", "reverse_clips":
             let found = input.matches(of: #/"([0-9A-Fa-f-]{8,36})"/#).compactMap { m in clips.first { $0.id.uuidString.lowercased().hasPrefix(m.1.lowercased()) }?.id }
             return pointer(found.map { .clip($0) })
-        case "add_text": return pointer(times("start").map { .time($0) })
+        case "add_text", "add_adjustments": return pointer(times("start").map { .time($0) })
         case "add_memes": return pointer(times("start").map { .time($0) } + (complete && !input.contains("\"start\"") ? [.time(editor.preview.frame)] : []))
         case "search_memes", "search_footage", "view_footage", "import_footage", "tag_footage": return pointer([.panel("library")])
         case "view_timeline": return pointer(times("times").map { .time($0) })

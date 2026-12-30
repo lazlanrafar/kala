@@ -6,7 +6,7 @@ extension Clip {
         var clip = self
         if let motion {
             let length = motion.seconds > 0 ? motion.seconds * rate.fps : Double(duration - 1)
-            let t = length > 0 ? min(max(Double(frame) / length, 0), 1) : 1
+            let t = length > 0 ? min(max((Double(frame) + (motion.seconds > 0 ? motion.into * rate.fps : 0)) / length, 0), 1) : 1
             let part = switch motion.ease {
             case .linear: t
             case .easeOut: 1 - pow(1 - t, 3)
@@ -20,13 +20,23 @@ extension Clip {
             clip.opacity = between(opacity, motion.opacity)
         }
         // Half a frame in, so neither the first nor the last frame is empty.
-        if fadeIn > 0 { clip.opacity *= min(1, (Double(frame) + 0.5) / Double(fadeIn)) }
+        if fadeIn > 0 { clip.opacity *= min(1, max(0, (Double(frame) + 0.5) / Double(fadeIn))) }
         if fadeOut > 0 { clip.opacity *= min(1, max(0, (Double(duration - frame) - 0.5) / Double(fadeOut))) }
         return clip
     }
 
+    /// The move as a part of this clip shows it, `frames` after its start. Each part keeps its share, so nothing jumps at a cut.
+    func motion(from frames: Int, _ rate: FrameRate) -> Motion? {
+        motion.map {
+            var part = $0
+            if part.seconds == 0 { part.seconds = Double(max(duration - 1, 1)) / rate.fps }
+            part.into += Double(frames) / rate.fps
+            return part
+        }
+    }
+
     /// The source second shown at one frame since the start.
-    func seconds(at frame: Int, _ rate: FrameRate) -> Double { (Double(sourceIn) + Double(frame) * speed) / rate.fps }
+    func seconds(at frame: Int, _ rate: FrameRate) -> Double { (Double(sourceIn) + (frozen ? 0 : Double(frame) * speed)) / rate.fps }
 
     /// How many words of the text are visible at one frame since the start. nil when all are.
     func words(at frame: Int, _ rate: FrameRate) -> Int? {
@@ -43,7 +53,7 @@ enum MotionPreset: String, CaseIterable {
     /// `size` is the clip's size on the canvas at 100%.
     func apply(to clip: inout Clip, size: CGSize, canvas: CGSize, rate: FrameRate) {
         // A pop or slide ends at the place the user chose, a drift starts there.
-        if let old = clip.motion, old.seconds > 0 {
+        if let old = clip.motion, old.seconds > 0, old.ease != .linear {
             (clip.scale, clip.x, clip.y, clip.rotation, clip.opacity) = (old.scale, old.x, old.y, old.rotation, old.opacity)
         } else if let old = clip.motion {
             // Drift Out and Pan enlarged the clip. Take that back first, or it grows with every click.
@@ -82,7 +92,7 @@ enum MotionPreset: String, CaseIterable {
     static func of(_ clip: Clip) -> MotionPreset? {
         guard let motion = clip.motion else { return clip.fadeIn + clip.fadeOut > 0 ? .fade : MotionPreset.none }
         guard motion.rotation == clip.rotation, motion.opacity == clip.opacity else { return nil }
-        if motion.seconds > 0 { return clip.scale < motion.scale / 10 ? .popIn : clip.x != motion.x ? .slideIn : nil }
+        if motion.seconds > 0, motion.ease != .linear { return clip.scale < motion.scale / 10 ? .popIn : clip.x != motion.x ? .slideIn : nil }
         if motion.x != clip.x { return motion.scale == clip.scale ? .pan : nil }
         return motion.scale > clip.scale ? .driftIn : motion.scale < clip.scale ? .driftOut : nil
     }

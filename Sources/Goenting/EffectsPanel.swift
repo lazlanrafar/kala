@@ -9,7 +9,7 @@ struct EffectsPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if clips.isEmpty { Text(editor.pictureHint("an effect")).foregroundStyle(Theme.dim).frame(maxWidth: .infinity) }
-                if let clip = editor.selected, clip.mediaID != nil, !clip.effects.isEmpty {
+                if let clip = editor.selected, clip.mediaID != nil || clip.adjustment, !clip.effects.isEmpty {
                     Text("On this clip").fontWeight(.semibold)
                     ForEach(clip.effects) { EffectControls(editor: editor, clip: clip, effect: $0) }
                     Divider()
@@ -41,7 +41,8 @@ struct EffectsPanel: View {
             editor.edit { p in ids.forEach { p.update($0) { $0.effects.append(Effect(kind: kind, amount: kind == .punchIn ? 0.15 : 0.5)) } } }
             return
         }
-        for id in ids {
+        // An adjustment layer has no picture with a face to follow.
+        for id in ids where editor.project.clip(id)?.adjustment == false {
             let effect = Effect(kind: .scribble, color: "#FFFFFF")
             editor.edit("drag:scribble-\(effect.id)") { $0.update(id) { $0.effects.append(effect) } }
             FaceSearch.shared.start(editor, clip: id, effect: effect.id)

@@ -23,8 +23,8 @@ struct Copied {
 }
 
 extension Project {
-    /// Length of the file behind a clip. nil for text and pictures, which have no end.
-    private func source(_ clip: Clip) -> Int? { media(clip.mediaID).flatMap { $0.kind == .image ? nil : frames($0) } }
+    /// Length of the file behind a clip. nil for text, pictures and frozen frames, which have no end.
+    func source(_ clip: Clip) -> Int? { clip.frozen ? nil : media(clip.mediaID).flatMap { $0.kind == .image ? nil : frames($0) } }
     private func free(_ ids: Set<UUID>) -> [(track: Int, clip: Clip)] {
         tracks.indices.filter { !tracks[$0].locked }.flatMap { t in tracks[t].clips.filter { ids.contains($0.id) }.map { (t, $0) } }
     }
@@ -67,8 +67,8 @@ extension Project {
 
     private func overlap(_ a: Clip, _ b: Clip) -> Int { min(a.sourceIn + a.sourceLength, b.sourceIn + b.sourceLength) - max(a.sourceIn, b.sourceIn) }
 
-    /// The clips of all video tracks.
-    private var videoClips: [Clip] { tracks.filter { $0.kind == .video }.flatMap(\.clips) }
+    /// The clips of all video tracks that can run in step with a sound.
+    private var videoClips: [Clip] { tracks.filter { $0.kind == .video }.flatMap(\.clips).filter { !$0.frozen } }
 
     /// The file and the frame at which it would begin. Clips in step share it, but for rounding.
     struct Sync: Hashable {
@@ -120,6 +120,8 @@ extension Project {
     /// The sound at the place and speed that keep it in step with its picture. It stays put when the picture is gone.
     private func follow(_ sound: Clip, _ pictures: [Clip], _ now: [UUID: Clip], _ fresh: [Clip]) -> Clip {
         let old = pictures.first { now[$0.id] != nil }
+        // A reversed picture plays another file, where the times of the sound mean nothing.
+        if let old, now[old.id]?.mediaID != sound.mediaID { return sound }
         guard let picture = old.flatMap({ now[$0.id] }) ?? fresh.first(where: { $0.mediaID == sound.mediaID && overlap($0, sound) > 0 }) else { return sound }
         if let old, (old.start, old.sourceIn, old.speed) == (picture.start, picture.sourceIn, picture.speed) { return sound }
         var sound = sound
@@ -138,7 +140,7 @@ extension Project {
         return sounds.contains { !pictures(of: $0, in: syncs).isEmpty }
     }
     private func detachable(_ ids: Set<UUID>) -> [Clip] {
-        free(ids).map(\.clip).filter { clip in clip.volume > 0 && !clip.audioOnly && media(clip.mediaID).map { $0.kind == .video && $0.hasAudio } ?? false }
+        free(ids).map(\.clip).filter { clip in clip.volume > 0 && !clip.audioOnly && !clip.frozen && media(clip.mediaID).map { $0.kind == .video && $0.hasAudio } ?? false }
     }
 
     /// Gives the sound of video clips its own clip and silences the picture. Trimming either one alone then makes a J or L cut.
@@ -294,7 +296,13 @@ extension Project {
         let all = tracks.flatMap { track in track.clips.filter { ids.contains($0.id) }.map { (track, $0) } }
         guard !all.isEmpty else { return nil }
         let used = Set(all.compactMap(\.1.mediaID))
-        return Copied(clips: all.map(\.1).sorted { $0.start < $1.start }, home: Dictionary(uniqueKeysWithValues: all.map { ($0.1.id, $0.0.id) }),
+        let clips = all.map { track, clip in
+            var clip = clip
+            // A transition needs the clip it comes from.
+            if !track.clips.contains(where: { $0.end == clip.start && ids.contains($0.id) }) { clip.transition = nil }
+            return clip
+        }
+        return Copied(clips: clips.sorted { $0.start < $1.start }, home: Dictionary(uniqueKeysWithValues: all.map { ($0.1.id, $0.0.id) }),
                       main: Set(all.filter(\.0.isMain).map(\.1.id)), media: media.filter { used.contains($0.id) }, rate: rate)
     }
 
@@ -334,13 +342,14 @@ extension Project {
         for (t, clip) in free(ids) where clip.id != model.id {
             let sees = tracks[t].kind != .audio, hears = tracks[t].kind != .text
             update(clip.id) { c in
-                if which.contains(.placement), sees, !model.audioOnly {
+                if which.contains(.placement), sees, !model.audioOnly, !c.adjustment, !model.adjustment {
                     (c.scale, c.x, c.y, c.rotation, c.opacity, c.mirrored, c.motion) = (model.scale, model.x, model.y, model.rotation, model.opacity, model.mirrored, model.motion)
+                    if c.text == nil { c.crop = model.crop }
                 }
                 if which.contains(.color), sees { (c.look, c.grade) = (model.look, model.grade) }
-                if which.contains(.effects), sees { c.effects = model.effects.map { var e = $0; e.id = UUID(); return e } }
+                if which.contains(.effects), sees { c.effects = model.effects.map { var e = $0; e.id = UUID(); if !c.frozen { e.held = nil }; return e } }
                 if which.contains(.sound) {
-                    if hears, model.text == nil { c.volume = model.volume }
+                    if hears, model.text == nil, !c.frozen { c.volume = model.volume }
                     (c.fadeIn, c.fadeOut) = (min(model.fadeIn, c.duration), min(model.fadeOut, max(0, c.duration - model.fadeIn)))
                 }
                 if which.contains(.text), let words = c.text?.string, var style = model.text {
@@ -371,6 +380,53 @@ extension Project {
             update(part.right) { $0.fadeIn = 0 }
         }
         return parts
+    }
+
+    /// Adds an adjustment layer over every picture. Layers share the top track when they fit.
+    /// It ends with the video at the latest, and there is none after that: a layer alone would only show black.
+    mutating func adjust(from start: Int, for duration: Int) -> UUID? {
+        guard start < self.duration else { return nil }
+        let layer = Clip(start: start, duration: max(1, min(duration, self.duration - start)), adjustment: true), top = tracks.firstIndex { $0.kind == .video }!
+        let shared = !tracks[top].isMain && !tracks[top].locked && tracks[top].clips.allSatisfy { $0.adjustment && (layer.end <= $0.start || $0.end <= layer.start) }
+        place(layer, on: shared ? tracks[top].id : nil, newTrackAt: shared ? nil : top)
+        return layer.id
+    }
+
+    // MARK: Freeze
+
+    /// Holds the frame at `frame` for `duration` frames. What comes after moves back. Returns the new clip.
+    @discardableResult
+    mutating func freeze(_ id: UUID, at frame: Int, for duration: Int) -> UUID? {
+        guard let at = locate(id), !tracks[at.track].locked, let clip = clip(id), source(clip) != nil, trackKind(for: clip) == .video, clip.start <= frame, frame < clip.end else { return nil }
+        let into = frame - clip.start
+        var plain = clip
+        // Its fades would leave the held picture dark.
+        (plain.fadeIn, plain.fadeOut) = (0, 0)
+        var still = plain.moved(at: into, rate)
+        (still.id, still.start, still.duration, still.sourceIn, still.frozen, still.volume) = (UUID(), frame, max(1, duration), clip.source(at: into), true, 0)
+        still.motion = nil
+        for e in still.effects.indices where still.effects[e].held == nil { still.effects[e].held = Effect.Held(time: Double(into) / rate.fps, progress: EffectMoment.progress(into, clip.duration)) }
+        // Detached sound waits with its picture. At the first frame there is nothing to cut, and it follows like in any other edit.
+        let later = into > 0 && linked ? sounds(of: [id]).filter { $0.id != id && $0.end > frame }.map { sound -> (clip: Clip, track: UUID?) in
+            let home = tracks[locate(sound.id)!.track].id
+            guard sound.start < frame else { return (sound, home) }
+            let right = cut(at: frame, ids: [sound.id])[0].right
+            return (self.clip(right)!, home)
+        } : []
+        if into > 0 { _ = cut(at: frame, ids: [id]); still.transition = nil } else { update(id) { $0.transition = nil } }
+        tracks[at.track].clips.insert(still, at: at.clip + (into > 0 ? 1 : 0))
+        // On a free track later clips only move as far as they must.
+        for c in tracks[at.track].clips.indices.dropFirst(at.clip + (into > 0 ? 2 : 1)) {
+            tracks[at.track].clips[c].start = max(tracks[at.track].clips[c].start, tracks[at.track].clips[c - 1].end)
+        }
+        for (sound, _) in later { let at = locate(sound.id)!; tracks[at.track].clips.remove(at: at.clip) }
+        put(later.map { item in
+            var sound = item.clip
+            sound.start += still.duration
+            return (sound, item.track)
+        })
+        normalize()
+        return still.id
     }
 
     // MARK: Moments

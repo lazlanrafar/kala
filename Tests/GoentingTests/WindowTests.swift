@@ -100,6 +100,7 @@ struct WindowTests {
             if kind == "video" { editor.edit { $0.update(id) { $0.volume = 2; MotionPreset.driftIn.apply(to: &$0, size: CGSize(width: 1920, height: 1080), canvas: CGSize(width: 1920, height: 1080), rate: .r30) } } }
             for tab in tabs { try await shot(Inspector(editor: editor, tab: tab), "inspector-\(kind)-\(tab)", 300, 760) }
         }
+        try await shot(CropView(editor: editor, clip: p.tracks[p.mainIndex].clips[0]), "crop", 720, 640)
         editor.selection = [main, p.tracks[p.mainIndex].clips[2].id]
         try await shot(Inspector(editor: editor), "inspector-several", 300, 760)
         try await shot(ExportPanel(editor: editor) { _ in }, "export", 460, 420)
@@ -121,6 +122,11 @@ struct WindowTests {
                 ("missing", { $0.edit { $0 = p }; $0.selection = [p.tracks[p.mainIndex].clips[1].id] }),
                 ("locked", { $0.edit { $0 = p; for t in $0.tracks.indices { $0.tracks[t].locked = true } }; $0.selection = [clip(.video, main: true)] }),
                 ("vertical", { $0.edit { $0 = p; $0.ratio = .vertical; $0.name = "Holiday in Labuan Bajo, second day at the beach with everyone, version 4 for TikTok and Reels" }; $0.selection = [clip(.text)] }),
+                ("tools", { editor in
+                    editor.edit { $0 = p; $0.freeze(clip(.video, main: true), at: 30, for: 60) }
+                    editor.edit { p in for c in p.tracks[p.mainIndex].clips.indices { p.tracks[p.mainIndex].clips[c].transition = Transition(kind: .push, seconds: 1) } }
+                    editor.addAdjustment()
+                }),
                 ("open", { $0.edit { $0 = p }; $0.selection = [clip(.video, main: true)] }),
             ] as [(String, (Editor) -> Void)] {
                 for key in ["agentOpen", "scopesOpen"] { UserDefaults.standard.set(name == "open", forKey: key) }

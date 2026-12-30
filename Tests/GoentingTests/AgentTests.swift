@@ -734,6 +734,6 @@ struct AgentToolTexts {
         for tool in AgentTools.all { print("TOOL \(tool.name) \(tool.about.count + tool.input.json.count)") }
         let read = AgentTools.listJSON.replacing(",\"_meta\":" + AgentTools.meta, with: "").count
         print("TOOLS \(AgentTools.all.count) tools, \(read) characters, prompt \(AgentSession.prompt.count)")
-        #expect(read < 18000)
+        #expect(read < 20000)
     }
 }

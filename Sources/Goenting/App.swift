@@ -49,6 +49,11 @@ struct GoentingApp: App {
                 Button("Delete Right") { editor.splitAndDelete(.trailing) }.disabled(home)
                 Button("Delete") { editor.deleteSelection() }.disabled(!editor.canEditSelection)
                 Divider()
+                Button("Freeze Frame") { editor.freeze() }.disabled(!editor.canFreeze)
+                Button("Reverse") { Reverser.shared.start(editor) }.disabled(!editor.free.contains { editor.project.reversal(of: $0) != nil })
+                Button("Crop…") { editor.cropping = editor.croppable?.id }.disabled(editor.croppable == nil)
+                Button("Add Adjustment Layer") { editor.addAdjustment() }.disabled(home)
+                Divider()
                 Button("Detach Audio") { editor.detachSound() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!editor.project.canDetach(editor.selection))
                 Button("Reattach Audio") { editor.attachSound() }.disabled(!editor.project.canAttach(editor.selection))
                 Divider()
@@ -94,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @discardableResult
     private func closeProject() -> Bool {
         session.stop()
+        Reverser.shared.cancel()
+        VoiceRecorder.shared.stop(editor)
         guard editor.saveNow() else { return false }
         editor.close()
         return true

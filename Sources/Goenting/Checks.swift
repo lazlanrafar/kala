@@ -22,7 +22,7 @@ extension Project {
             guard let first = clips.min(by: { $0.start < $1.start }) else { return }
             result.append(Finding(level: level, text: clips.count == 1 ? one : "\(clips.count) " + many, frame: first.start, clips: clips.map(\.id)))
         }
-        let pictures = tracks.filter { $0.kind == .video && !$0.hidden }, texts = tracks.filter { $0.kind == .text && !$0.hidden }.flatMap(\.clips)
+        let pictures = tracks.filter { $0.kind == .video && !$0.hidden }.map { var t = $0; t.clips.removeAll(where: \.adjustment); return t }, texts = tracks.filter { $0.kind == .text && !$0.hidden }.flatMap(\.clips)
 
         // Empty picture.
         var end = 0, bare: [Range<Int>] = []
@@ -88,7 +88,8 @@ extension Project {
         }
         add(.warn, pictures.flatMap(\.clips).filter { clip in
             guard let media = clip.mediaID.flatMap({ files[$0] }), media.width > 0 else { return false }
-            return min(ratio.size.width / media.width, ratio.size.height / media.height) * clip.scale > 1.3
+            let kept = (clip.crop ?? Crop()).kept(of: CGRect(x: 0, y: 0, width: media.width, height: media.height))
+            return min(ratio.size.width / kept.width, ratio.size.height / kept.height) * clip.scale > 1.3
         }, "A picture is enlarged so much that it looks soft", "pictures are enlarged so much that they look soft")
         return result.sorted { ($0.level == .stop ? 0 : 1, $0.frame) < ($1.level == .stop ? 0 : 1, $1.frame) }
     }
@@ -97,7 +98,7 @@ extension Project {
 extension Project {
     /// What a viewer sees as one shot. A plain split is no cut, a change of size, colour or effect is.
     func shots() -> [Range<Int>] {
-        let layers = tracks.filter { $0.kind == .video && !$0.hidden }.map { $0.clips.filter { $0.opacity > 0 } }
+        let layers = tracks.filter { $0.kind == .video && !$0.hidden }.map { $0.clips.filter { $0.opacity > 0 && !$0.adjustment } }
         let edges = Set(layers.joined().flatMap { [$0.start, $0.end] }).sorted()
         var result: [(range: Range<Int>, clip: Clip)] = []
         for (from, to) in zip(edges, edges.dropFirst()) {
@@ -106,6 +107,13 @@ extension Project {
                 var before = last.clip
                 let runsOn = before.mediaID == top.mediaID && before.speed == top.speed && abs(before.sourceIn + Int(Double(from - before.start) * before.speed) - top.sourceIn - Int(Double(from - top.start) * top.speed)) <= 1
                 (before.id, before.start, before.duration, before.sourceIn, before.volume, before.fadeIn, before.fadeOut) = (top.id, top.start, top.duration, top.sourceIn, top.volume, top.fadeIn, top.fadeOut)
+                // The parts of a split move carry on from each other.
+                let (a, b) = (last.clip.moved(at: from - last.clip.start, rate), top.moved(at: from - top.start, rate))
+                if var move = before.motion, let next = top.motion, abs(a.scale - b.scale) + abs(a.rotation - b.rotation) + abs(a.opacity - b.opacity) < 0.001, abs(a.x - b.x) + abs(a.y - b.y) < 0.1 {
+                    (move.into, move.seconds) = (next.into, next.seconds)
+                    before.motion = move
+                }
+                before.transition = top.transition
                 if runsOn && before == top { result[result.count - 1].range = last.range.lowerBound..<to; continue }
             }
             result.append((from..<to, top))

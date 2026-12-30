@@ -9,6 +9,10 @@ final class Editor {
     private(set) var project = Project()
     var selection: Set<UUID> = []
     var snapping = true
+    /// The player shows the frame under the pointer in the timeline.
+    var skimming = false
+    /// The clip in the crop window.
+    var cropping: UUID?
     /// Timeline zoom in points per frame.
     var zoom = 2.0
     var savedAt: Date?
@@ -161,6 +165,39 @@ final class Editor {
             let parts = p.cut(at: frame, ids: ids)
             p.remove(Set(parts.map { edge == .leading ? $0.left : $0.right }))
         }
+    }
+
+    // MARK: Freeze and adjustment
+
+    /// Holds the frame at the playhead for three seconds: of the selected clip, or of the main track.
+    func freeze() {
+        let frame = preview.frame, length = project.rate.nominal * 3
+        guard let clip = freezable else { return alert = "Put the playhead on a video clip first. Pictures already stand still." }
+        var made: UUID?
+        edit { made = $0.freeze(clip.id, at: frame, for: length) }
+        if let made { selection = [made] }
+    }
+
+    /// Whether there is a clip to freeze at all. Unlike `freezable` it does not follow the playhead, so a toolbar can read it.
+    var canFreeze: Bool {
+        (selection.isEmpty ? project.tracks[project.mainIndex].locked ? [] : project.tracks[project.mainIndex].clips : free).contains { project.source($0) != nil && project.trackKind(for: $0) == .video }
+    }
+
+    /// The clip whose frame Freeze would hold.
+    var freezable: Clip? {
+        let frame = preview.frame, clips = (selection.isEmpty ? project.tracks[project.mainIndex].locked ? [] : project.tracks[project.mainIndex].clips : free)
+        return clips.first { $0.start <= frame && frame < $0.end && project.source($0) != nil && project.trackKind(for: $0) == .video }
+    }
+
+    /// The single selected picture that can be cropped.
+    var croppable: Clip? { free.count == 1 && selection.count == 1 ? free.first { $0.mediaID != nil && project.trackKind(for: $0) == .video } : nil }
+
+    func addAdjustment() {
+        let frame = preview.frame
+        var made: UUID?
+        edit { made = $0.adjust(from: frame, for: $0.rate.nominal * 5) }
+        guard let made else { return alert = "Put the playhead over the video first. An adjustment layer changes the pictures under it." }
+        selection = [made]
     }
 
     func deleteSelection() {
@@ -342,7 +379,7 @@ final class Editor {
         if preview.isPlaying { preview.togglePlay() }
         onClose?()
         saveNow()
-        (project, file, selection, held, saved, savedAt, lastEdit) = (Project(), nil, [], [], nil, nil, nil)
+        (project, file, selection, held, saved, savedAt, lastEdit, cropping) = (Project(), nil, [], [], nil, nil, nil, nil)
         (undoStack, redoStack, canUndo, canRedo, canUndoTurn) = ([], [], false, false, false)
         preview.sync(project)
         preview.seek(0)

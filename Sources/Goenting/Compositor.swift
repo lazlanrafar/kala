@@ -10,6 +10,14 @@ struct Layer: @unchecked Sendable {
     var orientation = CGImagePropertyOrientation.up
     var still: CIImage?
     var color = ColorWork()
+    var blend: Blend?
+}
+
+/// A transition into a layer. `under` holds the layer it comes from, or nothing when that one has no picture.
+struct Blend {
+    var kind: Transition.Kind
+    var start, length: Int
+    var under: [Layer]
 }
 
 final class Instruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
@@ -27,7 +35,7 @@ final class Instruction: NSObject, AVVideoCompositionInstructionProtocol, @unche
         self.timeRange = timeRange
         self.layers = layers
         self.rate = rate
-        requiredSourceTrackIDs = ([base] + layers.compactMap(\.trackID)).map { NSNumber(value: $0) }
+        requiredSourceTrackIDs = ([base] + layers.flatMap { [$0] + ($0.blend?.under ?? []) }.compactMap(\.trackID)).map { NSNumber(value: $0) }
     }
 }
 
@@ -67,13 +75,11 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             let canvas = CGRect(origin: .zero, size: request.renderContext.size)
             var image = CIImage(color: .black).cropped(to: canvas)
             let rate = instruction.rate, now = rate.frame(request.compositionTime.seconds)
-            for layer in instruction.layers {
-                if let still = layer.still {
-                    image = Self.draw(layer, still, on: canvas, at: now, rate).composited(over: image)
-                    continue
-                }
+            func picture(_ layer: Layer) -> CIImage? {
+                if layer.clip.adjustment { return Self.adjusted(layer, image, on: canvas, at: now, rate) }
+                if let still = layer.still { return Self.draw(layer, still, on: canvas, at: now, rate) }
                 // A source frame can be missing at a cut or in a damaged file. Skip that layer only.
-                guard let frame = layer.trackID.flatMap(request.sourceFrame(byTrackID:)) else { continue }
+                guard let frame = layer.trackID.flatMap(request.sourceFrame(byTrackID:)) else { return nil }
                 func tag(_ key: CFString) -> String? { CVBufferCopyAttachment(frame, key, nil) as? String }
                 if tag(kCVImageBufferYCbCrMatrixKey) == nil {
                     let matrix = CVPixelBufferGetHeight(frame) < 720 ? kCVImageBufferYCbCrMatrix_ITU_R_601_4 : kCVImageBufferYCbCrMatrix_ITU_R_709_2
@@ -86,8 +92,14 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                     source = source.transformed(by: CGAffineTransform(scaleX: across / down, y: 1))
                 }
                 source = source.oriented(layer.orientation)
-                image = Self.draw(layer, source, on: canvas, at: now, rate, primaries: tag(kCVImageBufferColorPrimariesKey), transfer: tag(kCVImageBufferTransferFunctionKey))
-                    .composited(over: image)
+                return Self.draw(layer, source, on: canvas, at: now, rate, primaries: tag(kCVImageBufferColorPrimariesKey), transfer: tag(kCVImageBufferTransferFunctionKey))
+            }
+            for layer in instruction.layers {
+                let shown = picture(layer)
+                if let blend = layer.blend {
+                    let part = (Double(now - blend.start) + 0.5) / Double(blend.length)
+                    image = blend.kind.mix(blend.under.first.flatMap(picture), shown, min(max(part, 0), 1), on: canvas).composited(over: image)
+                } else if let shown { image = shown.composited(over: image) }
             }
             context.render(image, to: out, bounds: canvas, colorSpace: nil)
             request.finish(withComposedVideoFrame: out)
@@ -99,18 +111,25 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         let into = frame - layer.clip.start, clip = layer.clip.moved(at: into, rate), box = source.extent
         let source = clip.words(at: into, rate).flatMap { clip.text?.image(words: $0) } ?? source
         let effects = clip.text == nil && !clip.effects.isEmpty ? EffectMoment(clip, frame: into, rate: rate) : nil
-        let place = clip.place(of: box, on: canvas, shrink: effects?.shrink ?? 1)
-        var image = (effects?.drawn(source, place) ?? source.put(place)).cropped(to: canvas)
+        // Effects and faces keep their places on the whole picture, so with them the cut comes after.
+        let kept = clip.crop?.kept(of: box) ?? box, place = clip.place(of: kept, on: canvas, shrink: effects?.shrink ?? 1)
+        var image = (effects?.drawn(source, place) ?? (clip.crop == nil ? source : source.cropped(to: kept)).put(place)).cropped(to: canvas)
         guard !image.extent.isEmpty else { return image }
         image = layer.color.apply(to: image, primaries: primaries, transfer: transfer)
-        if let effects { image = effects.flashed(effects.scribbled(image, box, place)).cropped(to: canvas) }
-        if clip.opacity < 1 {
-            let filter = CIFilter.colorMatrix()
-            filter.inputImage = image
-            filter.aVector = CIVector(x: 0, y: 0, z: 0, w: clip.opacity)
-            image = filter.outputImage ?? image
+        if let effects {
+            image = effects.scribbled(image, box, place)
+            if clip.crop != nil { image = image.masked(to: kept, place) }
+            image = effects.flashed(image).cropped(to: canvas)
         }
-        return image
+        return clip.opacity < 1 ? image.faded(clip.opacity) : image
+    }
+
+    /// The picture under an adjustment layer with its colour and effects. Where a shrunk picture leaves room it is black, as on a clip.
+    static func adjusted(_ layer: Layer, _ under: CIImage, on canvas: CGRect, at frame: Int, _ rate: FrameRate) -> CIImage {
+        let opacity = layer.clip.moved(at: frame - layer.clip.start, rate).opacity
+        var solid = layer
+        (solid.clip.opacity, solid.clip.fadeIn, solid.clip.fadeOut, solid.clip.motion) = (1, 0, 0, nil)
+        return draw(solid, under, on: canvas, at: frame, rate).composited(over: CIImage(color: .black).cropped(to: canvas)).faded(opacity)
     }
 }
 
@@ -124,6 +143,24 @@ extension CIImage {
     func put(_ place: CGAffineTransform) -> CIImage {
         guard place.level else { return transformed(by: place, highQualityDownsample: true) }
         return clampedToExtent().transformed(by: place, highQualityDownsample: true).cropped(to: extent.applying(place))
+    }
+}
+
+extension CIImage {
+    func faded(_ opacity: Double) -> CIImage {
+        let filter = CIFilter.colorMatrix()
+        filter.inputImage = self
+        filter.aVector = CIVector(x: 0, y: 0, z: 0, w: opacity)
+        return filter.outputImage ?? self
+    }
+
+    /// Only what lies in `box` once `place` has moved it.
+    func masked(to box: CGRect, _ place: CGAffineTransform) -> CIImage {
+        if place.level { return cropped(to: box.applying(place)) }
+        let filter = CIFilter.sourceInCompositing()
+        filter.inputImage = self
+        filter.backgroundImage = CIImage(color: .white).cropped(to: box).transformed(by: place)
+        return filter.outputImage ?? self
     }
 }
 

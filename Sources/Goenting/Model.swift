@@ -42,7 +42,15 @@ struct Media: Codable, Identifiable, Hashable {
     var width = 0.0
     var height = 0.0
     var hasAudio = false
-    var name: String { url.lastPathComponent }
+    /// The part of another file that this one plays backwards.
+    var reversed: Reversed?
+    var name: String { reversed.map { $0.url.lastPathComponent + " (reversed)" } ?? url.lastPathComponent }
+}
+
+struct Reversed: Codable, Hashable {
+    var url: URL
+    /// Seconds in that file.
+    var from, to: Double
 }
 
 struct TextStyle: Codable, Hashable {
@@ -73,6 +81,12 @@ struct Effect: Codable, Hashable, Identifiable {
     var track: [FacePoint] = []
     /// A `scribble` drawn before the colour work, so it takes the tint of the scene.
     var underGrade = false
+    /// Stands still at this moment. A frozen frame holds the effects it had, and moves with those added later.
+    var held: Held?
+    struct Held: Codable, Hashable {
+        /// Seconds since the start of the clip, and how much of the clip was over, 0 to 1.
+        var time, progress: Double
+    }
 }
 
 /// Where a face is at one moment of the source. Between two points it moves in a straight line.
@@ -155,6 +169,24 @@ struct Motion: Codable, Hashable {
     var ease = Ease.easeInOut
     /// How long the move takes from the start of the clip. 0 is the whole clip.
     var seconds = 0.0
+    /// Seconds of the move that are already over when the clip starts, after a split.
+    var into = 0.0
+}
+
+/// How a clip comes in from the one that ends where it starts. It lies half before and half after the cut and moves nothing.
+struct Transition: Codable, Hashable {
+    enum Kind: String, Codable, CaseIterable { case dissolve, black, white, wipe, slide, push, whip, zoom, blur }
+    var kind: Kind
+    var seconds = 0.5
+}
+
+/// What is cut off a picture, as shares of its width and height.
+struct Crop: Codable, Hashable {
+    var left = 0.0, top = 0.0, right = 0.0, bottom = 0.0
+    /// The part that stays, in the coordinates of a picture with y up.
+    func kept(of box: CGRect) -> CGRect {
+        CGRect(x: box.minX + left * box.width, y: box.minY + bottom * box.height, width: (1 - left - right) * box.width, height: (1 - top - bottom) * box.height)
+    }
 }
 
 struct Marker: Codable, Identifiable, Hashable {
@@ -196,9 +228,17 @@ struct Clip: Codable, Identifiable, Hashable {
     var motion: Motion?
     /// Words of a text clip appear one by one, evenly over this many seconds. 0 shows all at once.
     var wordsOver = 0.0
+    /// Shows the frame at `sourceIn` for its whole length, without sound.
+    var frozen = false
+    var crop: Crop?
+    var transition: Transition?
+    /// No picture of its own: its colour and effects apply to everything under it.
+    var adjustment = false
 
     var end: Int { start + duration }
-    var sourceLength: Int { Int((Double(duration) * speed).rounded()) }
+    var sourceLength: Int { frozen ? 1 : Int((Double(duration) * speed).rounded()) }
+    /// The source frame shown this many frames after the start.
+    func source(at into: Int) -> Int { sourceIn + (frozen ? 0 : Int((Double(into) * speed).rounded())) }
 }
 
 enum TrackKind: String, Codable { case video, audio, text }
@@ -211,6 +251,15 @@ struct Track: Codable, Identifiable, Hashable {
     var locked = false
     var hidden = false
     var muted = false
+
+    /// How far the transition into clip `c` reaches before and after the cut. nil when there is none, or nothing to come from.
+    /// Never over the middle of a clip, so two of them cannot meet.
+    func blend(into c: Int, _ rate: FrameRate) -> (before: Int, after: Int)? {
+        guard clips.indices.contains(c), c > 0, let transition = clips[c].transition, clips[c - 1].end == clips[c].start, !clips[c].adjustment, !clips[c - 1].adjustment else { return nil }
+        let half = max(1, Int((transition.seconds * rate.fps / 2).rounded()))
+        let (before, after) = (min(half, clips[c - 1].duration / 2), min(half, clips[c].duration / 2))
+        return before + after > 0 ? (before, after) : nil
+    }
 }
 
 enum Ratio: String, Codable, CaseIterable {
@@ -317,7 +366,8 @@ struct Project: Codable, Hashable {
         let kind = trackKind(for: clip)
         func usable(_ t: Int) -> Bool { tracks[t].kind == kind && !tracks[t].locked }
         if newTrackAt == nil {
-            if let t = tracks.firstIndex(where: { $0.id == trackID }), usable(t) {
+            // There is nothing under the main track to adjust.
+            if let t = tracks.firstIndex(where: { $0.id == trackID }), usable(t), !(clip.adjustment && tracks[t].isMain) {
                 if packs(t) {
                     let at = tracks[t].clips.filter { $0.start + $0.duration / 2 < clip.start }.count
                     tracks[t].clips.insert(clip, at: at)
@@ -355,7 +405,7 @@ struct Project: Codable, Hashable {
         guard let (t, c) = locate(id), !tracks[t].locked else { return }
         var clip = tracks[t].clips[c]
         let clips = tracks[t].clips
-        let source = media(clip.mediaID).flatMap { $0.kind == .image ? nil : frames($0) }
+        let source = source(clip)
         switch edge {
         case .leading:
             var low = -clip.start
@@ -390,7 +440,9 @@ struct Project: Codable, Hashable {
             right.id = UUID()
             right.start = frame
             right.duration = left.duration - offset
-            right.sourceIn = left.sourceIn + Int((Double(offset) * left.speed).rounded())
+            right.sourceIn = left.source(at: offset)
+            right.transition = nil
+            (tracks[t].clips[c].motion, right.motion) = (left.motion(from: 0, rate), left.motion(from: offset, rate))
             tracks[t].clips[c].duration = offset
             tracks[t].clips.insert(right, at: c + 1)
             return (left.id, right.id)
@@ -406,6 +458,7 @@ struct Project: Codable, Hashable {
     mutating func setSpeed(_ id: UUID, _ speed: Double) {
         guard let (t, c) = locate(id), !tracks[t].locked else { return }
         let clip = tracks[t].clips[c]
+        guard !clip.frozen else { return }
         // A fast clip is rounded to whole frames and can sit past the end of its file. Slower, that would be many frames.
         let end = media(clip.mediaID).map { $0.kind == .image ? Int.max : max(1, frames($0) - clip.sourceIn) } ?? .max
         let source = min(clip.sourceLength, end)
@@ -438,6 +491,7 @@ extension Media {
         width = try c.read(.width, width)
         height = try c.read(.height, height)
         hasAudio = try c.read(.hasAudio, hasAudio)
+        reversed = try c.decodeIfPresent(Reversed.self, forKey: .reversed)
     }
 }
 
@@ -466,6 +520,7 @@ extension Effect {
         color = try c.read(.color, color)
         track = try c.read(.track, track)
         underGrade = try c.read(.underGrade, underGrade)
+        held = try c.decodeIfPresent(Held.self, forKey: .held)
     }
 }
 
@@ -480,6 +535,7 @@ extension Motion {
         opacity = try c.read(.opacity, opacity)
         ease = try c.read(.ease, ease)
         seconds = try c.read(.seconds, seconds)
+        into = try c.read(.into, into)
     }
 }
 
@@ -528,6 +584,10 @@ extension Clip {
         audioOnly = try c.read(.audioOnly, audioOnly)
         motion = try c.decodeIfPresent(Motion.self, forKey: .motion)
         wordsOver = try c.read(.wordsOver, wordsOver)
+        frozen = try c.read(.frozen, frozen)
+        crop = try c.decodeIfPresent(Crop.self, forKey: .crop)
+        transition = try c.decodeIfPresent(Transition.self, forKey: .transition)
+        adjustment = try c.read(.adjustment, adjustment)
     }
 }
 

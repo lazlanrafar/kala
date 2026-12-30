@@ -63,6 +63,18 @@ struct EditorView: View {
             .padding(24)
             .interactiveDismissDisabled()
         }
+        .sheet(isPresented: .constant(Reverser.shared.progress != nil)) {
+            VStack(spacing: 14) {
+                Text("Reversing \(Int((Reverser.shared.progress ?? 0) * 100))%").font(.headline).monospacedDigit()
+                ProgressView(value: Reverser.shared.progress ?? 0).frame(width: 280)
+                Button("Cancel", role: .cancel) { Reverser.shared.cancel() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(24)
+            .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: Binding(get: { editor.cropping != nil }, set: { if !$0 { editor.cropping = nil } })) {
+            if let clip = editor.cropping.flatMap(editor.project.clip) { CropView(editor: editor, clip: clip) }
+        }
         .alert("Goenting", isPresented: Binding(get: { editor.alert != nil }, set: { if !$0 { editor.alert = nil } })) {
             Button("OK") {}
         } message: { Text(editor.alert ?? "") }
@@ -207,12 +219,5 @@ private struct TopBar: View {
         .frame(height: 38)
         .contentShape(.rect)
         .gesture(WindowDragGesture())
-    }
-}
-
-struct Unavailable: View {
-    let name: String
-    var body: some View {
-        Text("\(name) not available yet").foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
