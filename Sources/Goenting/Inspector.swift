@@ -5,8 +5,9 @@ struct Inspector: View {
     @State var tab = "Video"
 
     var body: some View {
-        if let clip = editor.selected {
-            let tabs = tabs(for: clip), shown = tabs.contains(tab) ? tab : tabs[0], locked = editor.free.isEmpty
+        let clips = editor.chosen, tabs = tabs(for: clips)
+        if let first = tabs.first {
+            let shown = tabs.contains(tab) ? tab : first, locked = editor.free.isEmpty
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     ForEach(tabs, id: \.self) { name in
@@ -19,8 +20,12 @@ struct Inspector: View {
                 .buttonStyle(.plain).font(.system(size: 13)).padding(.horizontal, 16).frame(height: 46).background(Theme.header)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if locked { Label("This track is locked. Unlock it in the timeline to change the clip.", systemImage: "lock.fill").foregroundStyle(Theme.dim) }
-                        content(shown, clip).disabled(locked)
+                        if locked { Label(clips.count == 1 ? "This track is locked. Unlock it in the timeline to change the clip." : "These tracks are locked. Unlock them in the timeline to change the clips.", systemImage: "lock.fill").foregroundStyle(Theme.dim) }
+                        else if editor.selection.count > 1 {
+                            let kept = editor.selection.count - clips.count
+                            Text("\(editor.selection.count) clips selected. " + (kept == 0 ? "Changes apply to all of them." : "Changes apply to \(clips.count), the others are on locked tracks.")).foregroundStyle(Theme.dim)
+                        }
+                        content(shown, clips.map(editor.atPlayhead)).disabled(locked)
                         if shown == "Audio" {
                             Divider()
                             Text("Whole project").fontWeight(.semibold)
@@ -30,30 +35,24 @@ struct Inspector: View {
                     .padding(16)
                 }
             }
-            .id(clip.id)
+            .id(editor.selection)
         } else {
             VStack(spacing: 0) {
-                Text(visuals.isEmpty ? "Details" : "Color").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Details").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).frame(height: 46).background(Theme.header)
-                if editor.selection.isEmpty { details } else if let first = visuals.first {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text(editor.free.isEmpty ? "These tracks are locked. Unlock them in the timeline to change the clips." : "\(visuals.count) clips selected. Changes apply to all of them.").foregroundStyle(Theme.dim)
-                            ColorPanel(editor: editor, clip: editor.atPlayhead(first)).disabled(editor.free.isEmpty)
-                        }
-                        .padding(16)
-                    }
-                } else {
+                if editor.selection.isEmpty { details } else {
                     Text("\(editor.selection.count) clips selected").foregroundStyle(Theme.dim).frame(maxHeight: .infinity)
                 }
             }
         }
     }
 
-    /// The selected clips in timeline order, when all of them are video or images. Empty otherwise.
-    private var visuals: [Clip] {
-        let clips = editor.project.tracks.flatMap(\.clips).filter { editor.selection.contains($0.id) }
-        return clips.allSatisfy { ($0.mediaID != nil || $0.adjustment) && editor.project.trackKind(for: $0) == .video } ? clips : []
+    /// The tabs that all of these clips have.
+    func tabs(for clips: [Clip]) -> [String] {
+        guard let first = clips.first else { return [] }
+        // Hundreds of captions have the same tabs, so each set is looked at once.
+        let others = Set(clips.dropFirst().map(tabs))
+        return tabs(for: first).filter { name in others.allSatisfy { $0.contains(name) } }
     }
 
     private func tabs(for clip: Clip) -> [String] {
@@ -69,63 +68,65 @@ struct Inspector: View {
         }
     }
 
-    @ViewBuilder private func content(_ tab: String, _ clip: Clip) -> some View {
+    /// The values of the first clip are shown. A dash stands for a number that is not the same in all of them.
+    @ViewBuilder private func content(_ tab: String, _ clips: [Clip]) -> some View {
         switch tab {
         case "Text":
-            TextSection(editor: editor, style: clip.text ?? TextStyle())
+            TextSection(editor: editor, clips: clips)
             Divider()
-            transform(editor.atPlayhead(clip))
+            transform(clips)
         case "Audio":
-            ValueRow("Volume", bind("volume", clip.volume) { $0.volume = $1 }, 0...4, reset: 1, units: Units(factor: 100), unit: "%")
-            Text("100% is the original level. Now " + (clip.volume > 0 ? String(format: "%+.1f dB.", 20 * log10(clip.volume)) : "silent.")).foregroundStyle(Theme.dim)
-            FadeRows(editor: editor, clip: clip)
+            let volume = clips[0].volume
+            row("Volume", \.volume, clips, 0...4, reset: 1)
+            Text("100% is the original level. " + (clips.differ(\.volume) ? "These clips have different levels." : "Now " + (volume > 0 ? String(format: "%+.1f dB.", 20 * log10(volume)) : "silent."))).foregroundStyle(Theme.dim)
+            FadeRows(editor: editor, clips: clips)
         case "Speed":
-            SpeedSection(editor: editor, clip: clip)
-        case "Animation": AnimationSection(editor: editor, clip: clip)
-        case "Color": ColorPanel(editor: editor, clip: editor.atPlayhead(clip))
-        case "Blend": blend(clip)
-        default: transform(editor.atPlayhead(clip))
+            SpeedSection(editor: editor, clips: clips)
+        case "Animation": AnimationSection(editor: editor, clips: clips)
+        case "Color": ColorPanel(editor: editor, clips: clips)
+        case "Blend": blend(clips)
+        default: transform(clips)
         }
     }
 
-    @ViewBuilder private func transform(_ clip: Clip) -> some View {
+    @ViewBuilder private func transform(_ clips: [Clip]) -> some View {
         HStack {
             Text("Transform").fontWeight(.semibold)
             Spacer()
-            KeyframeButtons(editor: editor, clip: clip, row: .place)
+            if editor.selection.count == 1 { KeyframeButtons(editor: editor, clip: clips[0], row: .place) }
             Button("Reset transform", systemImage: "arrow.counterclockwise") {
                 editor.updateSelection("reset") { $0.scale = 1; $0.x = 0; $0.y = 0; $0.rotation = 0; $0.mirrored = false; $0.keys = [] }
             }
             .labelStyle(.iconOnly).buttonStyle(.plain)
         }
-        ValueRow("Scale", bind("scale", clip.scale) { $0.scale = $1 }, 0.01...4, reset: 1, units: Units(factor: 100), unit: "%")
+        row("Scale", \.scale, clips, 0.01...4, reset: 1)
         HStack {
-            Text("Position").frame(width: 76, alignment: .leading)
-            NumberBox(label: "X", value: bind("x", clip.x) { $0.x = $1 }).accessibilityLabel("Position X")
-            NumberBox(label: "Y", value: bind("y", clip.y) { $0.y = $1 }).accessibilityLabel("Position Y")
+            RowName("Position") { editor.updateSelection("position") { ($0.x, $0.y) = (0, 0) } }
+            NumberBox(label: "X", value: bind("x", clips, \.x), mixed: clips.differ(\.x)).accessibilityLabel("Position X")
+            NumberBox(label: "Y", value: bind("y", clips, \.y), mixed: clips.differ(\.y)).accessibilityLabel("Position Y")
         }
         HStack {
-            Text("Rotate").frame(width: 76, alignment: .leading)
-            NumberBox(label: "°", value: bind("rotation", clip.rotation) { $0.rotation = $1.truncatingRemainder(dividingBy: 360) }).accessibilityLabel("Rotate")
+            RowName("Rotate") { editor.updateSelection("rotation") { $0.rotation = 0 } }
+            NumberBox(label: "°", value: Binding(get: { clips[0].rotation }, set: { new in editor.updateSelection("rotation") { $0.rotation = new.truncatingRemainder(dividingBy: 360) } }), mixed: clips.differ(\.rotation)).accessibilityLabel("Rotate")
             Spacer()
         }
         HStack(spacing: 0) {
-            align("Left", "align.horizontal.left", clip, x: -1)
-            align("Centre horizontally", "align.horizontal.center", clip, x: 0)
-            align("Right", "align.horizontal.right", clip, x: 1)
-            align("Top", "align.vertical.top", clip, y: 1)
-            align("Centre vertically", "align.vertical.center", clip, y: 0)
-            align("Bottom", "align.vertical.bottom", clip, y: -1)
+            align("Left", "align.horizontal.left", x: -1)
+            align("Centre horizontally", "align.horizontal.center", x: 0)
+            align("Right", "align.horizontal.right", x: 1)
+            align("Top", "align.vertical.top", y: 1)
+            align("Centre vertically", "align.vertical.center", y: 0)
+            align("Bottom", "align.vertical.bottom", y: -1)
         }
         .frame(height: 30).background(Theme.control, in: .rect(cornerRadius: 4))
-        if clip.mediaID != nil {
+        if clips.allSatisfy({ $0.mediaID != nil }) {
             HStack(spacing: 10) {
-                ValueRow("Corners", bind("corners", clip.corners) { $0.corners = $1 }, 0...1, reset: 0, units: Units(factor: 100), unit: "%")
+                row("Corners", \.corners, clips, 0...1, reset: 0)
                 Button("Circle", systemImage: "circle") { circle() }.labelStyle(.iconOnly).buttonStyle(.plain).help("Crop to a circle")
             }
         }
         Divider()
-        blend(clip)
+        blend(clips)
     }
 
     /// The middle of the picture, as a circle.
@@ -138,16 +139,16 @@ struct Inspector: View {
         }
     }
 
-    @ViewBuilder private func blend(_ clip: Clip) -> some View {
+    @ViewBuilder private func blend(_ clips: [Clip]) -> some View {
         Text("Blend").fontWeight(.semibold)
-        ValueRow("Opacity", bind("opacity", clip.opacity) { $0.opacity = $1 }, 0...1, reset: 1, units: Units(factor: 100), unit: "%")
+        row("Opacity", \.opacity, clips, 0...1, reset: 1)
     }
 
-    private func align(_ name: String, _ icon: String, _ clip: Clip, x: Double? = nil, y: Double? = nil) -> some View {
+    private func align(_ name: String, _ icon: String, x: Double? = nil, y: Double? = nil) -> some View {
         Button(name, systemImage: icon) {
-            guard let box = shownSize(of: clip, in: editor.project) else { return }
-            let canvas = editor.project.ratio.size
+            let project = editor.project, canvas = project.ratio.size
             editor.updateSelection("align") {
+                guard let box = shownSize(of: $0, in: project) else { return }
                 if let x { $0.x = x * (canvas.width - box.width) / 2 }
                 if let y { $0.y = y * (canvas.height - box.height) / 2 }
             }
@@ -155,8 +156,13 @@ struct Inspector: View {
         .labelStyle(.iconOnly).buttonStyle(.plain).frame(maxWidth: .infinity).help(name)
     }
 
-    private func bind(_ key: String, _ value: Double, _ set: @escaping (inout Clip, Double) -> Void) -> Binding<Double> {
-        Binding(get: { value }, set: { new in editor.updateSelection(key) { set(&$0, new) } })
+    private func bind(_ key: String, _ clips: [Clip], _ path: WritableKeyPath<Clip, Double>) -> Binding<Double> {
+        Binding(get: { clips[0][keyPath: path] }, set: { new in editor.updateSelection(key) { $0[keyPath: path] = new } })
+    }
+
+    /// A slider in percent.
+    private func row(_ name: String, _ path: WritableKeyPath<Clip, Double>, _ clips: [Clip], _ range: ClosedRange<Double>, reset: Double) -> some View {
+        ValueRow(name, bind(name.lowercased(), clips, path), range, reset: reset, units: Units(factor: 100), unit: "%", mixed: clips.differ(path))
     }
 
     private var details: some View {
@@ -223,6 +229,28 @@ struct EasePicker: View {
     }
 }
 
+extension Editor {
+    /// The selected clips that the inspector shows: those that can be changed, or all when every one is locked.
+    var chosen: [Clip] {
+        let free = free
+        return free.isEmpty ? project.tracks.flatMap(\.clips).filter { selection.contains($0.id) } : free
+    }
+}
+
+extension [Clip] {
+    func differ<T: Equatable>(_ path: KeyPath<Clip, T>) -> Bool { dropFirst().contains { $0[keyPath: path] != self[0][keyPath: path] } }
+}
+
+/// The name of a row. A double-click on it resets the value.
+struct RowName: View {
+    let name: String
+    let reset: () -> Void
+    init(_ name: String, reset: @escaping () -> Void) { (self.name, self.reset) = (name, reset) }
+    var body: some View {
+        Text(name).frame(width: 76, alignment: .leading).frame(minHeight: 20).contentShape(.rect).onTapGesture(count: 2, perform: reset).help("Double-click to reset")
+    }
+}
+
 struct ValueRow: View {
     let name: String
     @Binding var value: Double
@@ -230,23 +258,25 @@ struct ValueRow: View {
     let reset: Double
     let units: Units
     let unit: String
-    /// Called with true when a drag of the slider starts and false when it ends.
-    let dragging: (Bool) -> Void
+    /// The selected clips do not have the same value.
+    let mixed: Bool
 
-    init(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, reset: Double, units: Units, unit: String = "", dragging: @escaping (Bool) -> Void = { _ in }) {
-        self.dragging = dragging
-        self.name = name; _value = value; self.range = range; self.reset = reset; self.units = units; self.unit = unit
+    init(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, reset: Double, units: Units, unit: String = "", mixed: Bool = false) {
+        self.name = name; _value = value; self.range = range; self.reset = reset; self.units = units; self.unit = unit; self.mixed = mixed
     }
+
+    /// One point of a drag on the number: 1, or a power of ten that crosses the range in one to nine hundred points.
+    private var step: Double { pow(10, floor(log10((units.shown(range.upperBound) - units.shown(range.lowerBound)) / 90))) }
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(name).frame(width: 76, alignment: .leading)
-            Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { value = $0 }), in: range, onEditingChanged: dragging).controlSize(.small)
-                .accessibilityLabel(name)
-            NumberBox(label: unit, value: Binding(get: { units.shown(value) }, set: { value = min(max(units.stored($0), range.lowerBound), range.upperBound) }), digits: units.digits)
+            RowName(name) { value = reset }
+            Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { value = $0 }), in: range).controlSize(.small)
+                .opacity(mixed ? 0.5 : 1).accessibilityLabel(name)
+            NumberBox(label: unit, value: Binding(get: { units.shown(value) }, set: { value = min(max(units.stored($0), range.lowerBound), range.upperBound) }), mixed: mixed, digits: units.digits, step: step)
                 .frame(width: 72).accessibilityLabel(name)
             Button("Reset \(name)", systemImage: "arrow.counterclockwise") { value = reset }
-                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim).opacity(value == reset ? 0.3 : 1).disabled(value == reset)
+                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim).opacity(value == reset && !mixed ? 0.3 : 1).disabled(value == reset && !mixed)
         }
     }
 }
@@ -256,27 +286,114 @@ extension Binding<Double> {
     var finite: Binding { Binding(get: { wrappedValue }, set: { if $0.isFinite { wrappedValue = $0 } }) }
 }
 
-private struct NumberBox: View {
+struct NumberBox: View {
     let label: String
     @Binding var value: Double
+    var mixed = false
     /// Fixed decimals, or up to one when nil.
     var digits: Int?
+    var step = 1.0
+    var dragging: (Bool) -> Void = { _ in }
+    var body: some View {
+        NumberField(label: label, value: $value, mixed: mixed, digits: digits, step: step, inset: 8, dragging: dragging)
+            .frame(height: 24).background(Theme.control, in: .rect(cornerRadius: 4))
+    }
+}
+
+/// A number to type, to drag sideways, or to step with the arrow keys. Shift is ten times as fast, Command ten times as fine.
+struct NumberField: View {
+    let label: String
+    @Binding var value: Double
+    /// Shows a dash, for clips that differ.
+    var mixed = false
+    var digits: Int?
+    /// One point of a drag, or one press of an arrow key.
+    var step = 1.0
+    var inset = 0.0
+    /// Called with true when a drag starts and false when it ends.
+    var dragging: (Bool) -> Void = { _ in }
+    @FocusState private var typing: Bool
+
+    private var format: FloatingPointFormatStyle<Double> { .number.precision(.fractionLength(digits.map { $0...$0 } ?? 0...1)).grouping(.never) }
+
+    /// What the field reads and writes. It writes its rounded text back when a click only enters it, and that is no change.
+    private var shown: Binding<Double?> {
+        Binding(get: { mixed ? nil : value }, set: { new in
+            if let new, mixed || new.formatted(format) != value.formatted(format) { $value.finite.wrappedValue = new }
+        })
+    }
+
     var body: some View {
         HStack(spacing: 4) {
-            TextField(label, value: $value.finite, format: .number.precision(.fractionLength(digits.map { $0...$0 } ?? 0...1)).grouping(.never)).textFieldStyle(.plain).multilineTextAlignment(.center)
+            TextField(label, value: shown, format: format, prompt: Text(mixed ? "–" : "")).textFieldStyle(.plain).multilineTextAlignment(.center)
+                .focused($typing)
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    value += (press.key == .upArrow ? step : -step) * Scrub.pace(press.modifiers.contains(.shift), press.modifiers.contains(.command))
+                    return .handled
+                }
             if !label.isEmpty { Text(label).foregroundStyle(Theme.dim) }
         }
-        .padding(.horizontal, 8).frame(height: 24).background(Theme.control, in: .rect(cornerRadius: 4))
+        .padding(.horizontal, inset).frame(maxHeight: .infinity)
+        .overlay {
+            if !typing { Scrub(value: value, step: step, set: { value = $0 }, dragging: dragging) { typing = true }.pointerStyle(.columnResize) }
+        }
+    }
+}
+
+/// Lies over a number while nobody types in it. A drag changes the number, a click goes into the field.
+struct Scrub: NSViewRepresentable {
+    let value, step: Double
+    let set: (Double) -> Void
+    let dragging: (Bool) -> Void
+    let click: () -> Void
+
+    static func pace(_ shift: Bool, _ command: Bool) -> Double { (shift ? 10 : 1) * (command ? 0.1 : 1) }
+
+    func makeNSView(context: Context) -> Area { Area(self) }
+    func updateNSView(_ view: Area, context: Context) { (view.scrub, view.enabled) = (self, context.environment.isEnabled) }
+
+    final class Area: NSView {
+        var scrub: Scrub, enabled = true
+        private var last = 0.0, value: Double?
+
+        init(_ scrub: Scrub) {
+            self.scrub = scrub
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func mouseDown(with event: NSEvent) { (last, value) = (event.locationInWindow.x, nil) }
+
+        override func mouseDragged(with event: NSEvent) {
+            let x = event.locationInWindow.x
+            guard enabled else { return }
+            if value == nil {
+                guard abs(x - last) >= 3 else { return }
+                (last, value) = (x, scrub.value)
+                return scrub.dragging(true)
+            }
+            // Relative steps, so pressing Shift halfway does not make the number jump.
+            value! += (x - last) * scrub.step * Scrub.pace(event.modifierFlags.contains(.shift), event.modifierFlags.contains(.command))
+            last = x
+            scrub.set(value!)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard enabled else { return }
+            if value == nil { scrub.click() } else { scrub.dragging(false) }
+            value = nil
+        }
     }
 }
 
 /// Moves from the clip's own place to an end place, fades, and words one by one.
 private struct AnimationSection: View {
     let editor: Editor
-    let clip: Clip
+    let clips: [Clip]
+    private var clip: Clip { clips[0] }
 
     var body: some View {
-        let length = editor.project.rate.time(clip.duration).seconds, chosen = MotionPreset.of(clip)
+        let length = editor.project.rate.time(clips.map(\.duration).max()!).seconds, chosen = Set(clips.map(MotionPreset.of)).count == 1 ? MotionPreset.of(clip) : nil
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
             ForEach(MotionPreset.allCases, id: \.self) { preset in
                 Button { apply(preset) } label: {
@@ -287,36 +404,36 @@ private struct AnimationSection: View {
                 .buttonStyle(.plain).accessibilityAddTraits(preset == chosen ? .isSelected : [])
             }
         }
-        if !clip.keys.isEmpty {
+        if !clip.keys.isEmpty, clips.count == 1 {
             Divider()
             Text("\(clip.keys.count) keyframe\(clip.keys.count == 1 ? "" : "s")").fontWeight(.semibold)
             EasePicker(name: "Between them", ease: Binding(get: { clip.keys[0].ease }, set: { ease in editor.updateSelection("key-ease") { for k in $0.keys.indices { $0.keys[k].ease = ease } } }))
             Text("Move the playhead, then drag the clip in the player or change its values. The diamond beside Transform adds and removes keyframes. A move above replaces them.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             Button("Remove All Keyframes") { let shown = editor.atPlayhead(clip); editor.edit { $0.update(clip.id) { $0 = shown; $0.keys = [] } } }
-        } else if let motion = clip.motion {
+        } else if let motion = clip.motion, clips.allSatisfy({ $0.motion != nil && $0.keys.isEmpty }) {
             Divider()
             Text("End of the move").fontWeight(.semibold)
-            ValueRow("Scale", end(\.scale), 0.01...4, reset: clip.scale, units: Units(factor: 100), unit: "%")
+            ValueRow("Scale", end(\.scale), 0.01...4, reset: clip.scale, units: Units(factor: 100), unit: "%", mixed: clips.differ(\.motion?.scale))
             HStack {
-                Text("Position").frame(width: 76, alignment: .leading)
-                NumberBox(label: "X", value: end(\.x)).accessibilityLabel("End position X")
-                NumberBox(label: "Y", value: end(\.y)).accessibilityLabel("End position Y")
+                RowName("Position") { editor.updateSelection("motion-place") { $0.motion?.x = $0.x; $0.motion?.y = $0.y } }
+                NumberBox(label: "X", value: end(\.x), mixed: clips.differ(\.motion?.x)).accessibilityLabel("End position X")
+                NumberBox(label: "Y", value: end(\.y), mixed: clips.differ(\.motion?.y)).accessibilityLabel("End position Y")
             }
             HStack {
-                Text("Rotate").frame(width: 76, alignment: .leading)
-                NumberBox(label: "°", value: end(\.rotation)).accessibilityLabel("End rotation")
+                RowName("Rotate") { editor.updateSelection("motion-turn") { $0.motion?.rotation = $0.rotation } }
+                NumberBox(label: "°", value: end(\.rotation), mixed: clips.differ(\.motion?.rotation)).accessibilityLabel("End rotation")
                 Spacer()
             }
-            ValueRow("Opacity", end(\.opacity), 0...1, reset: clip.opacity, units: Units(factor: 100), unit: "%")
-            ValueRow("Seconds", end(\.seconds), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s")
+            ValueRow("Opacity", end(\.opacity), 0...1, reset: clip.opacity, units: Units(factor: 100), unit: "%", mixed: clips.differ(\.motion?.opacity))
+            ValueRow("Seconds", end(\.seconds), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s", mixed: clips.differ(\.motion?.seconds))
             Text(motion.seconds == 0 ? "0 seconds means the whole clip." : "The clip rests at its end place after this.").foregroundStyle(Theme.dim)
             EasePicker(name: "Easing", ease: Binding(get: { motion.ease }, set: { ease in editor.updateSelection("ease") { $0.motion?.ease = ease } }))
             Text("The start is the clip's own place. Both boxes can be dragged in the player.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         Divider()
-        FadeRows(editor: editor, clip: clip)
+        FadeRows(editor: editor, clips: clips)
         if clip.text != nil {
-            ValueRow("Words over", Binding(get: { clip.wordsOver }, set: { v in editor.updateSelection("words") { $0.wordsOver = v } }), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s")
+            ValueRow("Words over", Binding(get: { clip.wordsOver }, set: { v in editor.updateSelection("words") { $0.wordsOver = v } }), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s", mixed: clips.differ(\.wordsOver))
             Text("Words appear one by one over this time. 0 shows all at once.").foregroundStyle(Theme.dim)
         }
     }
@@ -337,78 +454,93 @@ private struct AnimationSection: View {
     }
 }
 
-/// Fades of sound and picture in seconds. One drag of a slider is one undo step.
+/// Fades of sound and picture in seconds.
 private struct FadeRows: View {
     let editor: Editor
-    let clip: Clip
-    @State private var drag = UUID()
+    let clips: [Clip]
 
     var body: some View {
-        let longest = max(min(editor.project.rate.time(clip.duration).seconds, 5), 0.1)
-        ValueRow("Fade in", bind(\.fadeIn, \.fadeOut), 0...longest, reset: 0, units: Units(digits: 2), unit: "s") { if $0 { drag = UUID() } }
-        ValueRow("Fade out", bind(\.fadeOut, \.fadeIn), 0...longest, reset: 0, units: Units(digits: 2), unit: "s") { if $0 { drag = UUID() } }
+        let longest = max(min(editor.project.rate.time(clips.map(\.duration).max()!).seconds, 5), 0.1)
+        row("Fade in", \.fadeIn, \.fadeOut, longest)
+        row("Fade out", \.fadeOut, \.fadeIn, longest)
     }
 
-    private func bind(_ path: WritableKeyPath<Clip, Int>, _ other: WritableKeyPath<Clip, Int>) -> Binding<Double> {
+    private func row(_ name: String, _ path: WritableKeyPath<Clip, Int>, _ other: WritableKeyPath<Clip, Int>, _ longest: Double) -> some View {
         let rate = editor.project.rate
-        return Binding(get: { Double(clip[keyPath: path]) / rate.fps }, set: { seconds in
+        return ValueRow(name, Binding(get: { Double(clips[0][keyPath: path]) / rate.fps }, set: { seconds in
             // The two fades never overlap.
-            editor.updateSelection("drag:fade-\(path)-\(drag)") { $0[keyPath: path] = min(rate.frame(seconds), $0.duration - $0[keyPath: other]) }
-        })
+            editor.updateSelection(name) { $0[keyPath: path] = min(rate.frame(seconds), $0.duration - $0[keyPath: other]) }
+        }), 0...longest, reset: 0, units: Units(digits: 2), unit: "s", mixed: clips.differ(path))
     }
 }
 
 /// Applied on release: every speed change rebuilds the timeline and rounds the clip to whole frames.
 private struct SpeedSection: View {
     let editor: Editor
-    let clip: Clip
+    let clips: [Clip]
     @State private var draft: Double?
+    @State private var dragging = false
 
     var body: some View {
-        let speed = draft ?? clip.speed
+        let speed = draft ?? clips[0].speed, mixed = draft == nil && clips.differ(\.speed)
+        let lengths = Set(clips.map { max(1, Int((Double($0.sourceLength) / (draft ?? $0.speed)).rounded())) })
         HStack(spacing: 10) {
-            Text("Speed").frame(width: 76, alignment: .leading)
+            RowName("Speed") { commit(1) }
             Slider(value: Binding(get: { log10(speed) }, set: { draft = (pow(10, $0) * 10).rounded() / 10 }), in: -1...1) { editing in
                 if !editing, let draft { commit(draft) }
             }
-            .controlSize(.small).accessibilityLabel("Speed")
-            NumberBox(label: "x", value: Binding(get: { speed }, set: commit)).frame(width: 72).accessibilityLabel("Speed")
+            .controlSize(.small).opacity(mixed ? 0.5 : 1).accessibilityLabel("Speed")
+            NumberBox(label: "x", value: Binding(get: { speed }, set: { dragging ? draft = min(max($0, 0.1), 10) : commit($0) }), mixed: mixed, step: 0.1) { now in
+                dragging = now
+                if !now, let draft { commit(draft) }
+            }
+            .frame(width: 72).accessibilityLabel("Speed")
         }
         HStack {
             Text("Duration").frame(width: 76, alignment: .leading)
-            Text(timecode(max(1, Int((Double(clip.sourceLength) / speed).rounded())), editor.project.rate)).monospacedDigit().foregroundStyle(Theme.dim)
+            Text(lengths.count == 1 ? timecode(lengths.first!, editor.project.rate) : "–").monospacedDigit().foregroundStyle(Theme.dim)
         }
     }
 
     private func commit(_ speed: Double) {
         draft = nil
-        if speed != clip.speed { editor.edit { $0.setSpeed(clip.id, speed) } }
+        let ids = clips.filter { $0.speed != speed }.map(\.id)
+        if !ids.isEmpty { editor.edit("speed") { p in ids.forEach { p.setSpeed($0, speed) } } }
     }
 }
 
 private struct TextSection: View {
     let editor: Editor
-    let style: TextStyle
+    let clips: [Clip]
+    private var style: TextStyle { clips[0].text ?? TextStyle() }
 
     var body: some View {
-        TextEditor(text: bind(\.string)).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).frame(height: 84)
-            .background(Theme.control, in: .rect(cornerRadius: 4)).accessibilityLabel("Text")
-        Picker("Font", selection: bind(\.font)) {
-            ForEach(Fonts.all, id: \.id) { Text($0.name).tag($0.id) }
-            // A font set by the agent need not be in the list.
-            if !Fonts.all.contains(where: { $0.id == style.font }) { Text(style.font).tag(style.font) }
+        // With several clips one edit here would give all of them the same words.
+        if clips.count == 1 {
+            TextEditor(text: bind(\.string)).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).frame(height: 84)
+                .background(Theme.control, in: .rect(cornerRadius: 4)).accessibilityLabel("Text")
         }
-        ValueRow("Size", bind(\.size), 10...400, reset: 90, units: Units())
-        color("Color", \.color)
-        ValueRow("Outline", bind(\.outline), 0...0.3, reset: 0, units: Units(factor: 100), unit: "%")
-        if style.outline > 0 { color("Outline color", \.outlineColor) }
+        let font = clips.differ(\.text?.font) ? nil : style.font
+        Picker("Font", selection: Binding(get: { font }, set: { if let new = $0 { bind(\.font).wrappedValue = new } })) {
+            if font == nil { Text("–").tag(String?.none) }
+            ForEach(Fonts.all, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+            // A font set by the agent need not be in the list.
+            if let font, !Fonts.all.contains(where: { $0.id == font }) { Text(font).tag(String?.some(font)) }
+        }
+        ValueRow("Size", bind(\.size), 10...400, reset: 90, units: Units(), mixed: clips.differ(\.text?.size))
+        color("Color", \.color, mixed: clips.differ(\.text?.color))
+        ValueRow("Outline", bind(\.outline), 0...0.3, reset: 0, units: Units(factor: 100), unit: "%", mixed: clips.differ(\.text?.outline))
+        if clips.contains(where: { ($0.text?.outline ?? 0) > 0 }) { color("Outline color", \.outlineColor, mixed: clips.differ(\.text?.outlineColor)) }
     }
 
-    private func color(_ name: String, _ path: WritableKeyPath<TextStyle, String>) -> some View {
-        ColorPicker(name, selection: Binding(get: { Color(textHex: style[keyPath: path]) }, set: { bind(path).wrappedValue = $0.textHex }), supportsOpacity: false)
+    private func color(_ name: String, _ path: WritableKeyPath<TextStyle, String>, mixed: Bool) -> some View {
+        HStack {
+            ColorPicker(name, selection: Binding(get: { Color(textHex: style[keyPath: path]) }, set: { bind(path).wrappedValue = $0.textHex }), supportsOpacity: false)
+            if mixed { Text("–").foregroundStyle(Theme.dim).accessibilityLabel("Different colors") }
+        }
     }
 
     private func bind<T>(_ path: WritableKeyPath<TextStyle, T>) -> Binding<T> {
-        Binding(get: { style[keyPath: path] }, set: { new in editor.updateSelection("text") { $0.text?[keyPath: path] = new } })
+        Binding(get: { style[keyPath: path] }, set: { new in editor.updateSelection("text-\(path)") { $0.text?[keyPath: path] = new } })
     }
 }

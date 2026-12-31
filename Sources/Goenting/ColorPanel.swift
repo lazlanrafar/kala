@@ -41,10 +41,11 @@ extension Wheel {
     }
 }
 
-/// Edits all selected video and image clips together. With several, it shows the values of the first.
+/// Edits all selected video and image clips together. With several, it shows the values of the first, and a dash for a number that differs.
 struct ColorPanel: View {
     let editor: Editor
-    let clip: Clip
+    let clips: [Clip]
+    private var clip: Clip { clips[0] }
 
     private var grade: ColorGrade { clip.grade }
 
@@ -101,14 +102,14 @@ struct ColorPanel: View {
 
     private func wheel(_ name: String, _ path: WritableKeyPath<ColorGrade, Wheel>, _ neutral: Double, reach: Double,
                        range: ClosedRange<Double>, _ units: Units = .wheel) -> some View {
-        WheelView(name: name, value: grade[keyPath: path], neutral: neutral, reach: reach, range: range, units: units) { key, new in
-            editor.updateSelection("\(key) \(name)") { $0.grade[keyPath: path] = new }
+        WheelView(name: name, value: grade[keyPath: path], neutral: neutral, reach: reach, range: range, units: units, mixed: { part in clips.differ((\Clip.grade).appending(path: path).appending(path: part)) }) { key, change in
+            editor.updateSelection("\(key) \(name)") { change(&$0.grade[keyPath: path]) }
         }
     }
 
     private func row(_ name: String, _ path: WritableKeyPath<ColorGrade, Double>, _ range: ClosedRange<Double>, _ units: Units) -> some View {
         ValueRow(name, Binding(get: { grade[keyPath: path] }, set: { new in editor.updateSelection(name) { $0.grade[keyPath: path] = new } }),
-                 range, reset: ColorGrade()[keyPath: path], units: units)
+                 range, reset: ColorGrade()[keyPath: path], units: units, mixed: clips.differ((\Clip.grade).appending(path: path)))
     }
 
     // MARK: LUT
@@ -160,20 +161,22 @@ private struct WheelView: View {
     let reach: Double
     let range: ClosedRange<Double>
     let units: Units
-    /// The first argument is an undo key: one per drag.
-    let set: (String, Wheel) -> Void
+    let mixed: (KeyPath<Wheel, Double>) -> Bool
+    /// The first argument is an undo key: one per drag. A change of one part keeps the others of each clip.
+    let set: (String, (inout Wheel) -> Void) -> Void
     @State private var drag: (key: String, last: CGPoint, point: CGPoint)?
 
     private static let size = 104.0
 
     var body: some View {
+        let neutral = Wheel(neutral), changed = value != neutral || [\Wheel.r, \.g, \.b, \.master].contains(where: mixed)
         VStack(spacing: 7) {
             HStack {
-                Text(name)
+                Text(name).contentShape(.rect).onTapGesture(count: 2) { set("reset") { $0 = neutral } }.help("Double-click to reset")
                 Spacer()
-                Button("Reset \(name)", systemImage: "arrow.counterclockwise") { set("reset", Wheel(neutral)) }
+                Button("Reset \(name)", systemImage: "arrow.counterclockwise") { set("reset") { $0 = neutral } }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    .opacity(value == Wheel(neutral) ? 0.3 : 1).disabled(value == Wheel(neutral))
+                    .opacity(changed ? 1 : 0.3).disabled(!changed)
             }
             disc
             Slider(value: Binding(get: { min(max(value.master, range.lowerBound), range.upperBound) }, set: { change(\.master, $0) }), in: range)
@@ -200,7 +203,7 @@ private struct WheelView: View {
         }
         .frame(width: Self.size, height: Self.size)
         .contentShape(.circle)
-        .onTapGesture(count: 2) { var new = value; new.rgb = SIMD3(repeating: neutral); set("balance", new) }
+        .onTapGesture(count: 2) { set("balance") { $0.rgb = SIMD3(repeating: neutral) } }
         .gesture(DragGesture(minimumDistance: 1).onChanged { move($0) }.onEnded { _ in drag = nil })
         .help("Drag for colour balance, hold Shift for fine control, double-click to reset")
         .accessibilityHidden(true) // the four fields offer the same control
@@ -224,24 +227,19 @@ private struct WheelView: View {
         now.point = limited(CGPoint(x: now.point.x + (gesture.location.x - now.last.x) * step, y: now.point.y - (gesture.location.y - now.last.y) * step))
         now.last = gesture.location
         drag = now
-        var new = value
-        let bright = Balance.luma(value.rgb - neutral)
-        new.rgb = Balance.rgb(CGPoint(x: now.point.x * reach, y: now.point.y * reach)) + bright + neutral
-        set(now.key, new)
+        let new = Balance.rgb(CGPoint(x: now.point.x * reach, y: now.point.y * reach)) + Balance.luma(value.rgb - neutral) + neutral
+        set(now.key) { $0.rgb = new }
     }
 
     private func change(_ path: WritableKeyPath<Wheel, Double>, _ number: Double) {
-        var new = value
-        new[keyPath: path] = number
-        set("wheel", new)
+        set("wheel") { $0[keyPath: path] = number }
     }
 
     private func field(_ part: String, _ path: WritableKeyPath<Wheel, Double>, _ color: Color) -> some View {
         // Typed values may pass the slider, up to where a grade still makes sense.
         let limits = neutral == 1 ? 0.0...16.0 : -2.0...2.0
-        return TextField(part, value: Binding(get: { units.shown(value[keyPath: path]) }, set: { change(path, min(max(units.stored($0), limits.lowerBound), limits.upperBound)) }).finite,
-                         format: .number.precision(.fractionLength(2)).grouping(.never))
-            .textFieldStyle(.plain).multilineTextAlignment(.center).font(.system(size: 10)).monospacedDigit()
+        return NumberField(label: "", value: Binding(get: { units.shown(value[keyPath: path]) }, set: { change(path, min(max(units.stored($0), limits.lowerBound), limits.upperBound)) }), mixed: mixed(path), digits: 2, step: units.factor == 1 ? 0.01 : 1)
+            .font(.system(size: 10)).monospacedDigit()
             .frame(height: 20).background(Theme.control)
             .overlay(alignment: .bottom) { color.frame(height: 1.5) }
             .clipShape(.rect(cornerRadius: 3))

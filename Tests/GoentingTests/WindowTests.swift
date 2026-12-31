@@ -113,6 +113,16 @@ struct WindowTests {
         editor.edit { p in let c = p.tracks[p.mainIndex].clips[2].id; p.update(c) { $0.transition = Transition(kind: .dissolve, sound: true) } }
         editor.selection = [p.tracks[p.mainIndex].clips[2].id]
         try await shot(LibraryPanel(editor: editor, memes: memes, tab: .transitions), "library-crossing", 420, 560)
+        editor.selection = Set(p.tracks[p.mainIndex].clips.map(\.id))
+        for tab in ["Video", "Audio", "Speed", "Animation"] { try await shot(Inspector(editor: editor, tab: tab), "inspector-several-\(tab)", 300, 760) }
+        try await shot(PlayerPanel(editor: editor, full: .constant(false)), "player-several", 392, 420)
+        for (name, id, change) in [("motion", main, { MotionPreset.driftIn.apply(to: &$0, size: CGSize(width: 1920, height: 1080), canvas: CGSize(width: 1920, height: 1080), rate: .r30) }), ("turned", p.tracks[1].clips[0].id, { $0.scale = 0.4; $0.rotation = 30; $0.x = 300 }), ("text", text, { _ in })] as [(String, UUID, (inout Clip) -> Void)] {
+            editor.edit { $0.update(id) { $0.effects = []; $0.keys = []; change(&$0) } }
+            editor.preview.seek(editor.project.clip(id)!.start)
+            editor.selection = [id]
+            try await shot(PlayerPanel(editor: editor, full: .constant(false)), "player-\(name)", name == "motion" ? 392 : 700, 420)
+        }
+        try await shot(PlayerPanel(editor: editor, full: .constant(false), zoom: 1), "player-zoomed", 392, 420)
         try await shot(ExportPanel(editor: editor) { _ in }, "export", 460, 420)
     }
 
