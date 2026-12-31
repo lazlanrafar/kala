@@ -286,6 +286,9 @@ extension Preview {
         // Else the Mac sleeps in the middle of a long export, and naps when another app covers this one.
         let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Export")
         defer { ProcessInfo.processInfo.endActivity(awake) }
+        for media in project.voiced {
+            do { try await voice.make(media) } catch where !Task.isCancelled { throw EngineError("The voice in \(media.name) could not be cleaned. \(error.localizedDescription)") }
+        }
         let timing = Timing(project)
         guard timing.duration > 0 else { throw EngineError("The timeline is empty.") }
         func file(_ url: URL) -> (any NSObjectProtocol)? { try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier }

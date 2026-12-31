@@ -203,7 +203,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before a project is open: undo could still bring a clip back.
-        if ProcessInfo.processInfo.environment["KALA_PROJECT"] == nil { try? home.store.sweep(Reverser.shared.folder) }
+        if ProcessInfo.processInfo.environment["KALA_PROJECT"] == nil {
+            try? home.store.sweep(Reverser.shared.copies.folder)
+            editor.preview.voice.clean()
+        }
         Task { await session.link.resume() }
         Footage.shared.exporting = { [exporter] in exporter.target != nil }
         if let path = ProcessInfo.processInfo.environment["KALA_PROJECT"] { editor.open(URL(filePath: path)) }

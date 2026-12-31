@@ -271,7 +271,7 @@ extension Project {
     /// The files to listen to before `ducks` can answer. None when only one track has sound.
     var soundFiles: [URL] {
         let heard = audible
-        return Set(heard.map(\.track.id)).count > 1 ? Set(heard.map(\.media.url)).sorted { $0.path < $1.path } : []
+        return Set(heard.map(\.track.id)).count > 1 ? Set(heard.map(\.media.url) + heard.compactMap { $0.clip.cleanVoice == nil ? nil : VoiceCleaner.known($0.media.url)?.voice }).sorted { $0.path < $1.path } : []
     }
 
     /// Where music and ambience go down, per clip.
@@ -287,12 +287,21 @@ extension Project {
         return tracks.flatMap(\.clips).filter { beds[$0.id]?.isEmpty == false }
     }
 
+    /// The file as this clip plays it, so also with a cleaned voice.
+    private func heard(_ clip: Clip, _ url: URL) -> Heard? {
+        guard let original = Hearing.known(url), let share = clip.cleanVoice, share > 0, let voice = (VoiceCleaner.known(url)?.voice).flatMap(Hearing.known) else { return Hearing.known(url) }
+        // The voice stays, and what was around it is heard at the rest of the level.
+        func power(_ level: Double?) -> Double { level.map { pow(10, $0 / 10) } ?? 0 }
+        let sum = power(voice.loudness) + max(0, power(original.loudness) - power(voice.loudness)) * pow(1 - share, 2)
+        return Heard(speech: voice.speech, isVoice: voice.isVoice, loudness: sum > 0 ? 10 * log10(sum) : nil)
+    }
+
     private func lowered(by distance: Double) -> [UUID: [Duck]] {
         guard !soundFiles.isEmpty else { return [:] }
         func level(_ heard: Heard, _ clip: Clip) -> Double? { heard.loudness.map { $0 + 20 * log10(clip.volume) } }
         var voices: [(start: Double, end: Double, level: Double)] = [], beds: [(clip: Clip, level: Double)] = []
         for (clip, media, track) in audible {
-            guard let heard = Hearing.known(media.url), let level = level(heard, clip) else { continue }
+            guard let heard = heard(clip, media.url), let level = level(heard, clip) else { continue }
             let start = rate.time(clip.start).seconds, end = rate.time(clip.end).seconds, from = rate.time(clip.sourceIn).seconds
             if heard.isVoice {
                 for span in heard.speech {

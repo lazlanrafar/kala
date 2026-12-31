@@ -13,6 +13,7 @@ final class Preview {
     /// Why part of the preview is missing, for example a file that is gone. nil when all is well.
     private(set) var problem: String?
     @ObservationIgnored let player = AVPlayer()
+    let voice = VoiceCleaner()
     /// Shows the edge of a clip while it is trimmed, over the normal picture. nil at all other times.
     private(set) var edge: AVPlayer?
 
@@ -65,6 +66,7 @@ final class Preview {
         self.project = project
         if let frame { self.frame = min(max(frame, 0), project.duration) }
         if self.frame > project.duration { self.frame = project.duration }
+        clean()
         let timing = Timing(project)
         if timing.duration == 0 {
             building?.task.cancel()
@@ -75,7 +77,7 @@ final class Preview {
             if building.timing != timing { rebuild(timing) }
         } else if let built, built.timing == timing {
             guard let item = player.currentItem else { return }
-            problem = Self.problem(built.cut, project)
+            problem = problem(built.cut)
             item.videoComposition = built.cut.picture(project)
             // A new mix starts its filters again, so it is only set when the sound has changed.
             let sound = built.cut.sound(project)
@@ -108,7 +110,7 @@ final class Preview {
         case .success(let cut):
             sources = cut.sources
             built = (timing, cut)
-            problem = Self.problem(cut, project)
+            problem = problem(cut)
             let item = AVPlayerItem(asset: cut.composition)
             item.audioTimePitchAlgorithm = .spectral
             item.seekingWaitsForVideoCompositionRendering = true
@@ -122,6 +124,15 @@ final class Preview {
             if isPlaying { player.rate = speed }
             listen()
         }
+    }
+
+    /// Until a voice is clean, the original sound plays.
+    private func clean() { voice.want(project.voiced) { [weak self] in self.map { $0.sync($0.project) } } }
+
+    /// Tries again to clean these files.
+    func cleanAgain(_ files: Set<URL>) {
+        voice.forgive(files)
+        sync(project)
     }
 
     /// Finds out in the background where the files speak. The mix is made again when that is known.
@@ -138,9 +149,10 @@ final class Preview {
         }
     }
 
-    private static func problem(_ cut: Cut, _ project: Project) -> String? {
+    private func problem(_ cut: Cut) -> String? {
         let missing = cut.missing.isEmpty ? [] : ["Cannot read: " + cut.missing.joined(separator: ", ")]
-        let all = missing + project.lutProblems
+        let noisy = Set(project.voiced.filter { if case .failed = voice.states[$0.url] { true } else { false } }.map(\.name)).subtracting(cut.missing).sorted()
+        let all = missing + (noisy.isEmpty ? [] : ["The voice could not be cleaned in: " + noisy.joined(separator: ", ")]) + project.lutProblems
         return all.isEmpty ? nil : all.joined(separator: "\n")
     }
 
@@ -338,10 +350,13 @@ struct Timing: Hashable, Sendable {
     /// Without the colour input, which is only drawn.
     var media: Set<Media>
     var tracks: [UUID: [Piece]] = [:]
+    /// The parts of cleaned sounds, which play next to the original for all clips of a file. So the strength is only a volume.
+    var cleaned: [URL: CleanedVoice]
 
     init(_ project: Project) {
         rate = project.rate
         duration = project.duration
+        cleaned = Dictionary(project.voiced.compactMap { m in VoiceCleaner.known(m.url).map { (m.url, $0) } }, uniquingKeysWith: { a, _ in a })
         let byID = Dictionary(project.media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let clips = project.tracks.flatMap(\.clips)
         media = Set(clips.compactMap { $0.mediaID.flatMap { byID[$0] } }.map { var m = $0; m.input = .rec709; return m })
@@ -454,12 +469,16 @@ struct Cut: @unchecked Sendable {
     private let rate: FrameRate
     private var video: [UUID: [Int: CMPersistentTrackID]] = [:]
     private var audio: [UUID: [Lane: CMPersistentTrackID]] = [:]
+    private var cleaned: [URL: [Part: Source]] = [:]
 
     init(_ timing: Timing, known: [URL: Source]) async throws {
         for media in timing.media.sorted(by: { $0.name < $1.name }) {
             if let source = known[media.url] { sources[media.url] = source }
             else if let source = await Source(media) { sources[media.url] = source }
             else { missing.append(media.name) }
+            guard let copies = timing.cleaned[media.url] else { continue }
+            for url in [copies.voice, copies.rest] { sources[url] = if let source = known[url] { source } else { await Source(Media(url: url, kind: .audio)) } }
+            if let voice = sources[copies.voice], let rest = sources[copies.rest] { cleaned[media.url] = [.voice: voice, .rest: rest] } else { missing.append("the cleaned voice of \(media.name)") }
         }
         try Task.checkCancellation()
         rate = timing.rate
@@ -488,6 +507,10 @@ struct Cut: @unchecked Sendable {
                 }
                 if let track = source.audio, !piece.frozen {
                     try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed, piece.side)]) { try newTrack(.audio) }
+                    for (part, source) in cleaned[piece.url] ?? [:] {
+                        guard let track = source.audio else { continue }
+                        try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed, piece.side, part)]) { try newTrack(.audio) }
+                    }
                 }
             }
             video[id] = picture.mapValues(\.trackID)
@@ -495,6 +518,8 @@ struct Cut: @unchecked Sendable {
         }
         composition = result.copy() as! AVComposition
     }
+
+    private enum Part { case original, voice, rest }
 
     /// The sound of one timeline track is spread over several composition tracks, by what may not share one.
     private struct Lane: Hashable {
@@ -505,8 +530,9 @@ struct Cut: @unchecked Sendable {
         let stretched: Int
         /// The two sounds of a transition.
         let side: Int
+        let part: Part
 
-        init(_ source: Source, _ start: Int, _ speed: Double, _ side: Int) { (format, stretched, self.side) = (source.audioFormat, speed == 1 ? 0 : 1 + start % 4, side) }
+        init(_ source: Source, _ start: Int, _ speed: Double, _ side: Int, _ part: Part = .original) { (format, stretched, self.side, self.part) = (source.audioFormat, speed == 1 ? 0 : 1 + start % 4, side, part) }
     }
 
     /// `target` is made when there is something to put on it: macOS plays no composition that has an empty track.
@@ -602,8 +628,16 @@ struct Cut: @unchecked Sendable {
         return project.tracks.reduce(into: [:]) { result, track in
             let sides = track.lanes(rate, sound: true)
             var clips: [Lane: [Clip]] = [:], cross: [UUID: VolumeCurve.Cross] = [:]
-            for (c, clip) in track.clips.enumerated() {
-                guard let source = clip.mediaID.flatMap({ media[$0] }).flatMap({ sources[$0] }) else { continue }
+            for (c, original) in track.clips.enumerated() {
+                var clip = original
+                guard let url = clip.mediaID.flatMap({ media[$0] }), let source = sources[url] else { continue }
+                // Never the original together with its voice: at another speed macOS stretches each in its own way, and the same sound twice cancels itself.
+                let share = clip.cleanVoice ?? 0
+                for (part, source) in cleaned[url] ?? [:] {
+                    clip.volume = share == 0 ? 0 : part == .voice ? original.volume : original.volume * (1 - share)
+                    clips[Lane(source, clip.start, clip.speed, sides[c], part), default: []].append(clip)
+                }
+                clip.volume = share > 0 && cleaned[url] != nil ? 0 : original.volume
                 clips[Lane(source, clip.start, clip.speed, sides[c]), default: []].append(clip)
                 // Only as far as the file has sound, or it would stop in the middle of its fade.
                 let first = (rate.time(clip.sourceIn) - source.audioRange.start).seconds / clip.speed, last = (source.audioRange.end - rate.time(clip.sourceIn)).seconds / clip.speed - rate.time(clip.duration).seconds

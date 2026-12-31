@@ -54,6 +54,8 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Transisi (`Transitions.swift`) disimpan di clip yang masuk. Letaknya setengah sebelum dan setengah sesudah cut, dan tidak menggeser clip. Dua gambar dipasang di dua track komposisi (`Track.lanes`). Kalau file habis, frame pertama atau terakhirnya ditahan. Dengan `Transition.sound` suaranya juga melebur, memakai suara di luar cut. Bawaannya mati, karena kata yang sudah dipotong bisa terdengar lagi.
 - Freeze adalah clip video biasa dengan `frozen`. Ia menampilkan satu frame dan tidak bersuara.
 - Reverse (`Reverse.swift`) menulis file baru yang diputar mundur ke folder `reversed`, karena macOS tidak bisa memutar mundur di dalam komposisi. Reverse lagi memakai file aslinya.
+- Clean Voice (`VoiceCleaner.swift`, `Clip.cleanVoice`) memisahkan suara orang dari suara di sekitarnya dengan `AUSoundIsolation`. Hasilnya dua file di `Caches/Kala/voice`: suara orang, dan sisanya. Keduanya diputar bersama, dan kekuatannya hanya volume sisa itu, jadi slider tidak membuat file baru. Suara asli tidak dicampur dengan suara bersih, karena macOS meregangkan keduanya secara berbeda pada kecepatan lain dan suaranya jadi saling menghapus. Selalu seluruh file yang diproses, jadi trim dan split tidak mengulangnya. Selama belum siap, suara asli yang terdengar. Export menunggu, atau gagal dengan pesan. Ducking dan loudness memakai suara yang terdengar.
+- File olahan (`Copies.swift`) dipakai Reverse dan Clean Voice. Nama filenya dihitung dari isi file asal, bagian yang dipakai, pengaturan, dan versi prosesnya, jadi hasil lama yang tidak cocok tidak pernah terpakai. Pekerjaan berjalan satu per satu, ditulis ke nama sementara dulu, dan bisa dibatalkan.
 - Crop dihitung sebagai bagian dari gambar. Yang tersisa dipaskan lagi ke kanvas.
 - Adjustment layer adalah clip tanpa gambar. Warna, filter, dan efeknya mengenai semua gambar di bawahnya, bukan teks.
 - Keyframe (`Clip.keys`) menggantikan nilai clip dan `motion` selama ada. Waktunya dihitung dari awal clip dalam detik, dan ikut bergeser saat clip dipotong. Mengubah clip di player atau inspector menulis ke keyframe di playhead (`Clip.change`).
@@ -65,7 +67,7 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 
 **Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
 
-File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka (`ProjectStore.sweep`).
+File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka, setelah 30 hari atau lebih cepat kalau foldernya di atas 10 GB (`ProjectStore.sweep`). Hasil Clean Voice yang 30 hari tidak dipakai, atau yang tertua di atas 10 GB, langsung dihapus karena bisa dibuat lagi.
 
 ## Aturan antar bagian
 
@@ -89,4 +91,5 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
 - Kekuatan efek belum bisa diberi keyframe.
 - Cutout hanya mengenali orang, bukan benda.
+- Clean Voice baru diuji dengan suara buatan, belum dengan angin dan lalu lintas asli. Agent belum bisa memakainya.
 - Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.

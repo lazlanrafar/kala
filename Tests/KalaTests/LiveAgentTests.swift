@@ -18,7 +18,7 @@ struct LiveAgentTests {
             ffmpeg.waitUntilExit()
         }
         let editor = Editor(file: folder.appending(path: "p.json"))
-        Reverser.shared.folder = folder.appending(path: "reversed")
+        Reverser.shared.copies.folder = folder.appending(path: "reversed")
         for media in await editor.importFiles(["jalan_kota.mp4", "pantai.mp4"].map { folder.appending(path: $0) }) { editor.add(media) }
         let session = AgentSession(editor: editor), start = Date()
         session.send("Tolong: freeze jalan_kota di detik 3 selama 1 detik, kasih transisi whip pan masuk ke pantai, balik clip pantai jadi mundur, crop pantai 10% di kiri dan kanan, lalu bikin semuanya hitam putih pakai adjustment layer.")

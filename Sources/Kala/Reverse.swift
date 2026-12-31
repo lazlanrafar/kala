@@ -45,8 +45,8 @@ final class Reverser {
     /// Also while the agent reverses, which shows no window.
     @ObservationIgnored private(set) var busy = false
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// `ProjectStore.sweep` clears it at launch.
-    @ObservationIgnored var folder = ProjectStore.root.appending(path: "reversed")
+    /// Not in the caches: projects name these files. `ProjectStore.sweep` clears them at launch.
+    @ObservationIgnored let copies = Copies(ProjectStore.root.appending(path: "reversed"))
 
     func start(_ editor: Editor) {
         let clips = editor.free.filter { editor.project.reversal(of: $0) != nil }
@@ -73,17 +73,18 @@ final class Reverser {
                 let known = project.media.first { $0.url == old.url && $0.reversed == nil }
                 guard let original = if let known { known } else { await editor.importFiles([old.url]).first } else { throw EngineError("\(old.url.lastPathComponent) cannot be read.") }
                 changes.append((clip, original, max(0, project.rate.frame(old.to - part.to)), part))
-            } else if let known = (project.media + changes.map(\.media)).first(where: { $0.reversed == part && FileManager.default.fileExists(atPath: $0.url.path) }) {
-                changes.append((clip, known, 0, part))
             } else {
-                report(Double(i) / Double(clips.count))
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let url = folder.appending(path: UUID().uuidString + ".mov"), count = Double(clips.count)
-                do {
-                    try await Self.write(part, of: media, to: url) { share in DispatchQueue.main.async { MainActor.assumeIsolated { report((Double(i) + share) / count) } } }
-                } catch {
-                    try? FileManager.default.removeItem(at: url)
-                    throw error
+                let name = await Task.detached { try? Copies.key(part.url, part.from, part.to, settings: "reverse 1 \(media.kind.rawValue)") }.value, count = Double(clips.count)
+                // Older versions gave files a random name. And a copy still plays while the file it came from is on a drive that is not connected.
+                if let known = project.media.first(where: { $0.reversed == part && (name == nil || UUID(uuidString: $0.url.deletingPathExtension().lastPathComponent) != nil) && FileManager.default.fileExists(atPath: $0.url.path) }) {
+                    changes.append((clip, known, 0, part))
+                    continue
+                }
+                guard let name else { throw EngineError("\(media.name) cannot be read.") }
+                let url = try await copies.make(name + ".mov", report: { report((Double(i) + $0) / count) }) { try await Self.write(part, of: media, to: $0, progress: $1) }
+                if let known = (project.media + changes.map(\.media)).first(where: { $0.url.path == url.path && $0.reversed == part }) {
+                    changes.append((clip, known, 0, part))
+                    continue
                 }
                 var new = media
                 (new.id, new.url, new.seconds, new.reversed) = (UUID(), url, part.to - part.from, part)
