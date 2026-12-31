@@ -644,6 +644,7 @@ extension Project {
             if a.locked != b.locked { return b.locked ? "Lock Track" : "Unlock Track" }
             if a.hidden != b.hidden { return b.hidden ? "Hide Track" : "Show Track" }
             if a.muted != b.muted { return b.muted ? "Mute Track" : "Unmute Track" }
+            if a.name != b.name { return "Rename Track" }
         }
         if markers != next.markers { return next.markers.count > markers.count ? "Add Marker" : next.markers.count < markers.count ? "Delete Marker" : "Change Marker" }
         if media != next.media { return next.media.count > media.count ? "Import" : next.media.count < media.count ? "Remove Media" : "Change Media" }

@@ -5,7 +5,7 @@ import Observation
 import UniformTypeIdentifiers
 
 enum Stick: String, CaseIterable { case off = "Off", light = "Light", strong = "Strong" }
-enum TrackSize: String, CaseIterable { case small = "Small", medium = "Medium", large = "Large" }
+enum TrackSize: String, CaseIterable { case compact = "Compact", small = "Small", medium = "Medium", large = "Large" }
 
 /// The one command layer. Mouse, menus and later the agent all change the project through here.
 @MainActor @Observable
@@ -22,6 +22,10 @@ final class Editor {
     /// The trackpad taps when something snaps or reaches its end.
     var haptics = UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true { didSet { UserDefaults.standard.set(haptics, forKey: "haptics") } }
     var trackSize = UserDefaults.standard.string(forKey: "trackSize").flatMap(TrackSize.init) ?? .medium { didSet { UserDefaults.standard.set(trackSize.rawValue, forKey: "trackSize") } }
+    /// Kinds of tracks that share one thin row for now. The main track never does.
+    var folded: Set<TrackKind> = []
+    /// The height that Compact goes back to.
+    @ObservationIgnored private var roomy = TrackSize.medium
     /// The timeline on screen. Commands that need to know where things are go through it.
     @ObservationIgnored weak var canvas: TimelineCanvas?
     /// The clip in the crop window.
@@ -329,6 +333,14 @@ final class Editor {
     var canJoin: Bool { selected.map { project.joins($0.id) } ?? false }
     func join() { if let selected { edit { $0.join(selected.id) } } }
 
+    func toggleCompact() { if trackSize == .compact { trackSize = roomy } else { (roomy, trackSize) = (trackSize, .compact) } }
+    func fold(_ kind: TrackKind) { folded.formSymmetricDifference([kind]) }
+    /// Folds every group of tracks, or opens them all when there is nothing left to fold.
+    func foldAll() {
+        let groups = Set(TrackKind.allCases.filter { kind in project.tracks.count { $0.kind == kind && !$0.isMain } > 1 })
+        folded = groups.isSubset(of: folded) ? [] : groups
+    }
+
     func toggleMagnet() { edit { $0.magnet.toggle(); $0.normalize() } }
     func toggleLinkage() { edit { $0.linked.toggle() } }
 
@@ -501,7 +513,7 @@ final class Editor {
         onClose?()
         saveNow()
         leave()
-        (project, file, selection, held, saved, savedAt, lastEdit, cropping, blade) = (Project(), nil, [], [], nil, nil, nil, nil, false)
+        (project, file, selection, held, saved, savedAt, lastEdit, cropping, blade, folded) = (Project(), nil, [], [], nil, nil, nil, nil, false, [])
         (undoStack, redoStack, canUndo, canRedo, canUndoTurn) = ([], [], false, false, false)
         preview.sync(project)
         preview.seek(0)
@@ -535,12 +547,13 @@ final class Editor {
 
     private func leave() {
         guard let file else { return }
-        places = [["file": file.path, "frame": preview.frame, "zoom": zoom]] + places.filter { $0["file"] as? String != file.path }
+        places = [["file": file.path, "frame": preview.frame, "zoom": zoom, "folded": folded.map(\.rawValue)]] + places.filter { $0["file"] as? String != file.path }
     }
 
     private func comeBack() {
         guard let file, let place = places.first(where: { $0["file"] as? String == file.path }), let frame = place["frame"] as? Int, let old = place["zoom"] as? Double else { return }
         preview.seek(frame)
+        folded = Set((place["folded"] as? [String] ?? []).compactMap(TrackKind.init))
         zoom = min(max(old, TimelineView.zoomRange.lowerBound), TimelineView.zoomRange.upperBound)
     }
 

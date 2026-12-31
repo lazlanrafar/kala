@@ -37,6 +37,9 @@
 - Saat video diputar, kamu bebas scroll ke tempat lain. Tampilan baru mengikuti playhead lagi setelah kamu menekan play.
 - B memilih alat split, lalu klik di clip untuk memotong. A atau Esc kembali ke alat pilih.
 - ⇧Z menampilkan seluruh project, dan sekali lagi untuk kembali. Z mendekat ke clip yang dipilih, X kembali.
+- T membuat semua track setipis satu baris, dan sekali lagi untuk kembali. Track utama tetap menampilkan gambar.
+- Panah di kiri nama track melipat semua track teks, video, atau audio jadi satu baris. ⇧T melipat atau membuka semuanya. Garis kecil di baris itu menunjukkan letak clipnya.
+- Klik dua kali nama track untuk menggantinya. Nama kosong mengembalikan nama bawaannya.
 - Garis putus-putus di antara dua clip berarti potongan itu tidak membuang apa pun. Klik kanan, lalu Join With Next Clip.
 
 **Mengambil footage**

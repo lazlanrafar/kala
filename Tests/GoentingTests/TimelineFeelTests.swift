@@ -101,6 +101,54 @@ struct TimelineFeelTests {
         }
     }
 
+    @Test func groupsFoldIntoOneRow() {
+        let (editor, _, ids) = setUp(4)
+        editor.edit { p in for _ in 0..<3 { p.tracks.append(Track(kind: .audio, clips: [Clip(mediaID: p.media[0].id, start: 0, duration: 50, audioOnly: true)])) } }
+        // High enough for all of them.
+        let size = CGSize(width: 1200, height: 900)
+        func layout() -> TimelineLayout { TimelineLayout(project: editor.project, zoom: editor.zoom, offset: .zero, size: size, folded: editor.folded) }
+        let open = layout()
+        #expect(open.hit(CGPoint(x: open.foldRect(0).midX, y: open.foldRect(0).midY)) == .fold(.video))
+        editor.fold(.video)
+        let l = layout(), overlay = editor.project.tracks[0].clips[0]
+        #expect(Set((0..<4).map { l.tops[$0] }).count == 1 && l.tops[4] == l.tops[0] + TimelineLayout.fold + TimelineLayout.gap, "four tracks in one row, right above the main track")
+        #expect(l.contentHeight == open.contentHeight - 4 * 64 + 30)
+        let lines = (0..<4).map { l.rect(editor.project.tracks[$0].clips[0], track: $0) }
+        #expect(zip(lines, lines.dropFirst()).allSatisfy { $0.maxY <= $1.minY } && lines[3].maxY <= l.tops[0] + TimelineLayout.fold, "each track keeps its own line")
+        #expect(l.hit(CGPoint(x: l.x(overlay.start) + 20, y: lines[0].midY)) == .empty, "to look at, not to drag by accident")
+        #expect(l.clips(in: CGRect(x: 0, y: 0, width: 5000, height: 5000)).isDisjoint(with: editor.project.tracks[0].clips.map(\.id)) && l.clips(in: CGRect(x: 0, y: 0, width: 5000, height: 5000)).isSuperset(of: ids))
+        #expect(l.dropTarget(y: l.trackRect(0).midY, kind: .video).track == editor.project.tracks[0].id)
+        editor.foldAll()
+        #expect(editor.folded == [.video, .audio])
+        editor.foldAll()
+        #expect(editor.folded.isEmpty)
+        // One track alone has nothing to share.
+        editor.edit { $0.tracks.removeSubrange(1..<4) }
+        #expect(TimelineLayout(project: editor.project, zoom: 2, offset: .zero, size: size, folded: [.video]).tops[1] - 64 == TimelineLayout(project: editor.project, zoom: 2, offset: .zero, size: size).tops[0])
+    }
+
+    @Test func tracksHaveNames() throws {
+        let (editor, view, _) = setUp(3)
+        #expect((0..<4).map { editor.project.title($0) } == ["Video 3", "Video 2", "Video 1", "Main"])
+        let l = layout(editor, view), box = l.nameRect(1), at = CGPoint(x: box.midX, y: box.midY)
+        func name(_ text: String, _ key: Selector) throws {
+            let event = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(at, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1)!
+            view.mouseDown(with: event)
+            let field = try #require(view.subviews.compactMap { $0 as? NSTextField }.first)
+            field.stringValue = text
+            #expect(view.control(field, textView: NSTextView(), doCommandBy: key))
+            #expect(view.subviews.isEmpty)
+        }
+        try name("Dompet", #selector(NSResponder.insertNewline(_:)))
+        #expect(editor.project.title(1) == "Dompet" && editor.undoName == "Rename Track")
+        try name("x", #selector(NSResponder.cancelOperation(_:)))
+        #expect(editor.project.title(1) == "Dompet")
+        let saved = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(editor.project))
+        #expect(saved.tracks[1].name == "Dompet")
+        try name(" ", #selector(NSResponder.insertNewline(_:)))
+        #expect(editor.project.title(1) == "Video 2" && editor.project.tracks[1].name == nil)
+    }
+
     @Test func aPulledEdgeStaysUnderThePointer() {
         let (editor, view, ids) = setUp()
         let l = layout(editor, view), y = l.trackRect(1).midY
@@ -441,6 +489,26 @@ struct TimelineFeelTests {
         editor.trackSize = .small
         try await Task.sleep(for: .milliseconds(300))
         try shot("8-small")
+        editor.trackSize = .compact
+        try await Task.sleep(for: .milliseconds(300))
+        try shot("9-compact")
+        editor.trackSize = .medium
+        // The project that made this necessary, when it is there.
+        guard let many = ProcessInfo.processInfo.environment["GOENTING_MANY"] else { return }
+        let copy = films.folder.appending(path: "many.json")
+        try FileManager.default.copyItem(at: URL(filePath: many), to: copy)
+        for (name, size, folded) in [("many-compact", TrackSize.compact, [] as Set<TrackKind>), ("many-folded", .medium, [.text, .video, .audio]), ("many-both", .compact, [.text])] {
+            let e = Editor(file: copy)
+            (e.trackSize, e.folded) = (size, folded)
+            e.zoomToFit()
+            let host = films.window(e, 1470, 863)
+            try await Task.sleep(for: .seconds(1))
+            e.zoomToFit()
+            try await Task.sleep(for: .seconds(2))
+            let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: "\(folder)/\(name).png"))
+        }
         editor.trackSize = .medium
     }
 }

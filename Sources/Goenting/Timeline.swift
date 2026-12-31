@@ -26,7 +26,7 @@ struct TimelineView: NSViewRepresentable {
 
 /// Where everything is, for one project, zoom and scroll position. Y grows downwards.
 struct TimelineLayout {
-    static let ruler: CGFloat = 26, header: CGFloat = 130, lead: CGFloat = 12, gap: CGFloat = 4, edge: CGFloat = 8
+    static let ruler: CGFloat = 26, header: CGFloat = 180, lead: CGFloat = 12, gap: CGFloat = 4, edge: CGFloat = 8
 
     enum Toggle: CaseIterable { case lock, hide, mute }
     enum Hit: Equatable {
@@ -38,6 +38,8 @@ struct TimelineLayout {
         case key(UUID, KeyRow, Int)
         case marker(UUID)
         case header
+        /// The arrow that folds or opens all tracks of a kind.
+        case fold(TrackKind)
     }
 
     let project: Project
@@ -45,20 +47,51 @@ struct TimelineLayout {
     let offset: CGPoint
     let size: CGSize
     let rows: TrackSize
+    /// Kinds of tracks that share the row of their topmost track.
+    let folded: Set<TrackKind>
     /// Track tops in view coordinates.
     let tops: [CGFloat]
     let contentHeight: CGFloat
     /// The top of the main track before scrolling. New tracks grow away from it, so it stays where the user is looking.
     let mainTop: CGFloat
 
-    init(project: Project, zoom: Double, offset: CGPoint, size: CGSize, rows: TrackSize = .medium, mainTop: CGFloat? = nil) {
+    init(project: Project, zoom: Double, offset: CGPoint, size: CGSize, rows: TrackSize = .medium, folded: Set<TrackKind> = [], mainTop: CGFloat? = nil) {
         (self.project, self.zoom, self.offset, self.size, self.rows) = (project, zoom, offset, size, rows)
-        let heights = project.tracks.map { Self.height($0, rows) }
-        contentHeight = heights.reduce(0, +) + Self.gap * CGFloat(heights.count + 1)
-        let above = heights[..<project.mainIndex].reduce(0) { $0 + $1 + Self.gap }
+        let folded = folded.filter { kind in project.tracks.count { $0.kind == kind && !$0.isMain } > 1 }
+        self.folded = folded
+        /// The track whose row a folded track shares, or nil when it has its own.
+        func host(_ t: Int) -> Int? {
+            let track = project.tracks[t]
+            return track.isMain || !folded.contains(track.kind) ? nil : project.tracks.firstIndex { $0.kind == track.kind && !$0.isMain }.flatMap { $0 == t ? nil : $0 }
+        }
+        let hosts = project.tracks.indices.map(host)
+        // What a track adds to the height, with the gap after it.
+        let steps = project.tracks.indices.map { t -> CGFloat in
+            let track = project.tracks[t]
+            return hosts[t] != nil ? 0 : (folded.contains(track.kind) && !track.isMain ? Self.fold : Self.height(track, rows)) + Self.gap
+        }
+        contentHeight = steps.reduce(Self.gap, +)
+        let above = steps[..<project.mainIndex].reduce(0, +)
         self.mainTop = mainTop ?? Self.ruler + max(Self.gap, (size.height - Self.ruler - contentHeight) / 2) + above
         var y = self.mainTop - above - offset.y
-        tops = heights.map { h in defer { y += h + Self.gap }; return y }
+        var tops: [CGFloat] = []
+        for t in steps.indices {
+            tops.append(hosts[t].map { tops[$0] } ?? y)
+            y += steps[t]
+        }
+        self.tops = tops
+    }
+
+    /// The height of a row that several tracks share.
+    static let fold: CGFloat = 26
+
+    func isFolded(_ t: Int) -> Bool { !project.tracks[t].isMain && folded.contains(project.tracks[t].kind) }
+    /// The tracks of a kind, without the main track.
+    func group(_ kind: TrackKind) -> [Int] { project.tracks.indices.filter { project.tracks[$0].kind == kind && !project.tracks[$0].isMain } }
+    /// Whether this track stands for its group: it carries the arrow, and the shared row when that is folded.
+    func leads(_ t: Int) -> Bool {
+        let group = group(project.tracks[t].kind)
+        return group.count > 1 && group[0] == t
     }
 
     /// How far the tracks can be scrolled up and down, with some air to drop a clip on a new track.
@@ -87,6 +120,7 @@ struct TimelineLayout {
 
     static func height(_ track: Track, _ rows: TrackSize = .medium) -> CGFloat {
         let (main, video, text, audio): (CGFloat, CGFloat, CGFloat, CGFloat) = switch rows {
+        case .compact: (46, 20, 20, 20)
         case .small: (46, 40, 22, 32)
         case .medium: (74, 60, 26, 46)
         case .large: (110, 90, 32, 72)
@@ -94,7 +128,7 @@ struct TimelineLayout {
         return switch track.kind { case .video: track.isMain ? main : video; case .text: text; case .audio: audio }
     }
 
-    func height(_ t: Int) -> CGFloat { Self.height(project.tracks[t], rows) }
+    func height(_ t: Int) -> CGFloat { isFolded(t) ? Self.fold : Self.height(project.tracks[t], rows) }
 
     func x(_ frame: Int) -> CGFloat { Self.header + Self.lead + CGFloat(Double(frame) * zoom) - offset.x }
     func frame(_ x: CGFloat) -> Int { max(0, Int((Double(x - Self.header - Self.lead + offset.x) / zoom).rounded())) }
@@ -104,7 +138,12 @@ struct TimelineLayout {
     }
 
     func rect(_ clip: Clip, track t: Int) -> CGRect {
-        CGRect(x: x(clip.start), y: tops[t], width: CGFloat(Double(clip.duration) * zoom), height: height(t))
+        if isFolded(t) {
+            // Every track keeps a line of its own in the shared row.
+            let group = group(project.tracks[t].kind), step = (Self.fold - 4) / CGFloat(group.count), line = CGFloat(group.firstIndex(of: t) ?? 0)
+            return CGRect(x: x(clip.start), y: tops[t] + 2 + line * step, width: CGFloat(Double(clip.duration) * zoom), height: max(1.5, step - 1))
+        }
+        return CGRect(x: x(clip.start), y: tops[t], width: CGFloat(Double(clip.duration) * zoom), height: height(t))
     }
 
     static func toggles(_ kind: TrackKind) -> [Toggle] {
@@ -116,9 +155,12 @@ struct TimelineLayout {
     }
 
     func toggleRect(_ toggle: Toggle, track t: Int) -> CGRect {
-        let column = CGFloat(Toggle.allCases.firstIndex(of: toggle)!)
-        return CGRect(x: 38 + column * 28, y: trackRect(t).midY - 12, width: 26, height: 24)
+        let column = CGFloat(Toggle.allCases.firstIndex(of: toggle)!), row = trackRect(t), height = min(24, row.height)
+        return CGRect(x: Self.header - 76 + column * 24, y: row.midY - height / 2, width: 24, height: height)
     }
+
+    func foldRect(_ t: Int) -> CGRect { CGRect(x: 0, y: trackRect(t).midY - min(24, height(t)) / 2, width: 20, height: min(24, height(t))) }
+    func nameRect(_ t: Int) -> CGRect { CGRect(x: 38, y: trackRect(t).midY - 8, width: Self.header - 38 - (isFolded(t) ? 6 : 78), height: 16) }
 
     func track(at y: CGFloat) -> Int? {
         tops.indices.first { y >= tops[$0] - Self.gap / 2 && y < tops[$0] + height($0) + Self.gap / 2 }
@@ -135,7 +177,7 @@ struct TimelineLayout {
     /// The middle of a keyframe's diamond. Colour has its own row.
     func keyPoint(_ clip: Clip, track t: Int, _ row: KeyRow, _ frame: Int) -> CGPoint {
         let r = rect(clip, track: t)
-        return CGPoint(x: r.minX + CGFloat(Double(frame) * zoom), y: r.maxY - (row == .place ? 9 : 22))
+        return CGPoint(x: r.minX + CGFloat(Double(frame) * zoom), y: r.height < 30 ? (row == .place ? r.maxY - 6 : r.minY + 6) : r.maxY - (row == .place ? 9 : 22))
     }
 
     /// `selected` clips show their fade handles, so only those can be hit. The same goes for keyframes, since a click on any other clip is meant for that clip.
@@ -146,9 +188,13 @@ struct TimelineLayout {
         }
         guard let t = track(at: p.y) else { return p.x < Self.header ? .header : .empty }
         if p.x < Self.header {
+            if leads(t), foldRect(t).contains(p) { return .fold(project.tracks[t].kind) }
+            if isFolded(t) { return .header }
             let toggle = Self.toggles(project.tracks[t].kind).first { toggleRect($0, track: t).contains(p) }
             return toggle.map { .toggle(track: t, $0) } ?? .header
         }
+        // The lines of a shared row are only to look at.
+        if isFolded(t) { return .empty }
         guard let clip = project.tracks[t].clips.first(where: { rect($0, track: t).contains(p) }) else {
             // An edge without a neighbour can be taken from just outside too.
             if !project.tracks[t].locked, let near = project.tracks[t].clips.first(where: { rect($0, track: t).insetBy(dx: -4, dy: 0).contains(p) }) {
@@ -215,7 +261,7 @@ struct TimelineLayout {
 
     /// Clips touched by a rectangle.
     func clips(in area: CGRect) -> Set<UUID> {
-        Set(project.tracks.indices.flatMap { t in project.tracks[t].clips.filter { rect($0, track: t).intersects(area) }.map(\.id) })
+        Set(project.tracks.indices.filter { !isFolded($0) }.flatMap { t in project.tracks[t].clips.filter { rect($0, track: t).intersects(area) }.map(\.id) })
     }
 
     /// Moves `edges` onto the nearest point within 8 points on screen. `held` is the edge and point of the last time:
@@ -428,10 +474,10 @@ final class TimelineCanvas: NSView {
     var isDragging: Bool { drag != nil }
 
     private func layout(_ project: Project) -> TimelineLayout {
-        if mainTop == nil { mainTop = TimelineLayout(project: editor.project, zoom: editor.zoom, offset: offset, size: bounds.size, rows: editor.trackSize).mainTop }
+        if mainTop == nil { mainTop = TimelineLayout(project: editor.project, zoom: editor.zoom, offset: offset, size: bounds.size, rows: editor.trackSize, folded: editor.folded).mainTop }
         var top = mainTop!
         if let rise { top += rise.from * (1 - Self.ease(rise.at)) }
-        return TimelineLayout(project: project, zoom: editor.zoom, offset: offset, size: bounds.size, rows: editor.trackSize, mainTop: top)
+        return TimelineLayout(project: project, zoom: editor.zoom, offset: offset, size: bounds.size, rows: editor.trackSize, folded: editor.folded, mainTop: top)
     }
 
     // MARK: Movement
@@ -492,7 +538,7 @@ final class TimelineCanvas: NSView {
 
     private func observeProject() {
         withObservationTracking {
-            _ = (editor.project, editor.selection, editor.zoom, editor.trackSize, editor.blade)
+            _ = (editor.project, editor.selection, editor.zoom, editor.trackSize, editor.blade, editor.folded)
         } onChange: { [weak self] in
             Task { @MainActor in self?.projectChanged() }
         }
@@ -728,7 +774,8 @@ final class TimelineCanvas: NSView {
             editor.selection = adding
             editor.preview.seek(frame)
         case .toggle(let t, let toggle): flip(toggle, track: editor.project.tracks[t].id)
-        case .header: break
+        case .fold(let kind): editor.fold(kind)
+        case .header: if event.clickCount == 2, let t = l.track(at: downAt.y) { rename(t) }
         case .fade(let id, let edge): drag = .fade(id, edge)
         case .key(let id, let row, let frame):
             drag = .key(id, row, from: frame)
@@ -1111,7 +1158,7 @@ final class TimelineCanvas: NSView {
         case .clip(let id, .some(let edge)): flags.contains(.command) && rollable(id, edge) != nil ? Self.rollCursor : .columnResize(directions: project.ways(id, edge))
         case .clip(_, nil) where flags.contains([.option, .command]): Self.slipCursor
         case .clip(_, nil) where flags.contains(.option): .dragCopy
-        case .fade, .key, .marker: .pointingHand
+        case .fade, .key, .marker, .fold: .pointingHand
         default: .arrow
         }
         cursor.set()
@@ -1136,6 +1183,7 @@ final class TimelineCanvas: NSView {
     }
 
     private func scroll(by step: CGPoint) {
+        endNaming()
         let old = offset
         offset = CGPoint(x: old.x + step.x, y: old.y + step.y)
         refresh()
@@ -1177,6 +1225,7 @@ final class TimelineCanvas: NSView {
         if case .marker(let id) = hit, let marker = editor.project.markers.first(where: { $0.id == id }) {
             return menu([("Name…", true, { [editor] in nameMarker(marker, editor) }), ("Delete Marker", true, { [editor] in editor.remove(marker: id) })])
         }
+        if p.x < TimelineLayout.header, let t = l.track(at: p.y) { return headerMenu(t, l) }
         guard case .clip(let id, _) = hit else {
             return hit == .empty ? menu([("Paste", editor.copied != nil, editor.paste), ("Select All to the Right", true, editor.selectToTheRight)]) : nil
         }
@@ -1199,6 +1248,16 @@ final class TimelineCanvas: NSView {
         result.item(withTitle: "Paste Attributes")?.submenu = menu([("All", true, { [editor] in editor.pasteAttributes(.all) }), nil]
             + Attributes.named.map { item in (item.name, true, { [editor] in editor.pasteAttributes(item.value) }) })
         return result
+    }
+
+    private func headerMenu(_ t: Int, _ l: TimelineLayout) -> NSMenu {
+        let track = l.project.tracks[t], kind = track.kind, folds = l.group(kind).count > 1 && !track.isMain
+        let toggles = TimelineLayout.toggles(kind).map { toggle -> (title: String, enabled: Bool, run: () -> Void)? in
+            let name = switch toggle { case .lock: track.locked ? "Unlock" : "Lock"; case .hide: track.hidden ? "Show" : "Hide"; case .mute: track.muted ? "Unmute" : "Mute" }
+            return (name, true, { [weak self] in self?.flip(toggle, track: track.id) })
+        }
+        let group: [(title: String, enabled: Bool, run: () -> Void)?] = [("\(l.isFolded(t) ? "Open" : "Fold") \(kind.rawValue.capitalized) Tracks", folds, { [editor] in editor.fold(kind) })]
+        return menu(l.isFolded(t) ? group : [("Rename…", true, { [weak self] in self?.rename(t) }), nil] + toggles + [nil] + group)
     }
 
     private final class Action: NSObject {
@@ -1335,15 +1394,16 @@ final class TimelineCanvas: NSView {
         static let adjustment = hex(0x5A3D86), video = hex(0x0F5257), videoWave = hex(0x2E8C91), text = hex(0x9A4B3A), audio = hex(0x1D4478), audioWave = hex(0x5B95DA)
         static let missing = hex(0x8E2430), accent = hex(0x00C1CD)
         static let label: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white]
+        static let quiet: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: hex(0xA8A8AE)]
         static let marker: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: accent]
         static let ruler: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular), .foregroundColor: dim]
     }
 
     private static var symbols: [String: NSImage] = [:]
-    private static func symbol(_ name: String, _ color: NSColor) -> NSImage? {
-        let key = "\(name)\(color.hash)"
+    private static func symbol(_ name: String, _ color: NSColor, _ size: CGFloat = 12) -> NSImage? {
+        let key = "\(name)\(color.hash)\(size)"
         if let image = symbols[key] { return image }
-        let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(paletteColors: [color]))
+        let style = NSImage.SymbolConfiguration(pointSize: size, weight: size < 12 ? .bold : .regular).applying(.init(paletteColors: [color]))
         symbols[key] = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(style)
         return symbols[key]
     }
@@ -1359,6 +1419,7 @@ final class TimelineCanvas: NSView {
         for t in project.tracks.indices {
             let band = l.trackRect(t)
             guard band.maxY > TimelineLayout.ruler, band.minY < bounds.height else { continue }
+            if l.isFolded(t) { drawFolded(t, l); continue }
             (project.tracks[t].isMain ? Paint.main : Paint.band).setFill()
             band.fill()
             context.saveGState()
@@ -1453,6 +1514,52 @@ final class TimelineCanvas: NSView {
         }
     }
 
+    /// The clips of a track as lines in the row that its group shares.
+    private func drawFolded(_ t: Int, _ l: TimelineLayout) {
+        let project = l.project, track = project.tracks[t]
+        if l.leads(t) {
+            Paint.band.setFill()
+            l.trackRect(t).fill()
+        }
+        for clip in track.clips {
+            let r = l.rect(clip, track: t).offsetBy(dx: slide(clip.id), dy: 0)
+            guard r.maxX > TimelineLayout.header, r.minX < bounds.width else { continue }
+            let color = editor.selection.contains(clip.id) ? NSColor.white : slots.contains(clip.id) ? Paint.accent : clip.text != nil ? Paint.text : clip.adjustment ? Paint.adjustment : track.kind == .audio ? Paint.audioWave : Paint.videoWave
+            color.withAlphaComponent(track.hidden || track.kind == .audio && track.muted ? 0.4 : 1).setFill()
+            CGRect(x: r.minX, y: r.minY, width: max(1, r.width - 1), height: r.height).fill()
+        }
+    }
+
+    // MARK: Track names
+
+    private var naming: (field: NSTextField, track: UUID)?
+
+    /// Writes a new name right in the header. An empty one brings the kind and number back.
+    private func rename(_ t: Int) {
+        let project = editor.project, l = layout(project), track = project.tracks[t]
+        guard !l.isFolded(t) else { return }
+        let box = l.nameRect(t), field = NSTextField(frame: CGRect(x: box.minX - 4, y: box.midY - 10, width: TimelineLayout.header - box.minX, height: 20))
+        field.font = .systemFont(ofSize: 11)
+        field.stringValue = project.title(t)
+        field.focusRingType = .none
+        field.setAccessibilityLabel("Track name")
+        field.delegate = self
+        naming = (field, track.id)
+        addSubview(field)
+        window?.makeFirstResponder(field)
+        editor.finishTyping = { [weak self] in self?.endNaming() }
+    }
+
+    private func endNaming(keep: Bool = true) {
+        guard let (field, id) = naming else { return }
+        naming = nil
+        editor.finishTyping = nil
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        field.removeFromSuperview()
+        guard keep, let t = editor.project.tracks.firstIndex(where: { $0.id == id }), name != editor.project.title(t) else { return }
+        editor.updateTrack(id) { $0.name = name.isEmpty ? nil : String(name.prefix(40)) }
+    }
+
     /// Where a clip in the hand will land.
     private func drawSlot(_ r: CGRect) {
         let box = NSBezierPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), xRadius: 3, yRadius: 3)
@@ -1488,7 +1595,9 @@ final class TimelineCanvas: NSView {
         color.setFill()
         r.fill()
         let seen = r.intersection(CGRect(x: TimelineLayout.header, y: r.minY, width: bounds.width - TimelineLayout.header, height: r.height))
-        if !gone, let media {
+        // A thin clip has room for its name only.
+        let thin = r.height < 30
+        if !gone, !thin, let media {
             if media.kind == .audio || clip.audioOnly {
                 drawWave(clip, media, in: CGRect(x: r.minX, y: r.minY + 17, width: r.width, height: r.height - 19), seen, Paint.audioWave, context)
             } else {
@@ -1522,7 +1631,7 @@ final class TimelineCanvas: NSView {
             let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? (clip.adjustment ? "Adjustment" : clip.frozen ? "Freeze  " + (media?.name ?? "") : media?.name ?? "")
             let known = again && !gone && clip.text == nil && !clip.adjustment
             let text = clip.text != nil ? (seen.width > 90 ? "T  " : "") + name : known ? (seen.width > 44 ? seconds(clip.duration) : "") : seen.width > 150 && !gone ? name + "   " + seconds(clip.duration) : name
-            let y = clip.text != nil ? r.midY - 7 : r.minY + 2
+            let y = clip.text != nil || thin ? r.midY - 7 : r.minY + 2
             // Room for the fade dot of a selected clip.
             let inset: CGFloat = selected && !hanging && l.fadeHandle(clip, track: t, .leading) != nil ? 20 : 5
             (text as NSString).draw(with: CGRect(x: seen.minX + inset, y: y, width: seen.width - inset - (inset > 5 ? inset : 3), height: 14),
@@ -1631,10 +1740,16 @@ final class TimelineCanvas: NSView {
         for (t, track) in project.tracks.enumerated() {
             let r = l.trackRect(t)
             guard r.maxY > TimelineLayout.ruler, r.minY < bounds.height else { continue }
+            let leads = l.leads(t), shared = l.isFolded(t)
+            if shared, !leads { continue }
             (track.isMain ? Paint.main : Paint.band).setFill()
             CGRect(x: 0, y: r.minY, width: TimelineLayout.header - 2, height: r.height).fill()
+            if leads { icon(shared ? "chevron.right" : "chevron.down", .white, at: CGPoint(x: 10, y: r.midY), size: 9) }
             let kind = switch track.kind { case .video: "play.rectangle"; case .audio: "music.note"; case .text: "textformat" }
-            icon(kind, Paint.dim, at: CGPoint(x: 22, y: r.midY))
+            icon(kind, Paint.dim, at: CGPoint(x: 27, y: r.midY))
+            let title = shared ? "\(l.group(track.kind).count) \(track.kind.rawValue) tracks" : project.title(t)
+            (title as NSString).draw(with: l.nameRect(t).offsetBy(dx: 0, dy: 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: shared || track.name != nil || track.isMain ? Paint.label : Paint.quiet)
+            if shared { continue }
             for toggle in TimelineLayout.toggles(track.kind) {
                 let (name, on) = switch toggle {
                 case .lock: (track.locked ? "lock.fill" : "lock.open", track.locked)
@@ -1647,8 +1762,8 @@ final class TimelineCanvas: NSView {
         }
     }
 
-    private func icon(_ name: String, _ color: NSColor, at p: CGPoint) {
-        guard let image = Self.symbol(name, color) else { return }
+    private func icon(_ name: String, _ color: NSColor, at p: CGPoint, size: CGFloat = 12) {
+        guard let image = Self.symbol(name, color, size) else { return }
         let s = image.size
         image.draw(in: CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height),
                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
@@ -1679,7 +1794,8 @@ final class TimelineCanvas: NSView {
             }
         }
         return markers + project.tracks.enumerated().flatMap { t, track -> [Element] in
-            let title = track.isMain ? "Main track" : "\(track.kind.rawValue.capitalized) track \(t + 1)"
+            let title = track.isMain && track.name == nil ? "Main track" : project.title(t)
+            let arrow = l.leads(t) ? [element(.button, "\(l.isFolded(t) ? "Open" : "Fold") the \(track.kind.rawValue) tracks", l.foldRect(t)) { [weak self] in self?.editor.fold(track.kind) }] : []
             let toggles = TimelineLayout.toggles(track.kind).map { toggle in
                 let (name, on) = switch toggle { case .lock: ("Lock", track.locked); case .hide: ("Hide", track.hidden); case .mute: ("Mute", track.muted) }
                 let e = element(.checkBox, "\(name) \(title)", l.toggleRect(toggle, track: t)) { [weak self] in self?.flip(toggle, track: track.id) }
@@ -1693,7 +1809,7 @@ final class TimelineCanvas: NSView {
                 e.setAccessibilitySelected(editor.selection.contains(clip.id))
                 return e
             }
-            return toggles + clips
+            return arrow + (l.isFolded(t) ? [] : toggles) + clips
         }
     }
 }
@@ -1714,5 +1830,26 @@ extension Project {
         if free, room(clip, edge) > 0 { ways.insert(edge == .leading ? .left : .right) }
         if clip.duration > 1 { ways.insert(edge == .leading ? .right : .left) }
         return ways.isEmpty ? .all : ways
+    }
+}
+
+extension TimelineCanvas: NSTextFieldDelegate {
+    func controlTextDidEndEditing(_ note: Notification) { endNaming() }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)) || selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        endNaming(keep: selector == #selector(NSResponder.insertNewline(_:)))
+        window?.makeFirstResponder(self)
+        return true
+    }
+}
+
+extension Project {
+    /// What a track is called: its own name, or its kind with a number that grows away from the main track.
+    func title(_ t: Int) -> String {
+        let track = tracks[t], kind = track.kind
+        if let name = track.name { return name }
+        if track.isMain { return "Main" }
+        let group = tracks.indices.filter { tracks[$0].kind == kind && !tracks[$0].isMain }, place = group.firstIndex(of: t)!
+        return "\(kind.rawValue.capitalized) \(kind == .audio ? place + 1 : group.count - place)"
     }
 }

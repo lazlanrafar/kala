@@ -91,6 +91,10 @@ struct ViewMenu: View {
             Button("Back to Last Zoom") { editor.zoomBack() }
             Divider()
             Picker("Track Height", selection: $editor.trackSize) { ForEach(TrackSize.allCases, id: \.self) { Text($0.rawValue) } }
+            ForEach([TrackKind.text, .video, .audio], id: \.self) { kind in
+                Toggle("Fold \(kind.rawValue.capitalized) Tracks", isOn: Binding(get: { editor.folded.contains(kind) }, set: { _ in editor.fold(kind) }))
+            }
+            Divider()
             Toggle("Preview Axis", isOn: $editor.skimming)
             Picker("Playhead Stickiness", selection: $editor.stick) { ForEach(Stick.allCases, id: \.self) { Text($0.rawValue) } }
             Toggle("Trackpad Taps", isOn: $editor.haptics)
@@ -246,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The timeline lets go of snapping while N is held during a drag.
         if key == "n", editor.canvas?.isDragging == true { return false }
         // Held down, these would flicker or run away.
-        if event.isARepeat, " npsmzxcab[]`".contains(key) || editor.nudgeSwaps && [43, 47].contains(event.keyCode) { return true }
+        if event.isARepeat, " npsmzxcabt[]`".contains(key) || editor.nudgeSwaps && [43, 47].contains(event.keyCode) { return true }
         if editor.libraryKey(key) { return true }
         let preview = editor.preview, step = shift ? 5 : 1
         switch (event.keyCode, key) {
@@ -277,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case (_, "z"): shift ? editor.zoomToFit() : editor.zoomToSelection()
         case (_, "x"): editor.zoomBack()
         case (_, "c"): editor.playheadToPointer()
+        case (_, "t"): shift ? editor.foldAll() : editor.toggleCompact()
         default: return false
         }
         return true
@@ -321,7 +326,7 @@ struct ShortcutList: View {
     private static let columns: [[Section]] = [
         [("Play", [("Play or pause", "Space"), ("Play backward, stop, forward", "J K L"), ("Previous or next frame", "← →"), ("Five frames", "⇧← ⇧→"), ("Previous or next cut", "↑ ↓"),
                    ("Previous or next marker", "⇧↑ ⇧↓"), ("Start or end", "Home End"), ("Playhead to the pointer", "C"), ("Add or name marker", "M")]),
-         ("View", [("Zoom in or out", "⌘+ ⌘−"), ("Zoom with the pointer", "⌘ scroll or pinch"), ("Zoom to fit", "⇧Z"), ("Zoom to selection", "Z"), ("Back to the last zoom", "X"), ("Preview axis", "S")]),
+         ("View", [("Zoom in or out", "⌘+ ⌘−"), ("Zoom with the pointer", "⌘ scroll or pinch"), ("Zoom to fit", "⇧Z"), ("Zoom to selection", "Z"), ("Back to the last zoom", "X"), ("Compact tracks", "T"), ("Fold or open all groups", "⇧T"), ("Preview axis", "S")]),
          ("Project", [("Import", "⌘I"), ("Export", "⌘E"), ("Undo or redo", "⌘Z ⇧⌘Z")])],
         [("Cut", [("Select tool", "A"), ("Split tool", "B"), ("Split at the playhead", "⌘B"), ("Delete left or right of the playhead", "Q W"), ("Delete", "⌫"),
                   ("Move a cut (roll)", "⌘ drag on the cut"), ("Change the part shown (slip)", "⌥⌘ drag"), ("Detach audio", "⇧⌘S")]),

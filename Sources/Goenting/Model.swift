@@ -265,12 +265,14 @@ struct Clip: Codable, Identifiable, Hashable {
     func source(at into: Int) -> Int { sourceIn + (frozen ? 0 : Int((Double(into) * speed).rounded())) }
 }
 
-enum TrackKind: String, Codable { case video, audio, text }
+enum TrackKind: String, Codable, CaseIterable { case video, audio, text }
 
 struct Track: Codable, Identifiable, Hashable {
     var id = UUID()
     var kind: TrackKind
     var isMain = false
+    /// Given by the user. nil shows its kind and number.
+    var name: String?
     var clips: [Clip] = []
     var locked = false
     var hidden = false

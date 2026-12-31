@@ -32,6 +32,7 @@ struct Toolbar: View {
             tool("Linkage: text and overlays follow the main track", "link", "`", active: editor.project.linked) { editor.toggleLinkage() }
             tool("Preview axis: show the frame under the pointer", "line.diagonal", "S", active: editor.skimming) { editor.skimming.toggle() }
             Divider().frame(height: 14).padding(.horizontal, 4)
+            tool("Compact tracks", "rectangle.compress.vertical", "T", active: editor.trackSize == .compact) { editor.toggleCompact() }
             tool("Zoom to fit", "arrow.left.and.right.square", "⇧Z", off: empty) { editor.zoomToFit() }
             tool("Zoom out", "minus.magnifyingglass", "⌘−") { editor.zoom(by: 1 / 1.4) }
             Slider(value: Binding(get: { log2(editor.zoom) }, set: { editor.zoom = pow(2, $0) }), in: log2(TimelineView.zoomRange.lowerBound)...log2(TimelineView.zoomRange.upperBound))

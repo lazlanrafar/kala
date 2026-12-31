@@ -971,6 +971,7 @@ final class AgentTools {
                     c["track"] = nil
                     return c
                 }]
+                if let name = t.name { d["name"] = name }
                 for (key, on) in [("locked", t.locked), ("hidden", t.hidden), ("muted", t.muted)] where on { d[key] = true }
                 return d
             },
