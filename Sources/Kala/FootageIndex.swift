@@ -10,14 +10,18 @@ struct FootageIndexer: Sendable {
     let store: FootageStore
     /// Waits here between pictures while the Mac is needed for something else.
     var rest: @Sendable () async -> Void = {}
+    /// Words that were said are wanted too.
+    var listens = false
+    private var support: FootageSupport { FootageSupport(store: store, listens: listens) }
 
     // MARK: Folders
 
     /// Small copies that cameras write next to the real files.
     private static let skipped: Set<String> = ["THMBNL", "SUB"]
 
-    /// Finds new, changed, moved and deleted files. Reads names and sizes only, and a few megabytes of a file that may be a known one.
-    func scan(_ volume: Volume, _ path: String) throws {
+    /// Finds new, changed, moved and deleted files, and takes what `.kala` knows of them. Reads names and sizes only, and a few megabytes of a file that may be a known one.
+    @discardableResult
+    func scan(_ volume: Volume, _ path: String) throws -> FootageSupport.Report {
         let root = path.isEmpty ? volume.root : volume.root.appending(path: path), files = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .contentTypeKey]
         var broken = false
@@ -46,6 +50,9 @@ struct FootageIndexer: Sendable {
                     try store.together {
                         try store.run("DELETE FROM moment WHERE file = ?", old.id)
                         try store.run("DELETE FROM said WHERE file = ?", old.id)
+                        try store.run("DELETE FROM support WHERE file = ?", old.id)
+                        // Tags stay, and are noted again with the new size and date.
+                        try store.run("UPDATE change SET saved = 0 WHERE file = ?", old.id)
                         try store.run("UPDATE file SET bytes = ?, date = ?, hash = NULL, done = 0, gone = 0, problem = NULL WHERE id = ?", bytes, date, old.id)
                     }
                 }
@@ -54,9 +61,15 @@ struct FootageIndexer: Sendable {
             try add(url, volume, place, kind, bytes, date)
         }
         // A drive that was pulled out in the middle looks like a folder with fewer files.
-        guard !broken, files.fileExists(atPath: root.path) else { return }
+        guard !broken, files.fileExists(atPath: root.path) else { return .init() }
         // Unless it was found at a new place meanwhile.
         for (place, left) in known where !left.gone { try store.run("UPDATE file SET gone = 1 WHERE id = ? AND path = ?", left.id, place) }
+        var report = FootageSupport.Report()
+        for folder in Set(try store.rows("SELECT path FROM file f WHERE gone = 0 AND \(FootageStore.inside)", [volume.id, path, path, path]) { ($0.text(0)! as NSString).deletingLastPathComponent }).sorted() {
+            // One folder that cannot be read is no reason to stop: its footage is read instead.
+            try? support.sync(volume, folder, write: false, &report)
+        }
+        return report
     }
 
     /// A file at a new place: moved here, a copy of a known one, or new.
@@ -66,6 +79,7 @@ struct FootageIndexer: Sendable {
         let mounted = twins.isEmpty ? [:] : Volume.connected()
         if let moved = twins.first(where: { twin in mounted[twin.volume].map { !FileManager.default.fileExists(atPath: $0.root.appending(path: twin.path).path) } ?? false }) {
             try store.run("UPDATE file SET volume = ?, path = ?, date = ?, gone = 0 WHERE id = ?", volume.id, path, date, moved.id)
+            if moved.volume == volume.id { support.moved(moved.id, from: moved.path, to: path, on: volume) } else { try store.run("DELETE FROM support WHERE file = ?", moved.id) }
             return
         }
         try store.together {
@@ -97,7 +111,7 @@ struct FootageIndexer: Sendable {
 
     // MARK: Looking
 
-    private struct Moment { var start, end, at: Double; var smile = 0; var laugh = 0.0; var vector: Data?; var jpeg: Data? }
+    struct Moment { var start, end, at: Double; var smile = 0; var laugh = 0.0; var vector: Data?; var jpeg: Data? }
     /// Seconds between the pictures that are looked at.
     static let step = 2.0
 
@@ -130,17 +144,8 @@ struct FootageIndexer: Sendable {
             }
         }
         try Task.checkCancellation()
-        try store.together {
-            // Words stay: they do not come from the model, and a changed file has lost them in `scan`.
-            try store.run("DELETE FROM moment WHERE file = ?", id)
-            for m in moments {
-                try store.run("INSERT INTO moment (file, start, end, at, smile, laugh, vector) VALUES (?, ?, ?, ?, ?, ?, ?)", id, m.start, m.end, m.at, m.smile, m.laugh, m.vector)
-                if let jpeg = m.jpeg { try store.run("INSERT INTO picture VALUES (?, ?)", store.lastID, jpeg) }
-            }
-            for s in said { try store.run("INSERT INTO said VALUES (?, ?, ?, ?)", id, s.0, s.1, s.2) }
-            try store.run("UPDATE file SET hash = ?, seconds = ?, fps = ?, width = ?, height = ?, camera = ?, profile = ?, taken = ?, speech = ?, done = 1, problem = NULL, model = ? WHERE id = ?",
-                          file.hash, file.seconds, file.fps, file.width, file.height, file.camera, file.profile, file.taken, file.speech, store.model, id)
-        }
+        file.id = id
+        try store.learn(file, moments, said, model: store.model)
     }
 
     private static let exifDate: DateFormatter = {
@@ -272,6 +277,24 @@ struct FootageIndexer: Sendable {
             }
             analyzer.completeAnalysis()
             return (classes.laughs, classes.speech > 0.15 * classes.count)
+        }
+    }
+}
+
+extension FootageStore {
+    /// Takes in what was found in a file. Words stay: they do not come from the model, and a changed file has lost them in `scan`.
+    func learn(_ file: FootageFile, _ moments: [FootageIndexer.Moment], _ said: [(Double, Double, String)], model: String, again: Bool = false) throws {
+        try together {
+            try run("DELETE FROM moment WHERE file = ?", file.id)
+            for m in moments {
+                try run("INSERT INTO moment (file, start, end, at, smile, laugh, vector) VALUES (?, ?, ?, ?, ?, ?, ?)", file.id, m.start, m.end, m.at, m.smile, m.laugh, m.vector)
+                if let jpeg = m.jpeg { try run("INSERT INTO picture VALUES (?, ?)", lastID, jpeg) }
+            }
+            for s in said { try run("INSERT INTO said VALUES (?, ?, ?, ?)", file.id, s.0, s.1, s.2) }
+            try run("UPDATE file SET hash = ?, seconds = ?, fps = ?, width = ?, height = ?, camera = ?, profile = ?, taken = ?, speech = ?, done = ?, problem = NULL, model = ? WHERE id = ?",
+                    file.hash, file.seconds, file.fps, file.width, file.height, file.camera, file.profile, file.taken, file.speech, again ? 3 : 1, model, file.id)
+            // What stands in `.kala` is older now.
+            try run("DELETE FROM support WHERE file = ?", file.id)
         }
     }
 }

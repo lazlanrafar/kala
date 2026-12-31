@@ -14,7 +14,7 @@ Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Statu
 | 4 | [Agent](agent.md) | high | in progress | 2027-01-08 | 2027-02-10 | 6 |
 | 5 | [Style Effects](style-effects.md) | medium | in progress | 2027-01-13 | 2027-02-26 | 6 |
 | 6 | [Footage Library](footage-library.md) | medium | in progress | 2027-01-18 | 2027-03-12 | 7 |
-| 7 | [Archive](archive.md) | high | draft | 2027-03-15 | 2027-04-13 | 3 |
+| 7 | [Archive](archive.md) | high | in progress | 2027-03-15 | 2027-04-13 | 4 |
 | 8 | [AI](ai.md) | medium | draft | 2027-04-14 | 2027-04-30 | 2 |
 | 9 | [Photo](photo.md) | low | draft | 2027-05-03 | 2027-05-07 | 1 |
 

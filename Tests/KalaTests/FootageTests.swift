@@ -403,7 +403,7 @@ struct FootageTests {
         try finish(store, "a.mov", axis: 1)
         let id = Double(try store.rows("SELECT id FROM file") { $0.int(0) }[0])
         let done = try #require(try await FootageTools.call("tag_footage", ["files": [id], "tags": ["pantai"], "collection": "Pantai", "tag": "pantai"], editor, footage))
-        #expect(done.text.contains("no file on disk") && footage.collections.map(\.name) == ["Pantai"])
+        #expect(done.text.contains("No footage file changed") && footage.collections.map(\.name) == ["Pantai"])
         #expect(try store.search(footage.collections[0].filter).count == 1 && FileManager.default.fileExists(atPath: url.path))
         await #expect(throws: AgentError.self) { _ = try await FootageTools.call("tag_footage", ["files": [999999.0], "tags": ["x"]], editor, footage) }
         #expect(try await FootageTools.call("get_project", [:], editor, footage) == nil)

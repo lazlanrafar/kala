@@ -17,7 +17,7 @@ enum FootageTools {
             ])),
         .init(name: "view_footage", label: "Looking at footage", about: "Shows found moments in one picture with their ids.", input: .object([("moments", moments, true)])),
         .init(name: "import_footage", label: "Importing", about: "Adds the files of moments to the library. Returns media ids and source times for add_clips.", input: .object([("moments", moments, true)])),
-        .init(name: "tag_footage", label: "Tagging", about: "Tags files, or saves a search as a collection. Nothing changes on disk.", input: .object([
+        .init(name: "tag_footage", label: "Tagging", about: "Tags files, or saves a search as a collection. No footage changes.", input: .object([
             ("files", .array(.number(1...1e15, ""), 1...500, "File ids"), false), ("tags", .array(.string(""), 1...20, ""), false), ("remove", .bool("Take the tags off"), false),
             ("collection", .string("Name. The next fields are its search"), false), ("words", .string(""), false), ("tag", .string(""), false), ("kind", kind, false), ("speech", .bool(""), false),
         ])),
@@ -180,6 +180,6 @@ enum FootageTools {
         }
         guard !done.isEmpty else { throw AgentError("Nothing to do: give files with tags, or a collection.") }
         done.forEach { editor.agent.messages.append(AgentMessage(role: .action, text: $0)) }
-        return ToolResult(text: done.joined(separator: ". ") + ". Only the library in the app changed, no file on disk.")
+        return ToolResult(text: done.joined(separator: ". ") + ". No footage file changed.")
     }
 }
