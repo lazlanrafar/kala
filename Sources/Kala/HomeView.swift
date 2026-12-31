@@ -59,16 +59,13 @@ struct HomeView: View {
 
     var body: some View {
         let shown = sort.arrange(home.cards ?? [], search: search)
-        HStack(spacing: 0) {
-            sidebar
-            VStack(alignment: .leading, spacing: 22) {
-                createButton
-                bar(shown)
-                content(shown)
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 40)
+        VStack(alignment: .leading, spacing: 22) {
+            createButton
+            bar(shown)
+            content(shown)
         }
+        .padding(.horizontal, 28)
+        .padding(.top, 40)
         .background(alignment: .top) { Color.clear.frame(height: 38).contentShape(.rect).gesture(WindowDragGesture()) }
         .background(Theme.panel)
         .overlay(alignment: .topTrailing) {
@@ -102,19 +99,6 @@ struct HomeView: View {
         .alert("Kala", isPresented: Binding(get: { home.alert != nil }, set: { if !$0 { home.alert = nil } })) {
             Button("OK") {}
         } message: { Text(home.alert ?? "") }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Kala").font(.system(size: 17, weight: .bold)).padding(.leading, 12)
-            Label("Home", systemImage: "house").font(.system(size: 13, weight: .medium))
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 36)
-                .background(Theme.control, in: .rect(cornerRadius: 6))
-            Spacer()
-        }
-        .padding(.horizontal, 14).padding(.top, 52)
-        .frame(width: 190)
-        .background(Theme.window)
     }
 
     private var createButton: some View {
