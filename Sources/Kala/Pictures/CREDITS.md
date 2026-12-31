@@ -12,7 +12,7 @@ Pictures from Wikimedia Commons, all free of rights, made smaller for the pictur
 | garden.jpg | CC0 | File:Rice terraced fields in Ubud.JPG |
 | rice.jpg | Public domain | File:Gunung Kawi Rice Terrace Tampaksiring 1.jpg |
 | shore.jpg | CC0 | File:Surfer catching waves at sunset in Venice Beach, Los Angeles.jpg |
-| street.jpg | CC0 | File:2024 - Photo of the street Koningsstraat and square Nieuwmarkt with Christmas lights by night in Amsterdam city in winter - free image of street photography in The Netherlands by Fons Heijnsbroek.jpg |
+| street.jpg | CC0 | https://commons.wikimedia.org/?curid=164349949 |
 | surf.jpg | CC0 | File:Surfer surfing the wave (Unsplash).jpg |
 | temple.jpg | Public domain | File:Bali-tempel.jpg |
-| wave.jpg | Public domain | File:Nathan Mitchell riding a wave at Gas Chambers Beach, Aguadilla, Puerto Rico.jpg |
+| wave.jpg | Public domain | https://commons.wikimedia.org/?curid=107219915 |

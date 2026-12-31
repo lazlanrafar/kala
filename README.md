@@ -15,13 +15,24 @@
   <img alt="Status: early" src="https://img.shields.io/badge/status-early-yellow">
 </p>
 
-<!-- screenshot: Home -->
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.jpg">
+  <img alt="Home, with recent work from every part of Kala" src="docs/images/home.jpg">
+</picture>
 
 Kala is for people who film, edit and publish on their own. It has a timeline that feels familiar, a photo page with the same colors, and a library that finds footage by what is in it: type "sunset at the beach" or "senang di pantai", and it shows the moment.
 
 It is written in Swift with Apple's own frameworks and nothing else. The app is under 20 MB.
 
 > **Status:** early, version 0.1. Kala has one maintainer. More than 500 tests run against it, but mostly with made-up media, so real cameras and drives will find things they did not. Expect rough edges.
+
+## How it looks
+
+| Studio | Archive | Photo |
+| --- | --- | --- |
+| <img alt="The video editor with a timeline" src="docs/images/editor.jpg"> | <img alt="The footage library with search" src="docs/images/archive.jpg"> | <img alt="A folder of photos, with one edited" src="docs/images/photo.jpg"> |
+
+The pictures show made-up projects with free photos ([sources](Sources/Kala/Pictures/CREDITS.md)).
 
 ## What it does
 
@@ -40,6 +51,11 @@ It is written in Swift with Apple's own frameworks and nothing else. The app is 
 - Search by meaning, in English and Indonesian, also when the drive is not connected
 - Tags, collections, duplicates, and tidying of files after you agree with the list
 - What Kala finds is kept in a hidden `.kala` folder beside the footage, so another Mac need not scan it again
+
+**Home, for finding your way**
+- Recent work from every part in one place, with what still needs you
+- A guide to what Kala can do, by what you want to do, and one search over projects, footage and features (⌘K)
+- Dark, light, or the theme of your Mac
 
 **An agent, when you want one**
 - Say "cut the pauses", and watch it work on your timeline with its own cursor. One undo takes all of it back
