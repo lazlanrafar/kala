@@ -413,6 +413,39 @@ struct TimelineFeelTests {
         #expect(view.performDragOperation(hand) && editor.selected?.text?.string == "a" && editor.selected?.start == 200)
     }
 
+    @Test func theViewGoesAlongWithTheAgent() async throws {
+        let (editor, view, _) = setUp(14)
+        editor.edit { p in p.tracks[0].clips.append(Clip(mediaID: p.media[0].id, start: 5000, duration: 60)) }
+        editor.preview.seek(40)
+        func inView(_ clip: Clip) -> Bool { view.bounds.insetBy(dx: TimelineLayout.header, dy: TimelineLayout.ruler).intersects(layout(editor, view).rect(clip, track: editor.project.locate(clip.id)!.track)) }
+        func act(_ clip: Clip) async throws {
+            editor.agent.status = .working
+            editor.agent.touched = ([clip.id], editor.agent.touched.serial + 1)
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        let far = editor.project.tracks[0].clips.last!, near = editor.project.tracks[0].clips[0]
+        #expect(!inView(far) && !inView(near), "the top track is out of view")
+        view.userIsBusy = { true }
+        let place = view.offset
+        try await act(far)
+        #expect(view.offset == place, "never while the user is at it")
+        view.userIsBusy = { false }
+        try await act(far)
+        #expect(inView(far) && editor.preview.frame == 40, "the playhead stays")
+        try await act(near)
+        #expect(inView(near))
+        // Before the change, with the cursor.
+        editor.agent.pointer = .init(target: .clip(far.id), label: "Trimming")
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(inView(far))
+        editor.followsAgent = false
+        defer { editor.followsAgent = true }
+        let there = view.offset
+        try await act(near)
+        #expect(view.offset == there)
+    }
+
     @Test func playbackLeavesTheViewToTheUser() async throws {
         let films = WindowTests()
         defer { try? FileManager.default.removeItem(at: films.folder) }

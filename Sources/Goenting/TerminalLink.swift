@@ -135,6 +135,7 @@ final class TerminalLink {
 /// The switch, the command and what is going on, behind a button of the agent panel.
 struct TerminalView: View {
     let link: TerminalLink
+    @Bindable var editor: Editor
     @State private var copied = false
 
     var body: some View {
@@ -146,6 +147,7 @@ struct TerminalView: View {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 if link.port != 0 { Button("New Address") { Task { await link.newAddress() } } }
             }
+            Toggle("Follow the agent", isOn: $editor.followsAgent).toggleStyle(.checkbox).help("The timeline and the player go where the agent works. Not while you use the app yourself.")
             if link.isOn {
                 Divider()
                 Text("Run this once in Terminal. Then start claude there and tell it what to edit.")

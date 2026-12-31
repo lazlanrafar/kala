@@ -23,7 +23,7 @@ struct AgentPanel: View {
                     Label("Terminal", systemImage: "terminal").foregroundStyle(session.link.isOn ? Theme.accent : Theme.text).padding(.horizontal, 8).frame(height: 24).contentShape(.rect)
                 }
                 .buttonStyle(.plain).help("Edit this project with Claude Code in Terminal").accessibilityLabel("Edit from Terminal").accessibilityValue(session.link.isOn ? "On" : "Off")
-                .popover(isPresented: $showTerminal, arrowEdge: .bottom) { TerminalView(link: session.link) }
+                .popover(isPresented: $showTerminal, arrowEdge: .bottom) { TerminalView(link: session.link, editor: editor) }
             }
             .padding(.leading, 14).padding(.trailing, 6).frame(height: 46).background(Theme.header)
             if agent.messages.isEmpty { welcome } else { conversation }

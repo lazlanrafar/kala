@@ -121,7 +121,7 @@ struct TerminalLinkTests {
             if on { await session.link.turnOn(); _ = try await call("get_project") }
             let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 0) {
                 AgentPanel(agent: editor.agent, session: session).frame(width: 320, height: 420).background(Theme.panel)
-                TerminalView(link: session.link).background(Color(white: 0.17))
+                TerminalView(link: session.link, editor: editor).background(Color(white: 0.17))
             }.font(.system(size: 12)).foregroundStyle(Theme.text).environment(\.colorScheme, .dark))
             host.appearance = NSAppearance(named: .darkAqua)
             host.frame = CGRect(x: 0, y: 0, width: 660, height: 420)

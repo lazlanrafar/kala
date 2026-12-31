@@ -21,6 +21,10 @@ final class Editor {
     var stick = UserDefaults.standard.string(forKey: "stick").flatMap(Stick.init) ?? .light { didSet { UserDefaults.standard.set(stick.rawValue, forKey: "stick") } }
     /// The trackpad taps when something snaps or reaches its end.
     var haptics = UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true { didSet { UserDefaults.standard.set(haptics, forKey: "haptics") } }
+    /// The timeline and the player go where the agent works, unless the user is busy in the app.
+    var followsAgent = UserDefaults.standard.object(forKey: "followsAgent") as? Bool ?? true { didSet { UserDefaults.standard.set(followsAgent, forKey: "followsAgent") } }
+    /// When the user last clicked, typed or scrolled in the app.
+    @ObservationIgnored var usedAt = Date.distantPast
     var trackSize = UserDefaults.standard.string(forKey: "trackSize").flatMap(TrackSize.init) ?? .medium { didSet { UserDefaults.standard.set(trackSize.rawValue, forKey: "trackSize") } }
     /// Kinds of tracks that share one thin row for now. The main track never does.
     var folded: Set<TrackKind> = []

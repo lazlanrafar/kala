@@ -99,6 +99,7 @@ struct ViewMenu: View {
             Picker("Playhead Stickiness", selection: $editor.stick) { ForEach(Stick.allCases, id: \.self) { Text($0.rawValue) } }
             Toggle("Trackpad Taps", isOn: $editor.haptics)
             Divider()
+            Toggle("Follow the Agent", isOn: $editor.followsAgent)
             Toggle("Agent Panel", isOn: $agentOpen)
             Toggle("Video Scopes", isOn: $scopesOpen)
         }
@@ -205,8 +206,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await session.link.resume() }
         Footage.shared.exporting = { [exporter] in exporter.target != nil }
         if let path = ProcessInfo.processInfo.environment["GOENTING_PROJECT"] { editor.open(URL(filePath: path)) }
-        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [editor] event in
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { [editor] event in
             MainActor.assumeIsolated {
+                editor.usedAt = .now
+                if event.type == .scrollWheel { return false }
                 if event.type == .keyDown { return Self.handle(event, editor, in: NSApp.keyWindow) }
                 editor.press += 1
                 return false

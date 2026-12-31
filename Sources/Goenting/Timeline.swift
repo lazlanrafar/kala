@@ -441,6 +441,8 @@ final class TimelineCanvas: NSView {
         observeProject()
         observePlayhead()
         observeAgent()
+        observeAgentPlace()
+        userIsBusy = { [weak editor] in NSApp.isActive && Date.now.timeIntervalSince(editor?.usedAt ?? .distantPast) < 3 }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Timeline")
@@ -588,8 +590,52 @@ final class TimelineCanvas: NSView {
         }
     }
 
+    /// Whether the user is doing something here right now. Work in another window, such as Terminal, does not count.
+    var userIsBusy: () -> Bool = { false }
+
+    private func observeAgentPlace() {
+        withObservationTracking {
+            _ = (editor.agent.pointer, editor.agent.status)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.observeAgentPlace()
+                if self.editor.agent.status == .idle { return self.leaveAgent() }
+                // The view gets there before the change, like the cursor.
+                switch self.editor.agent.pointer?.target {
+                case .clip(let id), .clipTime(let id, _): self.goAlong([id])
+                default: break
+                }
+            }
+        }
+    }
+
+    /// The moment of the agent's latest change that the player shows. The playhead stays where the user left it.
+    private var shownForAgent: Int?
+
+    /// Brings what the agent works on into view, no further than needed.
+    private func goAlong(_ ids: Set<UUID>, show: Bool = false) {
+        guard editor.followsAgent, drag == nil, !editor.preview.isPlaying, !userIsBusy(),
+              let first = ids.compactMap(editor.project.clip).min(by: { $0.start < $1.start }), let at = editor.project.locate(first.id) else { return }
+        reveal(ids)
+        let r = layout(editor.project).rect(first, track: at.track), top = TimelineLayout.ruler + TimelineLayout.gap, bottom = bounds.height - 14
+        if r.minY < top { offset.y -= top - r.minY + 30 } else if r.maxY > bottom { offset.y += r.maxY - bottom + 30 }
+        if r.minY < top || r.maxY > bottom { refresh() }
+        // Half a second in, a title has flown in.
+        guard show, editor.project.tracks[at.track].kind != .audio else { return }
+        shownForAgent = first.start + min(first.duration / 2, editor.project.rate.nominal / 2)
+        editor.preview.peek(shownForAgent)
+    }
+
+    private func leaveAgent() {
+        guard shownForAgent != nil else { return }
+        shownForAgent = nil
+        editor.preview.peek(nil)
+    }
+
     /// Outlines the clips the agent just changed, for a second.
     private func highlight() {
+        goAlong(editor.agent.touched.clips, show: true)
         placeGlow()
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
