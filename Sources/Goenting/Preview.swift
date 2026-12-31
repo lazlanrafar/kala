@@ -176,6 +176,57 @@ final class Preview {
         }
     }
 
+    // MARK: Edge of a trim
+
+    @ObservationIgnored private var strips: [UUID: AVPlayer] = [:]
+    @ObservationIgnored private var loading: Set<UUID> = []
+    @ObservationIgnored private var wanted: (clip: UUID, frame: Int)?
+    @ObservationIgnored private var showing = false
+
+    /// Shows the first or last frame of a clip while its edge is moved. The clip may already be longer than in the project,
+    /// so it gets a player of its own with the whole file.
+    func showEdge(_ clip: Clip, _ edge: Edge, in project: Project) {
+        guard !isPlaying, let length = project.source(clip), project.trackKind(for: clip) == .video else { return }
+        let into = edge == .leading ? 0 : clip.duration - 1
+        wanted = (clip.id, Int(Double(clip.source(at: into)) / clip.speed))
+        if strips[clip.id] != nil { return seekEdge() }
+        guard loading.insert(clip.id).inserted else { return }
+        let strip = project.strip(clip, at: into, length: max(1, Int(Double(length) / clip.speed))), known = sources
+        Task {
+            defer { loading.remove(clip.id) }
+            guard let cut = try? await Cut(Timing(strip), known: known), wanted != nil else { return }
+            let item = AVPlayerItem(asset: cut.composition)
+            item.seekingWaitsForVideoCompositionRendering = true
+            item.videoComposition = cut.picture(strip)
+            let player = AVPlayer(playerItem: item)
+            player.isMuted = true
+            for _ in 0..<100 where item.status == .unknown { try? await Task.sleep(for: .milliseconds(10)) }
+            guard item.status == .readyToPlay, wanted != nil else { return }
+            strips[clip.id] = player
+            seekEdge()
+        }
+    }
+
+    func hideEdge() {
+        guard wanted != nil || edge != nil else { return }
+        (strips, wanted, edge) = ([:], nil, nil)
+    }
+
+    private func seekEdge() {
+        guard !showing else { return }
+        showing = true
+        Task {
+            var done: (clip: UUID, frame: Int)?
+            while let now = wanted, now.clip != done?.clip || now.frame != done?.frame, let player = strips[now.clip] {
+                await player.seek(to: project.rate.time(now.frame), toleranceBefore: .zero, toleranceAfter: .zero)
+                done = now
+                // Only now, or it would show black first.
+                if wanted != nil, edge !== player { edge = player }
+            }
+            showing = false
+        }
+    }
+
     func togglePlay() { isPlaying ? pause() : play(1) }
 
     private func stop() {
@@ -208,6 +259,31 @@ final class Preview {
 }
 
 extension Project {
+    /// The whole file behind one clip, looking as the clip does `into` frames after its start, with the stills and adjustments over it.
+    /// shortcut: effects that grow over a clip show the amount for the whole file, give them their real length if that is missed.
+    func strip(_ clip: Clip, at into: Int, length: Int) -> Project {
+        func still(_ c: Clip, _ into: Int) -> Clip {
+            var still = c.moved(at: min(max(into, 0), c.duration - 1), rate)
+            still.grade = c.graded(at: into, rate)
+            (still.keys, still.colorKeys, still.motion, still.transition, still.fadeIn, still.fadeOut) = ([], [], nil, nil, 0, 0)
+            (still.start, still.duration) = (0, length)
+            return still
+        }
+        var p = self
+        let now = clip.start + into, home = locate(clip.id)?.track
+        (p.magnet, p.markers) = (false, [])
+        for t in p.tracks.indices {
+            if t == home {
+                var whole = still(clip, into)
+                (whole.sourceIn, whole.volume) = (0, 0)
+                p.tracks[t].clips = [whole]
+            } else {
+                p.tracks[t].clips = t > home ?? 0 ? [] : tracks[t].clips.first { $0.start <= now && now < $0.end && source($0) == nil }.map { [still($0, now - $0.start)] } ?? []
+            }
+        }
+        return p
+    }
+
     /// The same picture for a canvas `scale` times as large.
     func enlarged(by scale: Double) -> Project {
         var p = self

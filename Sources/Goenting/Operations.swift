@@ -487,3 +487,11 @@ extension Project {
         return marker
     }
 }
+
+// TEMP until the keys branch is merged
+extension Project {
+    mutating func duplicate(_ ids: Set<UUID>, lead: UUID, to track: UUID?, start: Int, newTrackAt: Int?) -> Set<UUID> {
+        guard let copy = copy(ids), let first = clip(lead) else { return [] }
+        return paste(copy, at: copy.clips.map(\.start).min()! + start - first.start)
+    }
+}

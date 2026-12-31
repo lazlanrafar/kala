@@ -163,7 +163,10 @@ struct TimelineCanvasTests {
         window.contentView = host
         try await Task.sleep(for: .milliseconds(200))
         let first = try #require(places.timeline)
-        first.scrollWheel(with: NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -500, wheel3: 0)!)!)
+        let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -500, wheel3: 0)!
+        // It would take over a key that is down on the real keyboard, and Command zooms.
+        wheel.flags = []
+        first.scrollWheel(with: NSEvent(cgEvent: wheel)!)
         #expect(first.offset.x == 500)
         for shown in [false, true] {
             host.rootView = Shell(editor: editor, places: places, shown: shown)
