@@ -126,6 +126,25 @@ struct FootageTests {
         #expect(try store.collections().map(\.filter) == [wish])
     }
 
+    /// A file that is read again gets new moments. A search that began before must not stop the app.
+    @Test func searchesWhileFilesAreReadAgain() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = try store()
+        for i in 0..<20 { _ = try write("\(i).mov", "\(i)") }
+        try scan(store, base.appending(path: "raw"))
+        for i in 0..<20 { try finish(store, "\(i).mov", axis: i) }
+        let reading = Task.detached {
+            while !Task.isCancelled {
+                try store.run("UPDATE moment SET id = id + 1000")
+                try? await Task.sleep(for: .microseconds(200))
+            }
+        }
+        let vector = direction(3)
+        for _ in 0..<200 { #expect(try await Task.detached { try store.search(FootageFilter(words: "x"), vectors: [vector]).count }.value == 20) }
+        reading.cancel()
+        try await reading.value
+    }
+
     @Test func findsSimilarMoments() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let footage = Footage(base.appending(path: "home"), download: FootageDownload(folder: base.appending(path: "none"))), store = try footage.open(), editor = Editor()

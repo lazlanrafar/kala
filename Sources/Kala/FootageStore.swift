@@ -346,7 +346,7 @@ final class FootageStore: @unchecked Sendable {
         let fresh = unread ? Dictionary(uniqueKeysWithValues: try rows("SELECT id, date FROM file WHERE done = 0 AND gone = 0") { ($0.int(0), Date(timeIntervalSince1970: $0.number(1))) }) : [:]
         for (id, date) in fresh where files[id]?.taken.timeIntervalSince1970 == 0 { files[id]!.taken = date }
 
-        struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8; var unwanted: Float = 0; var kept: Bool? }
+        struct Seen { var id, file: Int; var start = 0.0, end = 0.0, at = 0.0; var picture: Float; var bonus: Float; var why: UInt8; var unwanted: Float = 0; var kept: Bool? }
         let glad = filter.words.contains(Self.joy)
         var spoken: [Int: [(Double, Double, String)]] = [:], named: Set<Int> = []
         for word in Set(filter.words.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)) where word.count > 3 {
@@ -378,7 +378,7 @@ final class FootageStore: @unchecked Sendable {
                 // The moment itself, those next to it, and copies of its file.
                 if file == hit.file.id { if abs(r.number(7) - hit.at) <= 6 || r.number(4) <= hit.end && r.number(5) >= hit.start { return } } else if let hash = known.hash, hash == hit.file.hash { return }
             }
-            var s = Seen(id: r.int(0), file: file, picture: -1, bonus: 0, why: 0)
+            var s = Seen(id: r.int(0), file: file, start: r.number(4), end: r.number(5), at: r.number(7), picture: -1, bonus: 0, why: 0)
             s.kept = marks[known.hash ?? "\(file)"]?.first { abs($0.at - r.number(7)) < 0.5 }?.keep
             if let kept = filter.kept, kept != s.kept { return }
             let raw = r.bytes(6), readable = raw.count == row.count * 2
@@ -435,7 +435,7 @@ final class FootageStore: @unchecked Sendable {
             let key = files[s.file]!.hash ?? "\(s.file)", mine = taken[key] ?? []
             // All that were kept, when those are asked for.
             guard filter.kept != nil || mine.count < (ranked ? 3 : 1) else { continue }
-            var hit = s.id < 0 ? FootageHit(id: s.id, file: files[s.file]!, start: 0, end: files[s.file]!.seconds > 0 ? files[s.file]!.seconds : 4, at: 0) : try rows("SELECT start, end, at FROM moment WHERE id = ?", [s.id]) { FootageHit(id: s.id, file: files[s.file]!, start: $0.number(0), end: $0.number(1), at: $0.number(2), score: Double(s.bonus)) }[0]
+            var hit = s.id < 0 ? FootageHit(id: s.id, file: files[s.file]!, start: 0, end: files[s.file]!.seconds > 0 ? files[s.file]!.seconds : 4, at: 0) : FootageHit(id: s.id, file: files[s.file]!, start: s.start, end: s.end, at: s.at, score: Double(s.bonus))
             guard mine.allSatisfy({ abs($0.at - hit.at) > (filter.kept == nil ? 6 : 1) }) else { continue }
             hit.kept = s.kept
             if s.why & 1 > 0 { hit.why.append("Smiling") }

@@ -118,7 +118,8 @@ struct FootageIndexer: Sendable {
 
     /// Everything of one file in one visit, so that a drive can sleep afterwards.
     func look(at id: Int, _ url: URL, model: FootageModel, hear: ((URL, Double) async throws -> [(Double, Double, String)])? = nil) async throws {
-        var file = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE id = ?", [id], read: { FootageStore.file($0) })[0]
+        // Its folder may have been taken out of the library a moment ago.
+        guard var file = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE id = ?", [id], read: { FootageStore.file($0) }).first else { return }
         file.hash = try Self.hash(url)
         var moments: [Moment] = [], said: [(Double, Double, String)] = []
         file.taken = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
