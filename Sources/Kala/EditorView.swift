@@ -52,6 +52,7 @@ struct EditorView: View {
         .tint(Theme.accent)
         .overlay { AgentCursor(editor: editor, places: places).allowsHitTesting(false) }
         .overlay(alignment: .topTrailing) { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) }
+        .onChange(of: editor.agent.question != nil) { _, asks in if asks { agentOpen = true } }
         .coordinateSpace(.named("editor"))
         .frame(minWidth: Self.columns + (agentOpen ? 288 : 12), minHeight: 680)
         .ignoresSafeArea()

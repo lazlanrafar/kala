@@ -152,7 +152,7 @@ final class AgentSession {
         (call, writing) = (nil, nil)
         for work in working.values { work.cancel() }
         let state = editor.agent
-        (state.status, state.pointer) = (.idle, nil)
+        (state.status, state.pointer, state.question) = (.idle, nil, nil)
         if let problem { state.messages.append(AgentMessage(role: .error, text: problem)) }
     }
 

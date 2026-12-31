@@ -365,6 +365,118 @@ struct AgentServerTests {
     }
 }
 
+/// A plain picture, enough to look at.
+func plainPicture(in folder: URL) throws -> Media {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appending(path: "still.png"), image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+                                                                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    try #require(image.representation(using: .png, properties: [:])).write(to: url)
+    return Media(url: url, kind: .image, width: 64, height: 36)
+}
+
+/// No picture goes to the agent before the user says yes.
+@MainActor
+struct AgentPictureTests {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "pictures-\(UUID().uuidString)")
+    let editor: Editor, tools: AgentTools
+    /// Each tool that can show something, with a call that works.
+    let views: [(name: String, input: [String: Any])]
+
+    init() throws {
+        editor = Editor(file: folder.appending(path: "p.json"))
+        let still = try plainPicture(in: folder), footage = Footage(folder.appending(path: "home")), jpeg = Data([1, 2, 3])
+        let store = try footage.open()
+        try store.run("INSERT INTO file (volume, path, bytes, date, kind) VALUES ('away', 'still.png', 5, 0, 'image')")
+        try store.run("INSERT INTO moment (file, start, end, at) VALUES (?, 0, 0, 0)", store.lastID)
+        let moment = store.lastID
+        try store.run("INSERT INTO picture VALUES (?, ?)", moment, Data(contentsOf: still.url))
+        let color = ColorStats(black: 0, mid: 0.3, white: 0.6, saturation: 0.4, shadowCb: 0, shadowCr: 0, highlightCb: 0, highlightCr: 0)
+        let style = try #require(StyleProfile(MediaAnalysis(seconds: 5, picture: PictureProfile(step: 0.04, covered: 5, spans: [Span(start: 0, end: 5)],
+            shots: [Shot(start: 0, end: 5, motion: 0, luma: 0.5)], color: color, aspect: 1.8, blacks: [], flashes: 0))))
+        editor.edit {
+            $0.media = [still]
+            $0.tracks[0].clips = [Clip(mediaID: still.id, duration: 60)]
+            $0.reference = Reference(name: "r", source: "s", style: style, pictures: .init(sheets: [.init(title: "Opening", jpeg: jpeg)]), missing: [])
+        }
+        tools = AgentTools(editor: editor, footage: footage)
+        views = [("view_source", ["media": still.id.short]), ("view_timeline", ["times": [0.5]]), ("view_footage", ["moments": [Double(moment)]]), ("view_reference", [:])]
+    }
+
+    private func asked() async throws {
+        for _ in 0..<500 where editor.agent.question == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(editor.agent.question != nil)
+    }
+
+    @Test func nothingLeavesWithoutAYes() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        tools.patience = 0
+        for (access, words) in [(PictureAccess.unasked, "not answered yet"), (.denied, "off for this project"), (.allowed, "")] {
+            if access != .unasked { editor.setAgentPictures(access) }
+            for view in views {
+                let r = await tools.call(view.name, view.input)
+                #expect(!r.failed && (r.jpeg != nil) == (access == .allowed) && r.text.contains("left out") == (access != .allowed), "\(view.name) \(access): \(r.text)")
+                #expect((words.isEmpty || r.text.contains(words)) && (view.name != "view_reference" || r.text.contains("cuts_per_minute")), "\(r.text)")
+            }
+            #expect((editor.agent.question != nil) == (access == .unasked))
+        }
+    }
+
+    @Test func oneQuestionForAllThatWait() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let calls = views.map { view in Task { await tools.call(view.name, view.input) } }
+        try await asked()
+        let since = editor.agent.question
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(editor.agent.question == since)
+        editor.setAgentPictures(.allowed)
+        for call in calls { #expect(await call.value.jpeg != nil) }
+        #expect(await tools.call("view_timeline", ["times": [0.5]]).jpeg != nil && editor.agent.question == nil, "and never again")
+        // A call that would fail anyway asks nothing.
+        editor.setAgentPictures(.unasked)
+        #expect(await tools.call("view_timeline", ["times": [99.0]]).failed && editor.agent.question == nil)
+    }
+
+    @Test func aStopAndAnotherProjectEndTheWait() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stopped = Task { await tools.call("view_timeline", ["times": [0.5]]) }
+        try await asked()
+        stopped.cancel()
+        #expect(await stopped.value.jpeg == nil && editor.project.agentPictures == .unasked)
+        let waiting = Task { await tools.call("view_timeline", ["times": [0.5]]) }
+        try await Task.sleep(for: .milliseconds(300))
+        // A yes in the next project is not one for this picture.
+        editor.open(folder.appending(path: "other.json"))
+        editor.setAgentPictures(.allowed)
+        #expect(await waiting.value.jpeg == nil)
+    }
+
+    @Test func theAnswerIsSavedAndStaysOutOfUndo() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(try JSONDecoder().decode(Project.self, from: Data("{}".utf8)).agentPictures == .unasked)
+        #expect(Project().agentPictures == .unasked)
+        let file = try #require(editor.file), clip = editor.project.tracks[0].clips[0].id
+        editor.turn = 1
+        try editor.agentEdit { $0.remove([clip]) }
+        editor.undo()
+        let name = editor.undoName
+        editor.setAgentPictures(.denied)
+        #expect(editor.undoName == name && editor.canRedo)
+        editor.redo()
+        #expect(editor.project.agentPictures == .denied && editor.project.clip(clip) == nil)
+        editor.setAgentPictures(.allowed)
+        editor.undoTurn()
+        #expect(editor.project.agentPictures == .allowed && editor.project.clip(clip) != nil)
+        editor.setAgentPictures(.denied)
+        while editor.canUndo { editor.undo() }
+        #expect(editor.project.agentPictures == .denied)
+        editor.close()
+        editor.open(file)
+        #expect(editor.project.agentPictures == .denied)
+        editor.restore(try #require(Version.all(of: file).first { (try? ProjectStore(folder: folder).read($0.url).agentPictures) != .denied }))
+        #expect(editor.project.agentPictures == .denied, "an older version has an older answer")
+    }
+}
+
 /// Runs the session against a small script that speaks the same protocol as Claude Code.
 @Suite(.serialized) @MainActor
 struct AgentSessionTests {

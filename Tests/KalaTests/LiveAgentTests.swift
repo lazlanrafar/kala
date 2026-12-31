@@ -20,6 +20,7 @@ struct LiveAgentTests {
         let editor = Editor(file: folder.appending(path: "p.json"))
         Reverser.shared.folder = folder.appending(path: "reversed")
         for media in await editor.importFiles(["jalan_kota.mp4", "pantai.mp4"].map { folder.appending(path: $0) }) { editor.add(media) }
+        editor.setAgentPictures(.allowed)
         let session = AgentSession(editor: editor), start = Date()
         session.send("Tolong: freeze jalan_kota di detik 3 selama 1 detik, kasih transisi whip pan masuk ke pantai, balik clip pantai jadi mundur, crop pantai 10% di kiri dan kanan, lalu bikin semuanya hitam putih pakai adjustment layer.")
         while editor.agent.status != .idle, Date().timeIntervalSince(start) < 200 { try await Task.sleep(for: .milliseconds(200)) }
@@ -41,6 +42,7 @@ struct LiveAgentTests {
         UserDefaults.standard.register(defaults: ["claudeConfigDir": ProcessInfo.processInfo.environment["KALA_AGENT"]!])
         let editor = Editor(file: FileManager.default.temporaryDirectory.appending(path: "live-\(UUID().uuidString).json"))
         editor.addText(TextStyle(string: "Bali", size: 200))
+        editor.setAgentPictures(.allowed)
         let session = AgentSession(editor: editor), start = Date(), id = editor.project.tracks[0].clips[0].id
         session.send("Buat teks Bali masuk dari kiri dalam 0,5 detik, diam di tengah sampai detik 2, lalu keluar ke kanan sambil membesar jadi 2x sampai akhir. Pakai keyframe.")
         while editor.agent.status != .idle, Date().timeIntervalSince(start) < 120 { try await Task.sleep(for: .milliseconds(200)) }
@@ -57,6 +59,7 @@ struct LiveAgentTests {
         let media = ["kiri", "kanan"].map { Media(url: URL(filePath: "/\($0).mov"), kind: .video, seconds: 20, width: 1920, height: 1080) }
         let left = Clip(mediaID: media[0].id, duration: 120), right = Clip(mediaID: media[1].id, duration: 120)
         editor.edit { $0.media = media; $0.tracks[0].clips = [left]; $0.tracks.insert(Track(kind: .video, clips: [right]), at: 0) }
+        editor.setAgentPictures(.allowed)
         let session = AgentSession(editor: editor), start = Date()
         session.send("Jadikan dua clip ini split screen, sudutnya agak membulat, dan warna clip kiri berubah perlahan dari normal jadi hitam putih dari detik 1 sampai detik 3. Jangan lihat frame, filenya kosong.")
         while editor.agent.status != .idle, Date().timeIntervalSince(start) < 60 { try await Task.sleep(for: .milliseconds(200)) }
@@ -79,6 +82,7 @@ struct LiveAgentTests {
         editor.add(media)
         editor.addText(TextStyle(string: "judul lama", size: 100))
         editor.updateTrack(editor.project.tracks[0].id) { $0.name = "Dompet" }
+        editor.setAgentPictures(.allowed)
         let session = AgentSession(editor: editor, folder: folder.appending(path: "a folder"))
         defer { session.link.close() }
         await session.link.turnOn()
