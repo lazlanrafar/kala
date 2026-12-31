@@ -295,11 +295,11 @@ struct TidyView: View {
     var body: some View {
         let plan = footage.plan(request, folders, names), ready = plan.ready, stuck = plan.moves.filter { $0.problem != nil }
         VStack(alignment: .leading, spacing: 12) {
-            Text(request.plan == nil ? "Tidy Files" : "The agent suggests new places").font(.headline)
+            Text(request.plan == nil ? "Tidy Files" : "The agent suggests new places").font(.system(size: 17, weight: .semibold))
             if request.plan == nil {
-                HStack {
-                    Picker("Folders", selection: $folders) { ForEach(TidyPlan.Folders.allCases, id: \.self) { Text($0.rawValue) } }.fixedSize()
-                    Picker("Names", selection: $names) { ForEach(TidyPlan.Names.allCases, id: \.self) { Text($0.rawValue) } }.fixedSize()
+                HStack(spacing: 16) {
+                    Choice(name: "Folders", value: $folders, options: TidyPlan.Folders.allCases.map { ($0.rawValue, $0) })
+                    Choice(name: "Names", value: $names, options: TidyPlan.Names.allCases.map { ($0.rawValue, $0) })
                 }
             }
             ScrollView {
@@ -309,20 +309,20 @@ struct TidyView: View {
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: 320).background(Theme.control, in: .rect(cornerRadius: 5))
+            .frame(height: 320).background(Theme.header, in: .rect(cornerRadius: Theme.rPanel))
             Text("Files are moved and renamed on their own drive, together with notes and subtitles of the same name. Nothing is copied, deleted or written over. Other programs that use these files will have to find them again; projects of this app do so with Find Files.")
                 .foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             if let note { Text(note).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Button("Undo Last Tidying") { run { await footage.undoTidying(editor) } }.disabled(footage.mover?.runs().contains { !$0.undone } != true)
+                Button("Undo Last Tidying") { run { await footage.undoTidying(editor) } }.buttonStyle(.bare).disabled(footage.mover?.runs().contains { !$0.undone } != true)
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
-                Button(note == nil ? "Cancel" : "Close", role: .cancel) { footage.tidying = nil }.keyboardShortcut(.cancelAction)
-                if note == nil { Button("Move \(ready.count) File\(ready.count == 1 ? "" : "s")") { run { await footage.carryOut(plan, editor) } }.disabled(ready.isEmpty) }
+                Button(note == nil ? "Cancel" : "Close", role: .cancel) { footage.tidying = nil }.buttonStyle(.quiet).keyboardShortcut(.cancelAction)
+                if note == nil { Button("Move \(ready.count) File\(ready.count == 1 ? "" : "s")") { run { await footage.carryOut(plan, editor) } }.buttonStyle(.main).disabled(ready.isEmpty) }
             }
             .disabled(working)
         }
-        .padding(20).frame(width: 680).interactiveDismissDisabled(working)
+        .padding(24).frame(width: 680).sheetStyle().interactiveDismissDisabled(working)
     }
 
     private func run(_ work: @escaping () async -> String) {
@@ -333,8 +333,8 @@ struct TidyView: View {
     private func row(_ from: String, _ to: String, problem: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(from).lineLimit(1).truncationMode(.head).foregroundStyle(Theme.dim)
-            Text(problem ?? to).lineLimit(1).truncationMode(.head).foregroundStyle(problem == nil ? Theme.text : .orange)
+            Text(problem ?? to).lineLimit(1).truncationMode(.head).foregroundStyle(problem == nil ? Theme.text : Theme.warn)
         }
-        .font(.system(size: 11)).accessibilityElement(children: .combine)
+        .font(.system(size: 12)).accessibilityElement(children: .combine)
     }
 }

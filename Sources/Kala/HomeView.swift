@@ -95,7 +95,7 @@ struct HomeView: View {
                         }
                         .padding([.horizontal, .top], 24)
                     case .photo: PhotoHome()
-                    case .archive: ArchiveHome()
+                    case .archive: ArchiveHome(projects: home.cards ?? [])
                     case .ai: AIHome()
                     case .guide: GuideHome()
                     }
