@@ -19,7 +19,7 @@ struct AppLayers: ViewModifier {
     }
 
     private struct Look: ViewModifier {
-        func body(content: Content) -> some View { content.font(.system(size: 13)).foregroundStyle(Theme.text).tint(Theme.accent) }
+        func body(content: Content) -> some View { content.font(.system(size: 13)).foregroundStyle(Theme.text).accentTint() }
     }
 }
 

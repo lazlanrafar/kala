@@ -250,7 +250,7 @@ struct SuggestionTests {
     // MARK: Pictures
 
     private func shot(_ view: some View, _ name: String, _ width: Double, _ height: Double) async throws {
-        let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+        let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: true)
         (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, host)
         WindowTests.windows.append(window)

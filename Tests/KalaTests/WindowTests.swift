@@ -38,7 +38,7 @@ struct WindowTests {
     }
 
     func window(_ editor: Editor, _ width: Double, _ height: Double = 800) -> NSView {
-        let view = NSHostingView(rootView: EditorView(editor: editor, exporter: Exporter(), session: AgentSession(editor: editor), home: {}).environment(\.colorScheme, .dark))
+        let view = NSHostingView(rootView: EditorView(editor: editor, exporter: Exporter(), session: AgentSession(editor: editor), home: {}))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
@@ -65,10 +65,19 @@ struct WindowTests {
         #expect(value == 5)
     }
 
-    func save(_ view: NSView, _ name: String) throws {
-        let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-        view.cacheDisplay(in: view.bounds, to: image)
-        try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: ProcessInfo.processInfo.environment["KALA_RENDER"]!).appending(path: name + ".png"))
+    /// Writes the view in both themes, as `name` and `name-light`. All pictures of the interface that a person looks at are made here.
+    func save(_ view: NSView, _ name: String, to folder: URL? = nil) throws {
+        let owner: any NSAppearanceCustomization = view.window ?? view, old = owner.appearance
+        defer { owner.appearance = old }
+        for (theme, look) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+            owner.appearance = NSAppearance(named: look)
+            // SwiftUI draws again in the next turn of the run loop.
+            RunLoop.main.run(until: .now + 0.2)
+            view.layoutSubtreeIfNeeded()
+            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(to: (folder ?? URL(filePath: ProcessInfo.processInfo.environment["KALA_RENDER"]!)).appending(path: name + theme + ".png"))
+        }
     }
 
     @Test func aDoubleClickOnTheBarZoomsTheWindow() throws {
@@ -98,7 +107,7 @@ struct WindowTests {
         editor.edit { $0 = p }
         let main = p.tracks[p.mainIndex].clips[0].id, text = p.tracks[0].clips[0].id, sound = p.tracks.last!.clips[0].id
         func shot(_ view: some View, _ name: String, _ width: Double, _ height: Double) async throws {
-            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: true)
             window.appearance = NSAppearance(named: .darkAqua)
             window.isReleasedWhenClosed = false

@@ -23,6 +23,7 @@ This page records the choices that were made, the reasons for them, and what sti
 | 15 | Keep and Not This apply to every search. Not This moves a moment down to the end; it does not remove it | A moment that is wrong for one search can be right for another | There is no separate judgment per sentence. The Marked filter shows both |
 | 16 | Exports are recorded on this Mac, outside the project file | A card can say whether a video is finished, and an export does not count as an edit | Projects from before the record and exports from another Mac have no state. A damaged record starts again |
 | 17 | Closing a project goes back to the page it was opened from | Whoever continues from Home wants to be on Home again, not in Studio | The button in the editor carries the name of that page |
+| 18 | Kala has three themes: Dark, Light and Match System. Dark is the default | Pictures and colour are easier to judge on a dark ground, and the app always was dark. A light one is easier to read in a bright room | Every new colour needs a value for both themes. The player, scopes and crop view stay dark in both |
 
 The evidence for decisions 1 to 6 is in the research notes of the maintainer (not in this repository).
 

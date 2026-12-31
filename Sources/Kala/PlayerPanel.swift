@@ -42,10 +42,12 @@ struct PlayerPanel: View {
             }
             .overlay(alignment: .top) {
                 if let problem = editor.preview.problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").padding(8)
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.white).padding(8)
                         .background(.black.opacity(0.75), in: .rect(cornerRadius: 5)).padding(16)
                 }
             }
+            // Colours are judged on it, so it is dark in both themes.
+            .background(Theme.stage)
             .clipped()
             controls
         }
@@ -109,7 +111,7 @@ struct Timecode: View {
         HStack(spacing: 6) {
             if typed != nil {
                 TextField("Go to time", text: Binding(get: { typed ?? "" }, set: { if typed != nil { (typed, wrong) = ($0, false) } }))
-                    .textFieldStyle(.plain).foregroundStyle(wrong ? .red : Theme.accent).focused($focused)
+                    .textFieldStyle(.plain).foregroundStyle(wrong ? Theme.bad : Theme.accent).focused($focused)
                     .padding(.horizontal, 4).frame(width: 84, height: 22).background(Theme.control, in: .rect(cornerRadius: 4))
                     .onSubmit(go).onExitCommand { typed = nil }
                     .onAppear { focused = true }
@@ -196,7 +198,7 @@ private struct TransformBox: View {
                 let ratio = canvas.width / editor.project.ratio.size.width
                 // The lines on the edges of the canvas stay inside it.
                 let at = line.upright ? min(max(canvas.width / 2 + line.at * ratio, 1), canvas.width - 1) : min(max(canvas.height / 2 - line.at * ratio, 1), canvas.height - 1)
-                Theme.accent.frame(width: line.upright ? 2 : canvas.width, height: line.upright ? canvas.height : 2)
+                Theme.bright.frame(width: line.upright ? 2 : canvas.width, height: line.upright ? canvas.height : 2)
                     .position(line.upright ? CGPoint(x: at, y: canvas.height / 2) : CGPoint(x: canvas.width / 2, y: at))
             }
         }
@@ -210,7 +212,7 @@ private struct TransformBox: View {
     }
 
     @ViewBuilder private func outline(_ box: PictureBox, end: Bool, name: String?, handles: Bool) -> some View {
-        let color = end ? Theme.accent : .white
+        let color = end ? Theme.bright : .white
         Rectangle().strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: end ? [6, 4] : []))
             .overlay(alignment: end ? .topTrailing : .topLeading) {
                 if let name { Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 5).background(color) }
@@ -221,7 +223,7 @@ private struct TransformBox: View {
             Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .bold)).foregroundStyle(.black).frame(width: 18, height: 18).background(color, in: .circle)
                 .shadow(color: .black.opacity(0.5), radius: 1.5).position(box.knob(canvas, below: end))
             if !end, let angle = guides.angle {
-                Text("\(angle.formatted(.number.precision(.fractionLength(0...1))))°").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                Text("\(angle.formatted(.number.precision(.fractionLength(0...1))))°").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.75), in: .rect(cornerRadius: 4)).position(box.centre)
             }
         }
@@ -263,7 +265,7 @@ private struct ScribbleRing: View {
                 .concatenating(CGAffineTransform(scaleX: area.width / editor.project.ratio.size.width, y: -area.height / editor.project.ratio.size.height))
                 .concatenating(CGAffineTransform(translationX: 0, y: area.height))
             let centre = effect.place(at: seconds).centre.applying(onView)
-            Circle().strokeBorder(Theme.accent, lineWidth: 3).background(Circle().fill(.black.opacity(0.25))).frame(width: 30, height: 30).contentShape(.circle)
+            Circle().strokeBorder(Theme.bright, lineWidth: 3).background(Circle().fill(.black.opacity(0.25))).frame(width: 30, height: 30).contentShape(.circle)
                 .pointerStyle(origin == nil ? .grabIdle : .grabActive)
                 .gesture(DragGesture(coordinateSpace: .named("canvas"))
                     .onChanged { drag in

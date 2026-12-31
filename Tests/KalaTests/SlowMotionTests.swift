@@ -356,7 +356,7 @@ final class SlowMotionTests {
         var broken = media
         broken.url = bad
         func shot(_ name: String) async throws {
-            let host = NSHostingView(rootView: Inspector(editor: editor, tab: "Speed").modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: Inspector(editor: editor, tab: "Speed").modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             window.appearance = NSAppearance(named: .darkAqua)
             window.isReleasedWhenClosed = false

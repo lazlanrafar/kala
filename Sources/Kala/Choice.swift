@@ -26,7 +26,7 @@ struct MenuFace: View {
 extension View {
     func faceMenu() -> some View { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link) }
     /// The ground and the text of a sheet: a sheet takes neither from its page.
-    func sheetStyle() -> some View { background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 13)).tint(Theme.accent) }
+    func sheetStyle() -> some View { background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 13)).accentTint() }
 }
 
 /// One of several in a form: what is chosen, in a field that opens the others.

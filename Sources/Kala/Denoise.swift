@@ -121,10 +121,10 @@ struct NoiseSection: View {
 
     var body: some View {
         Text("Reduce Noise").fontWeight(.semibold)
-        Picker("Reduce Noise", selection: Binding(get: { clips.differ(\.denoise) ? nil : clips[0].denoise ?? 0 }, set: { set($0) })) {
-            ForEach(Self.steps, id: \.strength) { Text($0.name).tag(Double?.some($0.strength)) }
+        Segments(label: "Reduce Noise", values: Self.steps.map { Double?.some($0.strength) }, chosen: Binding(get: { clips.differ(\.denoise) ? nil : clips[0].denoise ?? 0 }, set: { set($0) }), height: 20) { strength in
+            Self.steps.first { $0.strength == strength }?.name ?? ""
         }
-        .pickerStyle(.segmented).labelsHidden().help("Lower the grain of dark footage")
+        .help("Lower the grain of dark footage")
         if clips.differ(\.denoise) { Text("These clips have different settings.").foregroundStyle(Theme.dim) }
         PictureProgress(editor: editor, clips: clips) { set(0) }
     }

@@ -92,10 +92,7 @@ struct BeatSection: View {
             let tempo = clips.differ(\.beats?.tempo) ? nil : clips[0].beats?.tempo
             HStack {
                 RowName("Tempo") { set(.normal) }
-                Picker("Tempo", selection: Binding(get: { tempo }, set: { if let new = $0 { set(new) } })) {
-                    ForEach(Beats.Tempo.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(Beats.Tempo?.some($0)) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
+                Segments(label: "Tempo", values: Beats.Tempo.allCases.map(Optional.some), chosen: Binding(get: { tempo }, set: { if let new = $0 { set(new) } }), height: 20) { $0?.rawValue.capitalized ?? "" }
             }
             HStack {
                 RowName("Shift") { editor.updateSelection("beat-shift") { $0.beats?.shift = 0 } }

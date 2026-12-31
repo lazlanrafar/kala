@@ -5,25 +5,30 @@ struct KalaButtonStyle: PrimitiveButtonStyle {
     enum Kind { case main, quiet, plain, link }
     let kind: Kind
     var height = 32.0
+    /// What it opens is open: the ground stays.
+    var lit = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let on = hovering && enabled
+        // Switched off, the main button looks like the others: its dark label on a pale accent could not be read.
+        let on = hovering && enabled, kind = self.kind == .main && !enabled ? .quiet : self.kind
         Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label.labelStyle(KalaLabelStyle()).fontWeight(kind == .main ? .semibold : .medium).lineLimit(1)
+            configuration.label.labelStyle(KalaLabelStyle()).fontWeight(self.kind == .main ? .semibold : .medium).lineLimit(1)
                 .underline(kind == .link && on)
                 .foregroundStyle(kind == .main ? Theme.onAccent : kind == .link ? Theme.accent : Theme.text)
                 .padding(.horizontal, kind == .link ? 0 : kind == .plain ? 8 : 12).frame(height: kind == .link ? nil : height)
-                .background(kind == .main ? (on ? Theme.accentHover : Theme.accent) : kind == .quiet ? (on ? Theme.hover : Theme.control) : kind == .plain && on ? Theme.control : .clear, in: .rect(cornerRadius: Theme.rControl))
+                .background(kind == .main ? (on ? Theme.accentHover : Theme.accent) : kind == .quiet ? (on ? Theme.hover : Theme.control) : kind == .plain && (on || lit) ? Theme.lit : .clear, in: .rect(cornerRadius: Theme.rControl))
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain).pointerStyle(enabled ? .link : nil).opacity(enabled ? 1 : 0.45).onHover { hovering = $0 }
+        .buttonStyle(.plain).pointerStyle(enabled ? .link : nil).onHover { hovering = $0 }
     }
 }
 extension PrimitiveButtonStyle where Self == KalaButtonStyle {
     static var main: KalaButtonStyle { KalaButtonStyle(kind: .main) }
     static var quiet: KalaButtonStyle { KalaButtonStyle(kind: .quiet) }
+    /// For panels and popovers, where room is short.
+    static var small: KalaButtonStyle { KalaButtonStyle(kind: .quiet, height: 24) }
     /// Without a ground until the pointer is on it, for bars.
     static var bare: KalaButtonStyle { KalaButtonStyle(kind: .plain) }
     static var textLink: KalaButtonStyle { KalaButtonStyle(kind: .link) }
@@ -69,6 +74,7 @@ struct Segments<Value: Hashable>: View {
     let label: String
     let values: [Value]
     @Binding var chosen: Value
+    var height = 26.0
     var icon: ((Value) -> String)?
     let name: (Value) -> String
 
@@ -77,7 +83,7 @@ struct Segments<Value: Hashable>: View {
             ForEach(values, id: \.self) { value in
                 Button { chosen = value } label: {
                     Group { if let icon { Image(systemName: icon(value)) } else { Text(name(value)) } }
-                        .foregroundStyle(chosen == value ? Theme.text : Theme.dim).padding(.horizontal, 11).frame(height: 26)
+                        .foregroundStyle(chosen == value ? Theme.text : Theme.dim).padding(.horizontal, 11).frame(height: height)
                         .background { if chosen == value { RoundedRectangle(cornerRadius: 4).fill(Theme.raised).shadow(color: .black.opacity(0.15), radius: 1, y: 1) } }
                         .contentShape(.rect)
                 }

@@ -38,7 +38,7 @@ struct EditorView: View {
         .background(Theme.window)
         .foregroundStyle(Theme.text)
         .font(.system(size: 12))
-        .tint(Theme.accent)
+        .accentTint()
         .overlay { AgentCursor(editor: editor, places: places).allowsHitTesting(false) }
         .overlay(alignment: .topTrailing) { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) }
         .onChange(of: editor.agent.question != nil) { _, asks in if asks { agentOpen = true } }
@@ -52,7 +52,7 @@ struct EditorView: View {
             VStack(spacing: 14) {
                 Text("Reversing \(Int((Reverser.shared.progress ?? 0) * 100))%").font(.headline).monospacedDigit()
                 ProgressView(value: Reverser.shared.progress ?? 0).frame(width: 280)
-                Button("Cancel", role: .cancel) { Reverser.shared.cancel() }.keyboardShortcut(.cancelAction)
+                Button("Cancel", role: .cancel) { Reverser.shared.cancel() }.keyboardShortcut(.cancelAction).buttonStyle(.quiet)
             }
             .padding(24)
             .interactiveDismissDisabled()
@@ -136,7 +136,7 @@ extension Editor {
 
 struct PanelStyle: ViewModifier {
     func body(content: Content) -> some View {
-        content.frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel).clipShape(.rect(cornerRadius: 6))
+        content.buttonStyle(.small).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel).clipShape(.rect(cornerRadius: 6))
     }
 }
 
@@ -219,7 +219,7 @@ private struct TopBar: View {
                     .onChange(of: editor.place, initial: true) { if editor.place == .versions { editor.place = nil; Task { showVersions = true } } }
                 }
                 Spacer()
-                Button { agentOpen.toggle() } label: { Label("Agent", systemImage: "sparkles") }.buttonStyle(KalaButtonStyle(kind: agentOpen ? .quiet : .plain, height: 26))
+                Button { agentOpen.toggle() } label: { Label("Agent", systemImage: "sparkles") }.buttonStyle(KalaButtonStyle(kind: .plain, height: 26, lit: agentOpen))
                     .help(agentOpen ? "Close the agent" : "Open the agent").accessibilityAddTraits(agentOpen ? .isSelected : [])
                 Button { showShortcuts = true } label: { Label("Shortcuts", systemImage: "keyboard") }.buttonStyle(KalaButtonStyle(kind: .plain, height: 26))
                     .popover(isPresented: $showShortcuts, arrowEdge: .bottom) {

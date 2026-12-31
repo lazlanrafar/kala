@@ -99,7 +99,7 @@ final class ExportTests {
         await home.reload()
         func shot(_ name: String) async throws {
             for (kind, view) in [("editor", AnyView(EditorView(editor: editor, exporter: exporter, session: AgentSession(editor: editor), home: {}))), ("home", AnyView(HomeView(home: home, exporter: exporter)))] {
-                let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark)), area = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1124, height: 680), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+                let host = NSHostingView(rootView: view), area = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1124, height: 680), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
                 (area.appearance, area.isReleasedWhenClosed, area.contentView) = (NSAppearance(named: .darkAqua), false, host)
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(300))

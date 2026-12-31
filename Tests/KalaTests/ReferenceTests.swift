@@ -177,10 +177,9 @@ struct MediaAnalysisTests {
         view.frame = CGRect(x: 0, y: 0, width: 1200, height: 340)
         window.contentView = view
         func shot(_ name: String) throws {
-            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: image)
-            guard let folder = ProcessInfo.processInfo.environment["KALA_RENDER"] else { return }
-            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "beats-\(name).png"))
+            guard ProcessInfo.processInfo.environment["KALA_RENDER"] == nil else { return try WindowTests().save(view, "beats-" + name) }
+            // Drawing asks for the beats.
+            view.cacheDisplay(in: view.bounds, to: view.bitmapImageRepForCachingDisplay(in: view.bounds)!)
         }
         editor.selectAll()
         try shot("off")

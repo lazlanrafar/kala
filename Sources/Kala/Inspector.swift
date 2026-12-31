@@ -255,11 +255,11 @@ private struct CleanVoice: View {
                 HStack(spacing: 10) {
                     Text("Cleaning \(Int(share * 100))%").monospacedDigit().foregroundStyle(Theme.dim)
                     ProgressView(value: share).controlSize(.small).accessibilityLabel("Cleaning the voice")
-                    Button("Cancel") { set(nil) }.buttonStyle(.pointing).accessibilityLabel("Cancel cleaning the voice")
+                    Button("Cancel") { set(nil) }.buttonStyle(.textLink).accessibilityLabel("Cancel cleaning the voice")
                 }
             } else if let reason {
-                Label("The voice could not be cleaned, so the original sound plays. \(reason)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                Button("Try Again") { editor.preview.cleanAgain(files) }.buttonStyle(.pointing).foregroundStyle(Theme.accent).accessibilityLabel("Try to clean the voice again")
+                Label("The voice could not be cleaned, so the original sound plays. \(reason)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+                Button("Try Again") { editor.preview.cleanAgain(files) }.buttonStyle(.textLink).accessibilityLabel("Try to clean the voice again")
             }
         }
     }
@@ -279,11 +279,11 @@ struct PictureProgress: View {
             HStack(spacing: 10) {
                 Text("Preparing \(Int(share * 100))%").monospacedDigit().foregroundStyle(Theme.dim)
                 ProgressView(value: share).controlSize(.small).accessibilityLabel("Preparing the picture")
-                Button("Cancel", action: cancel).buttonStyle(.pointing).accessibilityLabel("Cancel preparing the picture")
+                Button("Cancel", action: cancel).buttonStyle(.textLink).accessibilityLabel("Cancel preparing the picture")
             }
         case .failed(let reason):
-            Label("The picture could not be prepared, so the original shows. \(reason)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            Button("Try Again") { editor.preview.retryPictures() }.buttonStyle(.pointing).foregroundStyle(Theme.accent).accessibilityLabel("Try to prepare the picture again")
+            Label("The picture could not be prepared, so the original shows. \(reason)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+            Button("Try Again") { editor.preview.retryPictures() }.buttonStyle(.textLink).accessibilityLabel("Try to prepare the picture again")
         case nil: EmptyView()
         }
     }

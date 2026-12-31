@@ -317,10 +317,10 @@ struct TidyView: View {
                 Button("Undo Last Tidying") { run { await footage.undoTidying(editor) } }.buttonStyle(.bare).disabled(footage.mover?.runs().contains { !$0.undone } != true)
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
-                Button(note == nil ? "Cancel" : "Close", role: .cancel) { footage.tidying = nil }.buttonStyle(.quiet).keyboardShortcut(.cancelAction)
+                Button(note == nil ? "Cancel" : "Close", role: .cancel) { footage.tidying = nil }.keyboardShortcut(.cancelAction)
                 if note == nil { Button("Move \(ready.count) File\(ready.count == 1 ? "" : "s")") { run { await footage.carryOut(plan, editor) } }.buttonStyle(.main).disabled(ready.isEmpty) }
             }
-            .disabled(working)
+            .buttonStyle(.quiet).disabled(working)
         }
         .padding(24).frame(width: 680).sheetStyle().interactiveDismissDisabled(working)
     }

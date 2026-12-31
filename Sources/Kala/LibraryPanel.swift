@@ -120,25 +120,20 @@ struct MediaGrid<Side: View>: View {
                 Spacer()
             }
             .padding(10).frame(width: 128)
-            Rectangle().fill(.black.opacity(0.4)).frame(width: 1)
+            Theme.seam.frame(width: 1)
             VStack(spacing: 10) {
                 let gone = editor.project.media.filter { missing.contains($0.id) }
                 if !gone.isEmpty {
                     HStack {
-                        Label("\(gone.count) file\(gone.count == 1 ? " is" : "s are") missing. Moved, or on a drive that is not connected.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Label("\(gone.count) file\(gone.count == 1 ? " is" : "s are") missing. Moved, or on a drive that is not connected.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
                         Spacer()
                         Button("Find Files…") { Task { await Relinker.run(editor); look() } }
                     }
                 }
                 HStack {
-                    Button { importPanel(editor) } label: {
-                        Label { Text("Import") } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent) }
-                            .padding(.horizontal, 12).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
-                    }
-                    .buttonStyle(.pointing)
-                    TextField("Search for file names", text: $search)
-                        .textFieldStyle(.plain).padding(.horizontal, 10).frame(height: 28)
-                        .background(Theme.control, in: .rect(cornerRadius: 4))
+                    Button { importPanel(editor) } label: { Label { Text("Import") } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent) } }
+                        .buttonStyle(KalaButtonStyle(kind: .quiet, height: 28))
+                    TextField("Search for file names", text: $search).modifier(FieldStyle(height: 28))
                 }
                 if items.isEmpty {
                     VStack(spacing: 8) {
@@ -201,7 +196,7 @@ private struct MediaCard: View {
                 .overlay(alignment: .bottom) {
                     if let range = LibraryRanges.shared.ranges[media.id] { PartBars(parts: [range], seconds: media.seconds).fill(Theme.color(0xF2D64B)).frame(height: 4).padding(.bottom, 2) }
                 }
-                .overlay(alignment: .topLeading) { if missing { badge("Missing").foregroundStyle(.orange) } else if used != nil { badge("Added") } }
+                .overlay(alignment: .topLeading) { if missing { badge("Missing", Theme.color(0xFFB04A)) } else if used != nil { badge("Added") } }
                 .overlay(alignment: .topTrailing) { if media.seconds > 0 { badge(length) } }
                 .clipShape(.rect(cornerRadius: 5))
                 .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(picked ? Theme.accent : .clear, lineWidth: 2) }
@@ -211,7 +206,7 @@ private struct MediaCard: View {
         .overlay { MediaSurface.View(media: media, shelf: shelf, picture: image, add: { editor.add(media) }, hover: hover).pointerStyle(.link) }
         .overlay(alignment: .top) {
             Color.clear.aspectRatio(1.45, contentMode: .fit).allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
-                Button { editor.add(media) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
+                Button { editor.add(media) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(Theme.onAccent, Theme.accent) }
                     .buttonStyle(.pointing).padding(5).opacity(skimmer != nil ? 1 : 0)
                     .accessibilityLabel("Add \(media.name) to timeline")
             }
@@ -246,8 +241,8 @@ private struct MediaCard: View {
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%02d:%02d", s / 60, s % 60)
     }
 
-    private func badge(_ text: String) -> some View {
-        Text(text).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
+    private func badge(_ text: String, _ color: Color = .white) -> some View {
+        Text(text).foregroundStyle(color).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
             .background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(4)
     }
 }
@@ -277,7 +272,7 @@ private struct SkimView: View {
             if let image = skimmer.image { Theme.control; Image(nsImage: image).resizable().scaledToFit().frame(width: box.size.width, height: box.size.height) }
             Rectangle().fill(.white).frame(width: 1).shadow(color: .black, radius: 1).offset(x: min(skimmer.seconds / seconds * box.size.width, box.size.width - 1))
             Text(String(format: "%02d:%04.1f", Int(skimmer.seconds) / 60, (skimmer.seconds * 10).rounded(.down).truncatingRemainder(dividingBy: 600) / 10))
-                .font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
+                .foregroundStyle(.white).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
                 .background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(.leading, 4).padding(.bottom, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
@@ -318,6 +313,8 @@ struct TextSample: View {
         if let image = style.image {
             Image(nsImage: { let rep = NSCIImageRep(ciImage: image), out = NSImage(size: rep.size); out.addRepresentation(rep); return out }())
                 .resizable().scaledToFit().frame(maxHeight: style.size * 0.55).padding(4).accessibilityHidden(true)
+                // Most styles are white, for pictures.
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.color(0x2F2F33))
         }
     }
 }
@@ -332,10 +329,9 @@ private struct EmojiPanel<Side: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 2) { side; Spacer() }.padding(10).frame(width: 128)
-            Rectangle().fill(.black.opacity(0.4)).frame(width: 1)
+            Theme.seam.frame(width: 1)
             VStack(spacing: 10) {
-                TextField("Type or paste any emoji, then press Return", text: $own).textFieldStyle(.plain).padding(.horizontal, 10).frame(height: 28)
-                    .background(Theme.control, in: .rect(cornerRadius: 4)).onSubmit { if !own.isEmpty { add(own); own = "" } }
+                TextField("Type or paste any emoji, then press Return", text: $own).modifier(FieldStyle(height: 28)).onSubmit { if !own.isEmpty { add(own); own = "" } }
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
                         ForEach(Self.all, id: \.self) { emoji in

@@ -236,7 +236,7 @@ struct LibraryTests {
     final class Outside: NSWindow { override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame } }
 
     func show<V: SwiftUI.View>(_ view: V, _ width: Double = 560, _ height: Double = 560) async throws -> Host<some SwiftUI.View> {
-        let host = Host(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+        let host = Host(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
         let window = Outside(contentRect: CGRect(x: -20000, y: -20000, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: true)
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false

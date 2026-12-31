@@ -27,3 +27,7 @@ Kala selects the first clip that fits. It does not change your project: you turn
 **Make a Video** asks for clips and puts them on the timeline in the order you chose them. In an empty project you can also drop files on the timeline, or press **Choose Clips** or **Find in Archive** there.
 
 The Help menu has the Guide, the search and all shortcuts.
+
+## Light or dark
+
+Choose Dark, Light or Match System under **View > Theme**, or at the top right of Home. It works at once, also while a project is open.

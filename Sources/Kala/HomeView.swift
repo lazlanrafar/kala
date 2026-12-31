@@ -200,7 +200,7 @@ struct HomeView: View {
         .overlay(alignment: .topTrailing) { if let exporter { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) } }
         .foregroundStyle(Theme.text)
         .font(.system(size: 13))
-        .tint(Theme.accent)
+        .accentTint()
         .ignoresSafeArea()
         // Again whenever a page comes up that shows the list, for work in the other parts changes it.
         .task(id: home.module) { if home.cards == nil || [.home, .studio].contains(home.module) { await home.reload() } }

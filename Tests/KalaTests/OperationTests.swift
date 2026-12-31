@@ -480,7 +480,6 @@ struct OperationCanvasTests {
 
     /// Draws the new parts when KALA_RENDER names a folder.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func render() throws {
-        let out = URL(filePath: ProcessInfo.processInfo.environment["KALA_RENDER"]!)
         let (editor, view, _, ids) = setUp()
         editor.edit { p in
             p.detachSound([ids[1]])
@@ -492,11 +491,7 @@ struct OperationCanvasTests {
         editor.edit { p in let s = p.tracks.flatMap(\.clips).first(where: \.audioOnly)!.id; p.trim(s, .leading, by: -20) }
         editor.selection = [ids[0], ids[2]]
         let l = TimelineLayout(project: editor.project, zoom: editor.zoom, offset: .zero, size: view.bounds.size), y = l.trackRect(1).midY
-        func shot(_ name: String) throws {
-            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: image)
-            try image.representation(using: .png, properties: [:])!.write(to: out.appending(path: name + ".png"))
-        }
+        func shot(_ name: String) throws { try WindowTests().save(view, name) }
         try shot("1-still")
         drag(view, CGPoint(x: l.x(100) - 2, y: y), CGPoint(x: l.x(122) - 2, y: y), .command, release: false)
         try shot("2-roll")

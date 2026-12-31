@@ -19,7 +19,7 @@ struct InspectorTests {
 
     /// SwiftUI only answers keys in a window on screen. This one cannot be seen.
     func show(_ view: some View, blur: Bool = true) async throws -> NSView {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let host = NSHostingView(rootView: view)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.alphaValue = 0

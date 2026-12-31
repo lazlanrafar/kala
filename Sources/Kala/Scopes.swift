@@ -170,8 +170,7 @@ struct ScopesView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Picker("Scope", selection: $feed.scope) { ForEach(Scope.allCases, id: \.self) { Text($0.rawValue) } }
-                .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            Segments(label: "Scope", values: Scope.allCases, chosen: $feed.scope, height: 20) { $0.rawValue }.padding(.top, 4)
             ZStack {
                 Color.black
                 if feed.scope == .vectorscope { plot.aspectRatio(1, contentMode: .fit).padding(6) }

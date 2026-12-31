@@ -251,7 +251,7 @@ final class DenoiseTests {
         func shot(_ chosen: [Int], _ strength: Double?, _ name: String) async throws {
             editor.selection = Set(chosen.map { clips[$0].id })
             if let strength { editor.updateSelection("noise") { $0.denoise = strength } }
-            let view = Inspector(editor: editor, tab: "Video").modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark)
+            let view = Inspector(editor: editor, tab: "Video").modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint()
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 560), styleMask: [.borderless], backing: .buffered, defer: true)
             (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, NSHostingView(rootView: view))
             try await Task.sleep(for: .milliseconds(2000))

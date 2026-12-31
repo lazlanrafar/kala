@@ -78,7 +78,7 @@ private struct RecordButton: View {
                 Image(systemName: recorder.since == nil ? "mic" : "stop.circle.fill").font(.system(size: 13))
                 if let since = recorder.since { Text(since, style: .timer).monospacedDigit() }
             }
-            .foregroundStyle(recorder.since == nil ? Theme.text : .red).frame(minWidth: 30, minHeight: 28).contentShape(.rect)
+            .foregroundStyle(recorder.since == nil ? Theme.text : Theme.bad).frame(minWidth: 30, minHeight: 28).contentShape(.rect)
         }
         .help(recorder.since == nil ? "Record voiceover from the playhead" : "Stop recording").accessibilityLabel(recorder.since == nil ? "Record voiceover" : "Stop recording")
     }

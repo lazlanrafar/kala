@@ -145,7 +145,7 @@ struct ExportStatus: View {
         if let target = exporter.target {
             let progress = exporter.progress ?? 0
             HStack(spacing: 6) {
-                Circle().stroke(.white.opacity(0.18), lineWidth: 3)
+                Circle().stroke(Theme.text.opacity(0.2), lineWidth: 3)
                     .overlay { Circle().trim(from: 0, to: progress).stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)) }
                     .frame(width: 14, height: 14)
                 Text("\(Int(progress * 100))%").monospacedDigit().frame(minWidth: 28, alignment: .trailing)
@@ -177,14 +177,14 @@ struct ExportOutcome: View {
                     VStack(alignment: .leading, spacing: 6) {
                         title("\(result.url.lastPathComponent) is ready")
                         Text(result.summary).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([result.url]); exporter.outcome = nil }.padding(.top, 2)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([result.url]); exporter.outcome = nil }.buttonStyle(.small).padding(.top, 2)
                     }
                     .task(id: active && !hovering) {
                         guard active, !hovering else { return }
                         do { try await Task.sleep(for: .seconds(15)); exporter.outcome = nil } catch {}
                     }
                 case .failed(let name, let problem):
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 16)).foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 16)).foregroundStyle(Theme.warn)
                     VStack(alignment: .leading, spacing: 6) {
                         title("\(name) was not exported")
                         Text(problem).foregroundStyle(Theme.dim).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -195,9 +195,8 @@ struct ExportOutcome: View {
                     .buttonStyle(.pointing).help("Close").accessibilityLabel("Close")
             }
             .padding(12).frame(width: 320)
-            .background(Theme.header, in: .rect(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.12)) }
-            .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+            .background { RoundedRectangle(cornerRadius: 8).fill(Theme.header).shadow(color: Theme.shadow, radius: 12, y: 4) }
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.text.opacity(0.13)) }
             .onHover { hovering = $0 }
             .font(.system(size: 12)).foregroundStyle(Theme.text)
         }

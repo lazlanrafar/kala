@@ -28,7 +28,7 @@ struct MemePanel<Side: View>: View {
                 }
             }
             .padding(10).frame(width: 128)
-            Rectangle().fill(.black.opacity(0.4)).frame(width: 1)
+            Theme.seam.frame(width: 1)
             VStack(spacing: 10) {
                 bar
                 if let problem = store.problem {
@@ -78,11 +78,11 @@ struct MemePanel<Side: View>: View {
     private var bar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 4) {
-                TextField(kind == .meme ? "Search memes" : "Search sound effects", text: $search).textFieldStyle(.plain).onSubmit(searchOnline)
+                TextField(kind == .meme ? "Search memes" : "Search sound effects", text: $search).onSubmit(searchOnline)
                 Button("Search online", systemImage: "globe", action: searchOnline).labelStyle(.iconOnly).buttonStyle(.pointing)
                     .foregroundStyle(Theme.accent).disabled(words.isEmpty).opacity(words.isEmpty ? 0.35 : 1).help("Search online (Return)")
             }
-            .padding(.horizontal, 10).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
+            .modifier(FieldStyle(height: 28))
             Toggle("Free to use only", isOn: $freeOnly).toggleStyle(.checkbox).fixedSize()
             Menu("More", systemImage: "ellipsis") {
                 Button("Add Your Files…", action: choose)
@@ -204,9 +204,9 @@ private struct LicenceMark: View {
     let licence: Licence
     var body: some View {
         let (icon, color): (String, Color) = switch licence {
-        case .free: ("checkmark.circle.fill", Theme.color(0x4CC38A))
-        case .credit: ("person.crop.circle.fill", Theme.color(0x6AA9F0))
-        case .unclear: ("questionmark.circle.fill", Theme.color(0xE5A13A))
+        case .free: ("checkmark.circle.fill", Theme.pair(0x4CC38A, 0x1C7A3F))
+        case .credit: ("person.crop.circle.fill", Theme.pair(0x6AA9F0, 0x2468B4))
+        case .unclear: ("questionmark.circle.fill", Theme.pair(0xE5A13A, 0x955800))
         }
         HStack(spacing: 3) {
             Image(systemName: icon).foregroundStyle(color)
@@ -220,7 +220,7 @@ private struct PlusButton: View {
     let title: String
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
+        Button(action: action) { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(Theme.onAccent, Theme.accent) }
             .buttonStyle(.pointing).accessibilityLabel("Add \(title) to timeline")
     }
 }
@@ -243,10 +243,10 @@ private struct MemeCard: View {
                 }
                 .overlay { if hovering, item.seconds != nil, let url { LoopingVideo(url: url).allowsHitTesting(false) } }
                 .overlay(alignment: .topTrailing) {
-                    if let seconds = item.seconds { Text(clock(seconds)).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1).background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(4) }
+                    if let seconds = item.seconds { Text(clock(seconds)).foregroundStyle(.white).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1).background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(4) }
                 }
                 .overlay(alignment: .bottomTrailing) { PlusButton(title: item.title, action: add).padding(5).opacity(hovering ? 1 : 0) }
-                .overlay(alignment: .topLeading) { if url != nil { Heart(store: store, item: item).padding(5).opacity(hovering || item.favourite ? 1 : 0) } }
+                .overlay(alignment: .topLeading) { if url != nil { Heart(store: store, item: item, onPicture: true).padding(5).opacity(hovering || item.favourite ? 1 : 0) } }
                 .clipShape(.rect(cornerRadius: 5))
             Text(item.title).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
             LicenceMark(licence: item.licence)
@@ -268,7 +268,7 @@ private struct SoundRow: View {
         HStack(spacing: 8) {
             Button { store.togglePlay(item) } label: {
                 Image(systemName: playing ? "stop.fill" : hovering ? "play.fill" : "waveform").font(.system(size: 14))
-                    .foregroundStyle(playing ? Theme.accent : Theme.text).frame(width: 38, height: 38).background(Theme.color(0x1D4478), in: .rect(cornerRadius: 4))
+                    .foregroundStyle(playing ? Theme.bright : .white).frame(width: 38, height: 38).background(Theme.color(0x1D4478), in: .rect(cornerRadius: 4))
             }
             .buttonStyle(.pointing).accessibilityLabel(playing ? "Stop \(item.title)" : "Play \(item.title)")
             VStack(alignment: .leading, spacing: 3) {
@@ -293,9 +293,11 @@ private struct SoundRow: View {
 private struct Heart: View {
     let store: MemeStore
     let item: MemeItem
+    var onPicture = false
     var body: some View {
+        let (full, empty) = onPicture ? (Theme.color(0xF0616D), .white) : (Theme.pair(0xF0616D, 0xC0342A), Theme.pair(0xFFFFFF, 0x1E1E21))
         Button { store.update(item.id) { $0.favourite.toggle() } } label: {
-            Image(systemName: item.favourite ? "heart.fill" : "heart").font(.system(size: 12)).foregroundStyle(item.favourite ? Theme.color(0xF0616D) : .white).shadow(radius: 2)
+            Image(systemName: item.favourite ? "heart.fill" : "heart").font(.system(size: 12)).foregroundStyle(item.favourite ? full : empty).shadow(radius: onPicture ? 2 : 0)
         }
         .buttonStyle(.pointing).accessibilityLabel(item.favourite ? "Remove from favorites" : "Add to favorites")
     }

@@ -103,20 +103,18 @@ struct AgentPanel: View {
         let busy = agent.status != .idle, empty = draft.allSatisfy(\.isWhitespace) || references.step != nil
         return VStack(alignment: .leading, spacing: 8) {
             if session.canUndoTurn, !busy {
-                Button { session.undoTurn() } label: {
-                    Label("Undo agent changes", systemImage: "arrow.uturn.backward").padding(.horizontal, 10).frame(height: 26)
-                        .background(Theme.control, in: .rect(cornerRadius: 4)).contentShape(.rect)
-                }
+                Button("Undo agent changes", systemImage: "arrow.uturn.backward") { session.undoTurn() }.buttonStyle(.small)
             }
             if agent.question != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(Self.question).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
-                        chip("Allow") { editor.setAgentPictures(.allowed) }
-                        chip("Don’t Allow") { editor.setAgentPictures(.denied) }
+                        Button("Allow") { editor.setAgentPictures(.allowed) }
+                        Button("Don’t Allow") { editor.setAgentPictures(.denied) }
                     }
+                    .buttonStyle(.small)
                 }
-                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.control, in: .rect(cornerRadius: 6))
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.header, in: .rect(cornerRadius: 6))
             }
             if references.step != nil || editor.project.reference != nil { ReferenceChip(editor: editor, references: references, busy: busy) }
             HStack(alignment: .bottom, spacing: 6) {
@@ -143,7 +141,7 @@ struct AgentPanel: View {
                     .accessibilityLabel("Message to the agent")
                 Button { busy ? session.stop() : send() } label: {
                     Image(systemName: busy ? "stop.circle.fill" : "arrow.up.circle.fill").font(.system(size: 21))
-                        .foregroundStyle(busy ? Color(AgentCursorView.color) : Theme.accent).frame(width: 26, height: 26).contentShape(.rect)
+                        .foregroundStyle(busy ? Theme.pair(0xFF7A45, 0xC2410C) : Theme.accent).frame(width: 26, height: 26).contentShape(.rect)
                 }
                 .disabled(!busy && empty).opacity(!busy && empty ? 0.35 : 1)
                 .help(busy ? "Stop. Finished edits stay." : "Send").accessibilityLabel(busy ? "Stop the agent" : "Send")
@@ -206,8 +204,8 @@ private struct ReferenceChip: View {
                         cancel
                     }
                     HStack(spacing: 6) {
-                        if let link { chip("Open in browser") { NSWorkspace.shared.open(link) } }
-                        chip("Choose window") { references.chooseWindow() }
+                        if let link { Button("Open in browser") { NSWorkspace.shared.open(link) }.buttonStyle(.small) }
+                        Button("Choose window") { references.chooseWindow() }.buttonStyle(KalaButtonStyle(kind: .main, height: 24))
                     }
                     Text("Exact and faster: drop the video file here.").foregroundStyle(Theme.dim)
                 }
@@ -220,7 +218,7 @@ private struct ReferenceChip: View {
                         Spacer(minLength: 0)
                         cancel
                     }
-                    if capture.phase == .measuring { chip("Done") { capture.end() } }
+                    if capture.phase == .measuring { Button("Done") { capture.end() }.buttonStyle(KalaButtonStyle(kind: .main, height: 24)) }
                 }
             } else if let reference = editor.project.reference {
                 Color.black.frame(width: 40, height: 26)
@@ -239,18 +237,13 @@ private struct ReferenceChip: View {
         .foregroundStyle(Theme.text)
         .padding(6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.control)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(Theme.header, in: .rect(cornerRadius: 6))
         .task(id: editor.file) { references.settle() }
     }
 
     private var cancel: some View {
         Button("Cancel the reference", systemImage: "xmark.circle.fill") { references.cancel() }.labelStyle(.iconOnly).help("Cancel")
     }
-}
-
-@MainActor private func chip(_ name: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) { Text(name).padding(.horizontal, 10).frame(height: 24).background(Theme.header, in: RoundedRectangle(cornerRadius: 4)).contentShape(.rect) }
 }
 
 private struct MessageRow: View {
@@ -271,7 +264,7 @@ private struct MessageRow: View {
             Label(message.text, systemImage: "checkmark").foregroundStyle(Theme.dim).labelIconToTitleSpacing(6)
                 .accessibilityLabel("Edit: \(message.text)")
         case .error:
-            Label(message.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.color(0xFF8A80)).textSelection(.enabled)
+            Label(message.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad).textSelection(.enabled)
                 .accessibilityLabel("Error: \(message.text)")
         }
     }

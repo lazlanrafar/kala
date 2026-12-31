@@ -407,6 +407,8 @@ final class TimelineCanvas: NSView {
     private var lastZoom: Double
     private var zoomAnchor: CGFloat?
     private let playhead = CAShapeLayer()
+    /// The playhead itself, on a line around it that the light theme needs over dark clips.
+    private let needle = CAShapeLayer()
     let glow = CAShapeLayer()
     /// The line under the pointer while the preview axis is on.
     private let skim = CALayer()
@@ -421,20 +423,19 @@ final class TimelineCanvas: NSView {
         editor.canvas = self
         wantsLayer = true
         clipsToBounds = true
-        playhead.fillColor = NSColor.white.cgColor
         playhead.actions = ["position": NSNull(), "hidden": NSNull(), "path": NSNull()]
         playhead.zPosition = 1
+        needle.actions = ["path": NSNull()]
+        playhead.addSublayer(needle)
         layer?.addSublayer(playhead)
-        glow.fillColor = AgentCursorView.color.withAlphaComponent(0.18).cgColor
-        glow.strokeColor = AgentCursorView.color.cgColor
         glow.lineWidth = 2
         glow.opacity = 0
         glow.actions = ["path": NSNull()]
         layer?.addSublayer(glow)
-        skim.backgroundColor = NSColor.systemYellow.cgColor
         skim.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
         skim.isHidden = true
         layer?.addSublayer(skim)
+        dress()
         registerForDraggedTypes([.fileURL, LibraryCard.type])
         visuals.onUpdate = { [weak self] in self?.needsDisplay = true }
         NotificationCenter.default.addObserver(self, selector: #selector(recheckMedia), name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -450,6 +451,21 @@ final class TimelineCanvas: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() { dress() }
+
+    /// Takes the colours of the appearance, once for all drawing until it changes.
+    private func dress() {
+        paint = Theme.isDark(effectiveAppearance) ? .dark : .light
+        paintPlayhead()
+        playhead.fillColor = paint.halo?.cgColor
+        glow.fillColor = AgentCursorView.color.withAlphaComponent(0.18).cgColor
+        glow.strokeColor = paint.agent.cgColor
+        skim.backgroundColor = paint.skim.cgColor
+        needsDisplay = true
+    }
+
+    private func paintPlayhead() { needle.fillColor = (line.caught == nil ? paint.mark : paint.accent).cgColor }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -771,7 +787,8 @@ final class TimelineCanvas: NSView {
         let path = CGMutablePath()
         path.addRoundedRect(in: CGRect(x: -5, y: 6, width: 10, height: 14), cornerWidth: 3, cornerHeight: 3)
         path.addRect(CGRect(x: -0.5, y: 18, width: 1, height: max(0, size.height - 18)))
-        playhead.path = path
+        needle.path = path
+        playhead.path = path.copy(strokingWithWidth: 1.5, lineCap: .butt, lineJoin: .miter, miterLimit: 2)
         refresh()
     }
 
@@ -930,7 +947,7 @@ final class TimelineCanvas: NSView {
         editor.preview.seek(Int((x / editor.zoom).rounded()))
         guard line.caught != before else { return }
         if line.caught != nil { tap() }
-        playhead.fillColor = (line.caught == nil ? .white : Paint.accent).cgColor
+        paintPlayhead()
         // The edges it holds at light up.
         needsDisplay = true
     }
@@ -994,7 +1011,7 @@ final class TimelineCanvas: NSView {
         (latch, limit, aim, lifted, slots, loose, copying, left) = (nil, nil, nil, [], [], false, false, false)
         badge = nil
         line.forget()
-        playhead.fillColor = NSColor.white.cgColor
+        paintPlayhead()
         editor.preview.hideEdge()
         editor.preview.peek(nil)
         stopEdgeScroll()
@@ -1457,18 +1474,33 @@ final class TimelineCanvas: NSView {
 
     // MARK: Drawing
 
-    private enum Paint {
+    /// The colours around the clips, in both themes. Clips keep theirs, with white names.
+    private struct Paint {
         static func hex(_ v: Int) -> NSColor {
             NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         }
-        static let back = hex(0x1B1B1D), band = hex(0x222225), main = hex(0x29292D), line = hex(0x343438), dim = hex(0x8A8A90)
+        /// `mark` is the playhead and what is selected, `halo` a line around it where it lies on dark clips.
+        let back, band, main, line, dim, accent, mark, agent, skim, bar: NSColor, halo: NSColor?
+        /// How much is left of the clips of a hidden track. On a light ground their names need more.
+        var faint: CGFloat { halo == nil ? 0.4 : 0.6 }
+        let title, quiet, marker, ruler: [NSAttributedString.Key: Any]
+
+        init(back: Int, band: Int, main: Int, line: Int, dim: Int, quiet: Int, accent: Int, mark: Int, agent: NSColor, skim: Int, halo: NSColor?) {
+            (self.back, self.band, self.main, self.line, self.dim, self.accent) = (Self.hex(back), Self.hex(band), Self.hex(main), Self.hex(line), Self.hex(dim), Self.hex(accent))
+            (self.mark, self.agent, self.skim, self.halo, bar) = (Self.hex(mark), agent, Self.hex(skim), halo, halo == nil ? .white.withAlphaComponent(0.22) : Self.hex(0x85858E).withAlphaComponent(0.6))
+            title = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Self.hex(mark)]
+            self.quiet = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Self.hex(quiet)]
+            marker = [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Self.hex(accent)]
+            ruler = [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular), .foregroundColor: Self.hex(dim)]
+        }
+        static let dark = Paint(back: 0x1B1B1D, band: 0x222225, main: 0x29292D, line: 0x343438, dim: 0x8A8A90, quiet: 0xA8A8AE, accent: 0x00C1CD, mark: 0xFFFFFF, agent: AgentCursorView.color, skim: 0xFFD600, halo: nil)
+        static let light = Paint(back: 0xFFFFFF, band: 0xF3F3F5, main: 0xE7E7EB, line: 0xD2D2D8, dim: 0x5F5F67, quiet: 0x5F5F67, accent: 0x00737B, mark: 0x1E1E21, agent: hex(0xC2410C), skim: 0xB57600, halo: .white)
+
         static let adjustment = hex(0x5A3D86), video = hex(0x0F5257), videoWave = hex(0x2E8C91), text = hex(0x9A4B3A), audio = hex(0x1D4478), audioWave = hex(0x5B95DA), beat = hex(0xFFD60A)
-        static let missing = hex(0x8E2430), accent = hex(0x00C1CD)
+        static let missing = hex(0x8E2430), bright = hex(0x00C1CD)
         static let label: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white]
-        static let quiet: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: hex(0xA8A8AE)]
-        static let marker: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: accent]
-        static let ruler: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular), .foregroundColor: dim]
     }
+    private var paint = Paint.dark
 
     private static var symbols: [String: NSImage] = [:]
     private static func symbol(_ name: String, _ color: NSColor, _ size: CGFloat = 12) -> NSImage? {
@@ -1482,7 +1514,7 @@ final class TimelineCanvas: NSView {
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let project = shown, l = layout(project), joins = project.joinable
-        Paint.back.setFill()
+        paint.back.setFill()
         bounds.fill()
 
         context.saveGState()
@@ -1491,10 +1523,10 @@ final class TimelineCanvas: NSView {
             let band = l.trackRect(t)
             guard band.maxY > TimelineLayout.ruler, band.minY < bounds.height else { continue }
             if l.isFolded(t) { drawFolded(t, l); continue }
-            (project.tracks[t].isMain ? Paint.main : Paint.band).setFill()
+            (project.tracks[t].isMain ? paint.main : paint.band).setFill()
             band.fill()
             context.saveGState()
-            if project.tracks[t].hidden || (project.tracks[t].kind == .audio && project.tracks[t].muted) { context.setAlpha(0.4) }
+            if project.tracks[t].hidden || (project.tracks[t].kind == .audio && project.tracks[t].muted) { context.setAlpha(paint.faint) }
             for (c, clip) in project.tracks[t].clips.enumerated() {
                 let r = l.rect(clip, track: t).offsetBy(dx: slide(clip.id), dy: 0)
                 guard r.maxX > TimelineLayout.header, r.minX < bounds.width else { continue }
@@ -1536,8 +1568,9 @@ final class TimelineCanvas: NSView {
             context.restoreGState()
         }
         if let held = snapLine ?? line.caught.map({ Int(($0 / editor.zoom).rounded()) }) {
-            Paint.accent.setFill()
+            paint.accent.setFill()
             if snapLine != nil { CGRect(x: l.x(held) - 0.5, y: TimelineLayout.ruler, width: 1, height: bounds.height).fill() }
+            Paint.bright.setFill()
             // The edges it was caught by.
             for t in project.tracks.indices { for clip in project.tracks[t].clips where clip.start == held || clip.end == held {
                 let r = l.rect(clip, track: t)
@@ -1550,14 +1583,14 @@ final class TimelineCanvas: NSView {
             CGRect(x: limit.edge == .leading ? r.minX : r.maxX - 5, y: r.minY, width: 4, height: r.height).fill()
         }
         if let aim, let at = project.locate(aim) {
-            Paint.accent.setStroke()
+            Paint.bright.setStroke()
             let box = NSBezierPath(roundedRect: l.rect(project.tracks[at.track].clips[at.clip], track: at.track).insetBy(dx: 1.5, dy: 1.5), xRadius: 3, yRadius: 3)
             box.lineWidth = 3
             box.stroke()
         }
         if case .marquee = drag, dragging {
-            Paint.accent.withAlphaComponent(0.15).setFill()
-            Paint.accent.setStroke()
+            paint.accent.withAlphaComponent(0.15).setFill()
+            paint.accent.setStroke()
             let box = NSBezierPath(rect: marquee)
             box.fill()
             box.stroke()
@@ -1576,11 +1609,11 @@ final class TimelineCanvas: NSView {
         drawRuler(l)
         drawHeaders(project, l)
         if let scrollbar {
-            NSColor.white.withAlphaComponent(0.22).setFill()
+            paint.bar.setFill()
             NSBezierPath(roundedRect: scrollbar, xRadius: 2.5, yRadius: 2.5).fill()
         }
         if let rowBar {
-            NSColor.white.withAlphaComponent(0.22).setFill()
+            paint.bar.setFill()
             NSBezierPath(roundedRect: rowBar, xRadius: 2.5, yRadius: 2.5).fill()
         }
     }
@@ -1589,13 +1622,13 @@ final class TimelineCanvas: NSView {
     private func drawFolded(_ t: Int, _ l: TimelineLayout) {
         let project = l.project, track = project.tracks[t]
         if l.leads(t) {
-            Paint.band.setFill()
+            paint.band.setFill()
             l.trackRect(t).fill()
         }
         for clip in track.clips {
             let r = l.rect(clip, track: t).offsetBy(dx: slide(clip.id), dy: 0)
             guard r.maxX > TimelineLayout.header, r.minX < bounds.width else { continue }
-            let color = editor.selection.contains(clip.id) ? NSColor.white : slots.contains(clip.id) ? Paint.accent : clip.text != nil ? Paint.text : clip.adjustment ? Paint.adjustment : track.kind == .audio ? Paint.audioWave : Paint.videoWave
+            let color = editor.selection.contains(clip.id) ? paint.mark : slots.contains(clip.id) ? paint.accent : clip.text != nil ? Paint.text : clip.adjustment ? Paint.adjustment : track.kind == .audio ? Paint.audioWave : Paint.videoWave
             color.withAlphaComponent(track.hidden || track.kind == .audio && track.muted ? 0.4 : 1).setFill()
             CGRect(x: r.minX, y: r.minY, width: max(1, r.width - 1), height: r.height).fill()
         }
@@ -1634,9 +1667,9 @@ final class TimelineCanvas: NSView {
     /// Where a clip in the hand will land.
     private func drawSlot(_ r: CGRect) {
         let box = NSBezierPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), xRadius: 3, yRadius: 3)
-        Paint.accent.withAlphaComponent(0.12).setFill()
+        paint.accent.withAlphaComponent(0.12).setFill()
         box.fill()
-        Paint.accent.setStroke()
+        paint.accent.setStroke()
         box.lineWidth = 1.5
         box.setLineDash([5, 4], count: 2, phase: 0)
         box.stroke()
@@ -1715,10 +1748,14 @@ final class TimelineCanvas: NSView {
         }
         context.restoreGState()
         if selected {
-            NSColor.white.setStroke()
+            paint.mark.setStroke()
             let border = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3)
             border.lineWidth = 2
             border.stroke()
+            if let halo = paint.halo {
+                halo.setStroke()
+                NSBezierPath(roundedRect: r.insetBy(dx: 2.5, dy: 2.5), xRadius: 2, yRadius: 2).stroke()
+            }
             for edge in [Edge.leading, .trailing] where !hanging {
                 guard let dot = l.fadeHandle(clip, track: t, edge) else { continue }
                 let circle = NSBezierPath(ovalIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8))
@@ -1766,26 +1803,26 @@ final class TimelineCanvas: NSView {
     }
 
     private func drawRuler(_ l: TimelineLayout) {
-        Paint.back.setFill()
+        paint.back.setFill()
         CGRect(x: 0, y: 0, width: bounds.width, height: TimelineLayout.ruler).fill()
         let step = TimelineLayout.labelStep(zoom: editor.zoom, rate: editor.project.rate), minor = TimelineLayout.minorStep(step)
         // The names of markers, which the time labels leave free.
         let names = l.project.markers.enumerated().compactMap { i, marker -> (text: NSString, room: CGRect)? in
             let x = l.x(marker.frame), end = i + 1 < l.project.markers.count ? l.x(l.project.markers[i + 1].frame) - 8 : bounds.width
             guard !marker.name.isEmpty, x >= TimelineLayout.header - 6, x < bounds.width else { return nil }
-            let text = marker.name as NSString, width = min(text.size(withAttributes: Paint.marker).width + 4, end - x - 7)
+            let text = marker.name as NSString, width = min(text.size(withAttributes: paint.marker).width + 4, end - x - 7)
             return width > 14 ? (text, CGRect(x: x + 7, y: 1, width: width, height: 14)) : nil
         }
         var frame = l.frame(TimelineLayout.header) / step * step
-        Paint.line.setFill()
+        paint.line.setFill()
         while l.x(frame) < bounds.width {
             let x = l.x(frame), major = frame % step == 0
             if x >= TimelineLayout.header {
-                (major ? Paint.dim : Paint.line).setFill()
+                (major ? paint.dim : paint.line).setFill()
                 CGRect(x: x, y: 6, width: 1, height: major ? 11 : 4).fill()
                 if major {
-                    let label = TimelineLayout.label(frame, editor.project.rate) as NSString, end = x + 4 + label.size(withAttributes: Paint.ruler).width
-                    if !names.contains(where: { $0.room.minX < end && x < $0.room.maxX }) { label.draw(at: CGPoint(x: x + 4, y: 5), withAttributes: Paint.ruler) }
+                    let label = TimelineLayout.label(frame, editor.project.rate) as NSString, end = x + 4 + label.size(withAttributes: paint.ruler).width
+                    if !names.contains(where: { $0.room.minX < end && x < $0.room.maxX }) { label.draw(at: CGPoint(x: x + 4, y: 5), withAttributes: paint.ruler) }
                 }
             }
             frame += minor
@@ -1797,18 +1834,18 @@ final class TimelineCanvas: NSView {
             flag.move(to: CGPoint(x: x - 5, y: 1))
             for p in [CGPoint(x: x + 5, y: 1), CGPoint(x: x + 5, y: 9), CGPoint(x: x, y: 14), CGPoint(x: x - 5, y: 9)] { flag.line(to: p) }
             flag.close()
-            Paint.accent.setFill()
+            paint.accent.setFill()
             flag.fill()
         }
         for name in names {
-            Paint.back.setFill()
+            paint.back.setFill()
             name.room.fill()
-            name.text.draw(with: name.room, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: Paint.marker)
+            name.text.draw(with: name.room, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: paint.marker)
         }
     }
 
     private func drawHeaders(_ project: Project, _ l: TimelineLayout) {
-        Paint.back.setFill()
+        paint.back.setFill()
         CGRect(x: 0, y: 0, width: TimelineLayout.header, height: bounds.height).fill()
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
@@ -1818,13 +1855,13 @@ final class TimelineCanvas: NSView {
             guard r.maxY > TimelineLayout.ruler, r.minY < bounds.height else { continue }
             let leads = l.leads(t), shared = l.isFolded(t)
             if shared, !leads { continue }
-            (track.isMain ? Paint.main : Paint.band).setFill()
+            (track.isMain ? paint.main : paint.band).setFill()
             CGRect(x: 0, y: r.minY, width: TimelineLayout.header - 2, height: r.height).fill()
-            if leads { icon(shared ? "chevron.right" : "chevron.down", .white, at: CGPoint(x: 10, y: r.midY), size: 9) }
+            if leads { icon(shared ? "chevron.right" : "chevron.down", paint.mark, at: CGPoint(x: 10, y: r.midY), size: 9) }
             let kind = switch track.kind { case .video: "play.rectangle"; case .audio: "music.note"; case .text: "textformat" }
-            icon(kind, Paint.dim, at: CGPoint(x: 27, y: r.midY))
+            icon(kind, paint.dim, at: CGPoint(x: 27, y: r.midY))
             let title = shared ? "\(l.group(track.kind).count) \(track.kind.rawValue) tracks" : project.title(t)
-            (title as NSString).draw(with: l.nameRect(t).offsetBy(dx: 0, dy: 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: shared || track.name != nil || track.isMain ? Paint.label : Paint.quiet)
+            (title as NSString).draw(with: l.nameRect(t).offsetBy(dx: 0, dy: 1), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: shared || track.name != nil || track.isMain ? paint.title : paint.quiet)
             if shared { continue }
             for toggle in TimelineLayout.toggles(track.kind) {
                 let (name, on) = switch toggle {
@@ -1833,7 +1870,7 @@ final class TimelineCanvas: NSView {
                 case .mute: (track.muted ? "speaker.slash" : "speaker.wave.2", track.muted)
                 }
                 let box = l.toggleRect(toggle, track: t)
-                icon(name, on ? Paint.accent : .white, at: CGPoint(x: box.midX, y: box.midY))
+                icon(name, on ? paint.accent : paint.mark, at: CGPoint(x: box.midX, y: box.midY))
             }
         }
     }
