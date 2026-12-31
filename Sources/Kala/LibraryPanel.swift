@@ -362,9 +362,9 @@ private struct AdjustmentPanel: View {
     }
 }
 
-private struct FilterGrid: View {
+struct FilterGrid: View {
     let editor: Editor
-    private let looks: [(Look, String, [UInt32])] = [
+    static let looks: [(Look, String, [UInt32])] = [
         (.none, "None", [0x3A3A3E, 0x8C8C92]), (.tealOrange, "Teal Orange", [0x0B2F38, 0xD98A4A]), (.faded, "Faded", [0x4A4A46, 0xCFC8B8]),
         (.night, "Night Blue", [0x05102E, 0x3F6FC0]), (.amber, "Amber", [0x2A1204, 0xE0A040]), (.mono, "Mono", [0x111111, 0xD8D8D8]),
     ]
@@ -374,7 +374,7 @@ private struct FilterGrid: View {
         VStack(spacing: 0) {
             if !visual { Text(editor.pictureHint("a filter") + ". Or drag it onto one").foregroundStyle(Theme.dim).padding(.top, 14) }
             CardGrid {
-                ForEach(looks, id: \.0) { look, name, colors in
+                ForEach(Self.looks, id: \.0) { look, name, colors in
                     Card(name: name, active: visual && editor.selected?.look == look, action: { editor.updateSelection("look") { $0.look = look } }) {
                         LinearGradient(colors: colors.map(Theme.color), startPoint: .bottomLeading, endPoint: .topTrailing)
                     }

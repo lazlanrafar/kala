@@ -536,7 +536,7 @@ struct Project: Codable, Hashable {
 }
 
 // Older project files lack newer fields. Missing ones take their default, so a saved project always opens.
-private extension KeyedDecodingContainer {
+extension KeyedDecodingContainer {
     func read<T: Decodable>(_ key: Key, _ fallback: T) throws -> T { try decodeIfPresent(T.self, forKey: key) ?? fallback }
 }
 
