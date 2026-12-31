@@ -1,54 +1,54 @@
-# Epic AI
+# AI epic
 
-Pencarian pintar, tag, dan otomatisasi yang dipakai semua modul.
+Smart search, tags, and automation that all modules use.
 
-**Judul tiket:** `[AI] : Pencarian, tag, dan otomatisasi`
+**Ticket title:** `[AI] : Search, tags, and automation`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | medium | in progress | 2027-04-14 | 2027-04-30 |
 
-Status: dibuat, menunggu uji pada footage asli. Pencarian dengan kalimat sudah ada di [Footage Library](footage-library.md), dan agent editor ada di [Agent](agent.md). Epic ini hanya berisi yang belum ada.
+Status: made, waiting for a test on real footage. Search by sentence already exists in the [Footage Library](footage-library.md), and the editor agent is in [Agent](agent.md). This epic only has what does not exist yet.
 
-## Story
+## Stories
 
-### [AI] : Tag otomatis dari isi footage
+### [AI] : Automatic tags from the contents of footage
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | in progress | 2027-04-14 | 2027-04-23 |
 
-- [x] Tempat, suasana, dan kegiatan diusulkan sebagai tag
-- [x] Pengguna bisa menerima atau menolak usulan
-- [x] Tidak ada gambar yang keluar dari Mac tanpa izin
-- [ ] Minimal 8 dari 10 usulan diterima pada footage asli
+- [x] Places, moods, and activities are suggested as tags
+- [x] The user can accept or decline suggestions
+- [x] No picture leaves the Mac without permission
+- [ ] At least 8 out of 10 suggestions are accepted on real footage
 
-Ukuran awal: 80 foto bebas dari internet yang tidak dipakai untuk menyetel. Hasilnya 82 usulan pada 55 foto, dan sekitar 74 benar menurut satu penilai (90%). Foto lepas lebih beragam daripada footage satu perjalanan, jadi angka ini belum membuktikan target di atas. Ulangi dengan `KALA_PHOTOS` di `SuggestionTests.swift`.
+First measurement: 80 free photos from the internet that were not used for tuning. The result was 82 suggestions on 55 photos, and about 74 were right according to one judge (90%). Loose photos are more varied than footage of one trip, so this number does not prove the target above yet. Repeat it with `KALA_PHOTOS` in `SuggestionTests.swift`.
 
-### [AI] : Tentukan otomatisasi pertama
+### [AI] : Choose the first automation
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | low | in progress | 2027-04-26 | 2027-04-30 |
 
-- [ ] Satu pekerjaan berulang dipilih bersama pengguna (diambil dari rekomendasi riset, menunggu persetujuan setelah dicoba)
-- [x] Cakupan dan batasnya dicatat di halaman ini
+- [ ] One repeating job is chosen together with the user (taken from the recommendation of the research, waiting for approval after it is tried)
+- [x] Its scope and limits are recorded on this page
 
-Yang dipilih adalah **intake**: usulan tag dan tanda masalah setelah folder discan.
+The choice is **intake**: tag suggestions and problem marks after a folder is scanned.
 
-**Yang dilakukan**
+**What it does**
 
-- Mengusulkan paling banyak lima tag per file, dari 46 kata Indonesia yang bisa diubah di KALA AI, Words.
-- Menandai file yang hitam, sangat buram, atau hampir sama dengan file lain.
-- Mengumpulkan semuanya di satu daftar, di halaman KALA AI. Usulan tag juga bisa dibuka dari panel Footage. Menerima atau menolak bisa per tag, per file, atau untuk semua yang dipilih, dan bisa dibatalkan.
-- Berjalan sendiri di latar belakang, hanya di Mac ini. Bisa dimatikan di Overview atau di menu panel Footage.
+- Suggests at most five tags per file, from 46 Indonesian words that can be changed in KALA AI, Words.
+- Marks files that are black, very blurred, or almost the same as another file.
+- Collects everything in one list, on the KALA AI page. Tag suggestions can also be opened from the Footage panel. You can accept or decline per tag, per file, or for everything selected, and you can undo it.
+- Runs by itself in the background, only on this Mac. It can be turned off in Overview or in the menu of the Footage panel.
 
-**Batasnya**
+**Its limits**
 
-- Usulan bukan tag dan tidak dipakai pencarian sebelum diterima.
-- Tidak ada file yang dihapus atau dipindah. Tanda hanya petunjuk, dan belum bisa disembunyikan satu per satu.
-- Perasaan orang tidak diusulkan.
-- Banyak file tidak mendapat usulan. Kalau semua footage mirip, hanya label Vision yang bisa memunculkan tag. Dengan kurang dari sekitar 10 file, begitu juga.
-- Nama tempat tidak dikenali, hanya jenis tempat.
-- Buram ringan dan goyangan tidak ditandai.
-- Kalau yang diterima kurang dari 8 dari 10, naikkan ambang atau pendekkan daftar kata sebelum menambah fitur.
+- A suggestion is not a tag, and search does not use it before it is accepted.
+- No file is deleted or moved. A mark is only a hint, and cannot be hidden one by one yet.
+- Feelings of people are not suggested.
+- Many files get no suggestion. When all footage is alike, only the Vision labels can bring up a tag. The same goes for fewer than about 10 files.
+- Names of places are not recognized, only kinds of places.
+- Light blur and shake are not marked.
+- When fewer than 8 out of 10 are accepted, raise the threshold or shorten the word list before adding features.

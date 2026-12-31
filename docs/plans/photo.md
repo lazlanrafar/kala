@@ -1,44 +1,44 @@
-# Epic Photo
+# Photo epic
 
-Edit foto dan proses RAW di dalam Kala.
+Photo editing and RAW processing inside Kala.
 
-**Judul tiket:** `[Photo] : Edit foto dan proses RAW`
+**Ticket title:** `[Photo] : Photo editing and RAW processing`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | low | in progress | 2027-05-03 | 2027-05-07 |
 
-Status: rilis pertama sudah dibuat pada 1 Januari 2027, lebih cepat dari estimasi. Kamera pengguna belum diketahui, jadi yang dipakai adalah file RAW publik.
+Status: the first release was made on January 1, 2027, earlier than estimated. The user's camera is not known yet, so public RAW files were used.
 
-## Story
+## Stories
 
-### [Photo] : Rilis pertama editor foto dan RAW
+### [Photo] : First release of the photo and RAW editor
 
-| Jenis | Prioritas | Status | Mulai | Selesai (estimasi) |
+| Type | Priority | Status | Start | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | low | in progress | 2027-01-01 | 2027-05-07 |
 
-- [x] Folder dibuka dengan tombol atau diseret, termasuk isi subfoldernya. Folder terakhir bisa dibuka lagi
-- [x] Grid gambar kecil, tampilan besar dengan deretan foto, tombol panah, dan ukuran penuh
-- [x] Pick, reject, dan bintang, dengan filter
-- [x] Exposure, kontras, highlight, shadow, white balance, ketajaman, dan noise, untuk RAW, JPEG, HEIC, PNG, dan TIFF
-- [x] Look, wheel, dan LUT dari Studio, dan warna dari clip yang disalin di Studio
-- [x] Crop dengan rasio, dan luruskan
-- [x] Before, salin dan tempel setelan (white balance dan crop bisa dipilih), undo, dan autosave
-- [x] Export pilihan ke JPEG, HEIC, atau TIFF dengan sisi terpanjang, kualitas, dan warna sRGB atau Display P3
-- [ ] Diuji dengan 10 sampai 20 file asli dari kamera dan ponsel pengguna
+- [x] A folder is opened with a button or by dragging it, including the contents of its subfolders. The last folder can be opened again
+- [x] A grid of small pictures, a large view with a strip of photos, arrow keys, and full size
+- [x] Pick, reject, and stars, with a filter
+- [x] Exposure, contrast, highlights, shadows, white balance, sharpness, and noise, for RAW, JPEG, HEIC, PNG, and TIFF
+- [x] Looks, wheels, and LUTs from Studio, and the color of a clip that was copied in Studio
+- [x] Crop with ratios, and straighten
+- [x] Before, copy and paste settings (white balance and crop are optional), undo, and autosave
+- [x] Export of the selection to JPEG, HEIC, or TIFF with the longest side, the quality, and sRGB or Display P3 color
+- [ ] Tested with 10 to 20 original files from the user's camera and phone
 
-Tombolnya: panah pindah foto, Enter atau Space membuka dan menutup foto, P pick, X reject, U hapus tanda, 1 sampai 5 bintang, 0 hapus bintang, B before, C crop, Z ukuran penuh, dan Esc kembali.
+The keys: arrows change the photo, Enter or Space opens and closes a photo, P pick, X reject, U clear the mark, 1 to 5 stars, 0 clear the stars, B before, C crop, Z full size, and Esc back.
 
-## Tidak ada di rilis pertama
+## Not in the first release
 
-| Hal | Rencana |
+| Subject | Plan |
 | --- | --- |
-| Kurva dan HSL per warna | Rilis 2, untuk foto dan video sekaligus. Tampilan project lama tidak boleh berubah |
-| Mask subjek, gradien, dan kuas | Rilis 2 |
-| Still dari video ke Photo, preset, histogram | Rilis 2 |
-| Pemilih white balance dari titik di foto, putar 90 derajat, koreksi lensa | Belum dijadwalkan. Koreksi lensa mengikuti bawaan macOS |
-| RAW 9 | Setelah pindah ke macOS 27 |
-| Agent yang mengedit foto, dan saran foto terbaik | Setelah rilis 2 |
-| Rating ke XMP, dan edit di folder `.kala` | Formatnya sudah satu file per folder, jadi bisa dipindahkan nanti |
-| Katalog, penghapus objek, LibRaw, export HDR | Tidak direncanakan |
+| Curves and HSL per color | Release 2, for photo and video together. The look of old projects must not change |
+| Subject mask, gradient, and brush | Release 2 |
+| A still from a video to Photo, presets, histogram | Release 2 |
+| White balance picker from a point in the photo, rotate 90 degrees, lens correction | Not scheduled yet. Lens correction follows the default of macOS |
+| RAW 9 | After the move to macOS 27 |
+| An agent that edits photos, and suggestions for the best photos | After release 2 |
+| Ratings to XMP, and edits in the `.kala` folder | The format is already one file per folder, so it can be moved later |
+| Catalog, object removal, LibRaw, HDR export | Not planned |

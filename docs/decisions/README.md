@@ -1,32 +1,32 @@
-# Keputusan dan pertanyaan terbuka
+# Decisions and open questions
 
-Halaman ini mencatat pilihan yang sudah diambil, alasannya, dan hal yang masih menunggu jawaban.
+This page records the choices that were made, the reasons for them, and what still waits for an answer.
 
-## Keputusan
+## Decisions
 
-| No | Keputusan | Alasan | Akibat |
+| No | Decision | Reason | Consequence |
 | --- | --- | --- | --- |
-| 1 | Bangun dari nol, bukan fork Palmier Pro | Pengguna meminta UI editor sendiri yang persis seperti CapCut | Semua fitur dasar dibuat sendiri. Kode Palmier berlisensi GPLv3 dan tidak disalin |
-| 2 | Swift native dengan SwiftUI dan AppKit | Paling ringan di pengukuran yang ditemukan, dan frame video tidak perlu dikirim ke webview | Hanya untuk Mac |
-| 3 | AVFoundation dengan satu compositor sendiri | Kode paling sedikit, dan satu renderer dipakai untuk preview serta export | Perubahan waktu saat playback harus dibuktikan lebih dulu |
-| 4 | Satu lapisan perintah untuk mouse dan agent | Aturan, undo, dan validasi hanya ditulis sekali | UI tidak boleh mengubah project secara langsung |
-| 5 | Cursor agent digambar oleh app | Mouse pengguna tetap bebas | Posisi cursor harus dihitung dari target perintah |
-| 6 | Pencarian semantik, bukan RAG penuh | Yang dibutuhkan adalah momen video, bukan jawaban teks | Agent memakai pencarian ini sebagai alat |
-| 7 | Tata letak mengikuti CapCut, tanpa logo dan asetnya | Cara kerja yang sudah dikenal, tanpa memakai merek orang lain | Ikon memakai SF Symbols |
-| 8 | Rencana disimpan lokal dulu (diganti keputusan 11) | Pengguna meminta Boekti tidak di-init sekarang | Belum ada nomor tiket |
-| 9 | Nama app diganti dari Goenting ke Kala | Pilihan pengguna, 2026-12-31 | Folder data, bundle ID, dan nama server MCP ikut berganti. `run.sh` memindahkan data lama sekali saja |
-| 10 | Kala direncanakan menjadi platform media kreatif dengan empat modul | Pilihan pengguna, 2026-12-31 | Modulnya ada di [Kebutuhan produk](../product/README.md#modul). Editor video menjadi KALA Studio |
-| 11 | Rencana dipindahkan ke Boekti dengan key `KALA` | Pilihan pengguna, 2026-12-31. Key tidak bisa diganti | Status pekerjaan dilihat di Boekti |
-| 12 | File pendukung Archive disimpan di folder `.kala` di dalam folder footage | Ikut pindah bersama drive, jadi Mac lain tidak perlu scan ulang | Kala perlu izin tulis ke drive. Isi footage asli tetap tidak berubah |
-| 13 | Gambar untuk agent mati sejak awal, dan izinnya ditanyakan sekali per project | Pengguna meminta pengerjaannya pada 2027-01-01 dengan saran ini. Gambar yang dilihat agent dikirim ke Anthropic | Tanpa izin, agent bekerja dengan teks dan angka saja, juga untuk video referensi. Izin disimpan di project dan bisa diubah di panel Agent |
-| 14 | Setiap folder yang langsung berisi footage punya `.kala` sendiri. Data mesin dan data pengguna dipisah, dan setiap Mac hanya menulis file penggunanya sendiri | Menyalin satu subfolder tetap membawa datanya. Tag tidak bisa dibuat ulang, dan dua Mac tidak pernah menimpa file yang sama | Semua file pengguna digabung per tag dan per momen, yang terakhir berlaku. Folder kartu kamera tidak ditulisi |
-| 15 | Keep dan Not This berlaku untuk semua pencarian. Not This menurunkan momen ke bagian akhir, bukan menghilangkannya | Momen yang salah untuk satu pencarian bisa tepat untuk pencarian lain | Tidak ada penilaian terpisah per kalimat. Filter Marked menampilkan keduanya |
+| 1 | Build from scratch, not a fork of Palmier Pro | Requested by the maintainer: an editor UI of our own that is exactly like CapCut | All basic features are made here. The Palmier code has a GPLv3 license and is not copied |
+| 2 | Native Swift with SwiftUI and AppKit | The lightest in the measurements that were found, and video frames do not have to be sent to a webview | Mac only |
+| 3 | AVFoundation with one compositor of our own | The least code, and one renderer serves both preview and export | Changes in time during playback have to be proven first |
+| 4 | One command layer for mouse and agent | Rules, undo, and validation are written only once | The UI must not change the project directly |
+| 5 | The app draws the agent cursor | The user's mouse stays free | The cursor position has to be calculated from the target of the command |
+| 6 | Semantic search, not full RAG | What is needed is a moment in a video, not an answer in text | The agent uses this search as a tool |
+| 7 | The layout follows CapCut, without its logo and assets | A known way of working, without using someone else's brand | Icons use SF Symbols |
+| 8 | Keep the plan local for now (replaced by decision 11) | Requested by the maintainer: Boekti is not initialized now | There are no ticket numbers yet |
+| 9 | The app name changes from Goenting to Kala | Chosen by the maintainer, 2026-12-31 | The data folder, the bundle ID, and the MCP server name change too. `run.sh` moves the old data only once |
+| 10 | Kala is planned to become a creative media platform with four modules | Chosen by the maintainer, 2026-12-31 | The modules are in [Product requirements](../product/README.md#modules). The video editor becomes KALA Studio |
+| 11 | The plan moves to Boekti with the key `KALA` | Chosen by the maintainer, 2026-12-31. The key cannot be changed | The status of the work is seen in Boekti |
+| 12 | The support files of Archive are stored in a `.kala` folder inside the footage folder | They move along with the drive, so another Mac does not have to scan again | Kala needs write permission for the drive. The contents of the original footage stay unchanged |
+| 13 | Pictures for the agent are off from the start, and permission is asked once per project | Requested by the maintainer on 2027-01-01, following this suggestion. Pictures that the agent sees are sent to Anthropic | Without permission the agent works with text and numbers only, also for a reference video. The permission is stored in the project and can be changed in the Agent panel |
+| 14 | Every folder that directly contains footage has its own `.kala`. Machine data and user data are separate, and each Mac only writes its own user file | Copying one subfolder still brings its data along. Tags cannot be made again, and two Macs never overwrite the same file | All user files are merged per tag and per moment, and the latest one counts. Camera card folders are not written to |
+| 15 | Keep and Not This apply to every search. Not This moves a moment down to the end; it does not remove it | A moment that is wrong for one search can be right for another | There is no separate judgment per sentence. The Marked filter shows both |
 
-Bukti untuk keputusan 1 sampai 6 ada di laporan riset (`../reports/Video editor Mac ala itsdzee.html`).
+The evidence for decisions 1 to 6 is in the research notes of the maintainer (not in this repository).
 
-## Pertanyaan terbuka
+## Open questions
 
-| Pertanyaan | Saran |
+| Question | Suggestion |
 | --- | --- |
-| Apakah frame rate project perlu 24 dan 25 fps di rilis pertama? | Ya, karena gaya acuan memakainya |
-| Kamera apa yang dipakai? | Perlu daftar model supaya konversi log dan metadata tepat |
+| Does the project frame rate need 24 and 25 fps in the first release? | Yes, because the reference style uses them |
+| Which cameras are used? | A list of models is needed, so that log conversion and metadata are right |

@@ -1,12 +1,12 @@
-# Rencana kerja
+# Work plan
 
-Halaman ini berisi urutan kerja, dengan satu epic per modul dan 39 story di bawahnya.
+This page has the order of work, with one epic per module and 39 stories under them.
 
-Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Status dilihat pada 31 Desember 2026. Centang berarti sudah dibuat, tetapi belum diperiksa ulang satu per satu dengan kamu. Yang belum dicentang butuh footage asli, pengukuran, atau belum dibuat.
+All dates are estimates to start with; change them where needed. The status is as seen on December 31, 2026. A check mark means that it is made, but not yet reviewed one by one with the maintainer. What is not checked needs real footage or a measurement, or is not made yet.
 
-## Epic
+## Epics
 
-| Urutan | Epic | Prioritas | Status | Mulai | Selesai | Story |
+| Order | Epic | Priority | Status | Start | End | Stories |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | [Video Engine](video-engine.md) | high | in progress | 2026-12-31 | 2027-01-20 | 5 |
 | 2 | [Timeline](timeline.md) | high | in progress | 2026-12-31 | 2027-01-15 | 5 |
@@ -18,18 +18,18 @@ Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Statu
 | 8 | [AI](ai.md) | medium | in progress | 2027-04-14 | 2027-04-30 | 2 |
 | 9 | [Photo](photo.md) | low | in progress | 2027-05-03 | 2027-05-07 | 1 |
 
-## Yang harus dibuktikan dulu
+## What has to be proven first
 
-Empat story ini menjawab risiko terbesar. Kerjakan sebelum story lain di epic yang sama yang belum dimulai.
+These four stories answer the biggest risks. Do them before other stories in the same epic that have not started.
 
-1. Preview saat klip dipotong dan digeser beruntun, di [Video Engine](video-engine.md).
-2. Jeda cursor agent, di [Agent](agent.md).
-3. Pelacakan wajah pada klip asli, di [Style Effects](style-effects.md).
-4. Pencarian pada footage asli, di [Footage Library](footage-library.md).
+1. Preview while clips are cut and moved in quick succession, in [Video Engine](video-engine.md).
+2. Delay of the agent cursor, in [Agent](agent.md).
+3. Face tracking on real clips, in [Style Effects](style-effects.md).
+4. Search on real footage, in [Footage Library](footage-library.md).
 
-## Saat dipindahkan ke Boekti
+## When it moves to Boekti
 
-- Buat epic lebih dulu, lalu story dengan epic itu sebagai parent.
-- Judul bisa disalin apa adanya. Daftar centang masuk ke bagian `## Acceptance criteria`.
-- Tandai tanggal selesai sebagai estimasi.
-- Key project adalah `KALA`.
+- Make the epics first, then the stories with that epic as their parent.
+- Titles can be copied as they are. The checklist goes into the section `## Acceptance criteria`.
+- Mark the end dates as estimates.
+- The project key is `KALA`.

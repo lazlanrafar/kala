@@ -1,70 +1,70 @@
-# Epic Agent
+# Agent epic
 
-Agent memakai lapisan perintah yang sama, dan pekerjaannya terlihat.
+The agent uses the same command layer, and its work is visible.
 
-**Judul tiket:** `[Agent] : Agent mengedit langsung`
+**Ticket title:** `[Agent] : The agent edits live`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | high | in progress | 2027-01-08 | 2027-02-10 |
 
-## Story
+## Stories
 
-### [Agent] : Bukti jeda cursor agent
+### [Agent] : Proof of the agent cursor delay
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | urgent | in progress | 2027-01-08 | 2027-01-13 |
 
-- [x] Dua alat tersedia: baca timeline dan potong klip
-- [ ] Jeda dari prompt sampai cursor bergerak diukur dan dicatat
-- [ ] Hasilnya menentukan apakah jalur Claude Code dipakai
+- [x] Two tools are available: read the timeline and cut a clip
+- [ ] The delay from the prompt until the cursor moves is measured and recorded
+- [ ] The result decides whether the Claude Code route is used
 
-### [Agent] : Server MCP lokal dengan perintah tervalidasi
+### [Agent] : Local MCP server with validated commands
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-01-14 | 2027-01-21 |
 
-- [x] Server hanya menerima koneksi lokal dengan token per sesi
-- [x] Angka, id, dan rentang yang salah ditolak tanpa crash
-- [x] Setiap perintah mengembalikan keadaan terbaru, bukan hanya sukses
+- [x] The server only accepts local connections with a token per session
+- [x] Wrong numbers, ids, and ranges are refused without a crash
+- [x] Every command returns the latest state, not only success
 
-### [Agent] : Cursor agent yang terlihat
+### [Agent] : A visible agent cursor
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-01-20 | 2027-01-26 |
 
-- [x] Cursor bergerak ke klip atau tombol yang menjadi target
-- [x] Mouse pengguna tidak bergerak dan klik tetap berfungsi
-- [x] Posisi tetap benar saat timeline digeser atau di-zoom
-- [x] Reduce Motion dihormati
+- [x] The cursor moves to the clip or button that is the target
+- [x] The user's mouse does not move and clicks keep working
+- [x] The position stays right when the timeline is scrolled or zoomed
+- [x] Reduce Motion is respected
 
-### [Agent] : Undo satu giliran agent
+### [Agent] : Undo one agent turn
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-01-25 | 2027-02-01 |
 
-- [x] Satu giliran agent bisa dibatalkan dalam satu langkah
-- [x] Edit pengguna setelah giliran itu tidak hilang
-- [x] Klip yang sudah diubah pengguna dilewati dan disebutkan
+- [x] One agent turn can be undone in one step
+- [x] The user's edits after that turn are not lost
+- [x] Clips that the user already changed are skipped and named
 
-### [Agent] : Konflik edit, jeda, dan stop
+### [Agent] : Edit conflicts, pause, and stop
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-01-29 | 2027-02-04 |
 
-- [x] Perintah agent pada klip yang sedang digeser pengguna ditolak
-- [x] Stop menghentikan giliran dan menyimpan edit yang sudah selesai
+- [x] Agent commands on a clip that the user is dragging are refused
+- [x] Stop ends the turn and keeps the edits that are finished
 
-### [Agent] : Panel chat di editor
+### [Agent] : Chat panel in the editor
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | done | 2027-02-02 | 2027-02-10 |
 
-- [x] Pengguna bisa menulis permintaan dan melihat langkah agent
-- [x] Kesalahan login atau batas pemakaian ditampilkan jelas
+- [x] The user can write a request and see the steps of the agent
+- [x] Login errors or usage limits are shown clearly

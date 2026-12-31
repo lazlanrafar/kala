@@ -1,78 +1,78 @@
-# Epic Footage Library
+# Footage Library epic
 
-Mencari footage dengan kalimat biasa dan merapikannya dengan aman.
+Find footage with an ordinary sentence and tidy it safely.
 
-**Judul tiket:** `[Footage Library] : Cari dan rapikan footage`
+**Ticket title:** `[Footage Library] : Search and tidy footage`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | medium | in progress | 2027-01-18 | 2027-03-12 |
 
-## Story
+## Stories
 
-### [Footage Library] : Bukti pencarian pada footage asli
+### [Footage Library] : Proof of search on real footage
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | planned | 2027-01-18 | 2027-01-25 |
 
-- [ ] 40 sampai 50 kalimat bahasa Indonesia diuji pada sekitar 5 jam footage
-- [ ] EmbeddingGemma 2 dan SigLIP 2 dibandingkan pada kalimat yang sama
-- [ ] Hasil "senang di pantai" dicatat terpisah untuk tempat dan emosi
+- [ ] 40 to 50 sentences in Indonesian are tested on about 5 hours of footage
+- [ ] EmbeddingGemma 2 and SigLIP 2 are compared on the same sentences
+- [ ] The results for "senang di pantai" (happy at the beach) are recorded separately for place and emotion
 
-### [Footage Library] : Indeks folder secara lokal
+### [Footage Library] : Local folder index
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-01-26 | 2027-02-05 |
 
-- [x] Folder diindeks di latar belakang dan bisa dilanjutkan setelah berhenti
-- [x] Indeks dan thumbnail disimpan di Mac
-- [x] File asli tidak berubah
+- [x] Folders are indexed in the background and can continue after a stop
+- [x] The index and thumbnails are stored on the Mac
+- [x] Original files do not change
 
-### [Footage Library] : Kotak pencarian dan alat pencarian agent
+### [Footage Library] : Search box and search tool for the agent
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-02-04 | 2027-02-12 |
 
-- [x] Hasil menunjuk rentang waktu dan bisa ditarik ke timeline
-- [x] Agent memakai pencarian yang sama
+- [x] Results point to a time range and can be dragged to the timeline
+- [x] The agent uses the same search
 
-### [Footage Library] : Pengenalan external storage
+### [Footage Library] : Recognition of external storage
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | in progress | 2027-02-10 | 2027-02-18 |
 
-- [x] Pencarian jalan saat drive dilepas dan menyebut drive yang dibutuhkan
-- [ ] Drive dikenali lagi setelah ganti nama, diuji pada exFAT dan APFS
+- [x] Search works while a drive is disconnected and names the drive that is needed
+- [ ] A drive is recognized again after a rename, tested on exFAT and APFS
 
-### [Footage Library] : Penilaian ulang hasil berdasarkan emosi
+### [Footage Library] : Second rating of results by emotion
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | planned | 2027-02-17 | 2027-02-24 |
 
-- [ ] 12 sampai 24 hasil teratas dinilai ulang
-- [ ] Tidak ada gambar yang keluar dari Mac tanpa izin
+- [ ] The top 12 to 24 results are rated again
+- [ ] No picture leaves the Mac without permission
 
-### [Footage Library] : Tag dan koleksi pintar
+### [Footage Library] : Tags and smart collections
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | done | 2027-02-22 | 2027-03-01 |
 
-- [x] Footage bisa dikelompokkan tanpa memindahkan file
-- [x] Folder kartu kamera diperlakukan sebagai satu paket
+- [x] Footage can be grouped without moving files
+- [x] A camera card folder is treated as one package
 
-### [Footage Library] : Pemindahan file lewat rencana yang disetujui
+### [Footage Library] : Moving files through an approved plan
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | low | in progress | 2027-03-01 | 2027-03-12 |
 
-- [x] Rencana menampilkan setiap perubahan sebelum dijalankan
-- [ ] Antar drive: salin, cek checksum, lalu minta izin sebelum file lama masuk Trash
-- [x] Perpindahan yang terputus bisa dilanjutkan atau dibatalkan
-- [ ] Ada peringatan bahwa project di editor lain bisa kehilangan file
+- [x] The plan shows every change before it runs
+- [ ] Between drives: copy, check the checksum, then ask permission before the old file goes to the Trash
+- [x] A move that was interrupted can be continued or undone
+- [ ] There is a warning that projects in other editors can lose their files

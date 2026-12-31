@@ -1,156 +1,156 @@
-# Arsitektur
+# Architecture
 
-Halaman ini menjelaskan bagian yang sudah ada di kode, dilihat pada 31 Desember 2026. Semuanya baru diuji dengan media buatan, belum dengan footage kamera asli.
+This page explains the parts that exist in the code, as seen on December 31, 2026. All of it has only been tested with generated media, not yet with footage from a real camera.
 
-## Bentuk
+## Shape
 
-Mouse, menu, dan agent mengubah project lewat satu lapisan perintah. Perubahan itu lalu dibaca oleh preview, timeline, dan export.
+The mouse, the menus, and the agent change the project through one command layer. The preview, the timeline, and the export then read that change.
 
 ```text
 mouse, menu ----+
-                +--> Editor (perintah, undo, autosave) --> Project --> preview, timeline, export
+                +--> Editor (commands, undo, autosave) --> Project --> preview, timeline, export
 agent (MCP) ----+
 ```
 
 ## Stack
 
-| Bagian | Teknologi | Status |
+| Part | Technology | Status |
 | --- | --- | --- |
-| App | Swift, SwiftPM, macOS 26, tanpa library tambahan | Ada |
-| Panel dan inspector | SwiftUI | Ada |
-| Timeline | AppKit, satu `NSView` | Ada |
-| Preview dan export | AVFoundation dengan compositor Core Image dan Metal | Ada |
-| Kendali agent | Server MCP lokal di dalam app (`AgentServer`), dijalankan lewat Claude Code (`AgentSession`) | Ada |
-| Cursor agent | Lapisan Core Animation di atas jendela (`AgentCursor`) | Ada |
-| Pelacakan wajah | Vision (`FaceTrack`) | Ada |
-| Mask orang (cutout) | Core Image `personSegmentation`, per frame | Ada |
-| Transkrip dan caption | `whisper-cli` (`Transcriber`) | Ada |
-| Warna | Kernel Metal 32-bit, konversi log kamera, LUT (`Color`) | Ada |
-| Suara dan loudness | Audio tap, BS.1770 (`Loudness`) | Ada |
-| Referensi | Analisis file atau jendela lewat ScreenCaptureKit (`Reference`, `ReferenceCapture`) | Ada |
-| Indeks footage | SQLite dan EmbeddingGemma 2 lewat Core ML (`Footage*`) | Ada |
-| File pendukung footage | File sendiri di `.kala`: satu baris teks dengan checksum, JSON, lalu vektor dan gambar kecil (`FootageSupport`) | Ada |
-| Usulan tag | Vektor di indeks dan label Vision (`Suggestions`, `AIHome`) | Ada, belum diuji pada footage asli |
-| Foto dan RAW | Core Image dengan `CIRAWFilter`, ImageIO untuk gambar kecil dan metadata (`Photo*`) | Ada |
+| App | Swift, SwiftPM, macOS 26, no extra libraries | Exists |
+| Panels and inspector | SwiftUI | Exists |
+| Timeline | AppKit, one `NSView` | Exists |
+| Preview and export | AVFoundation with a Core Image and Metal compositor | Exists |
+| Agent control | A local MCP server inside the app (`AgentServer`), run through Claude Code (`AgentSession`) | Exists |
+| Agent cursor | A Core Animation layer over the window (`AgentCursor`) | Exists |
+| Face tracking | Vision (`FaceTrack`) | Exists |
+| Person mask (cutout) | Core Image `personSegmentation`, per frame | Exists |
+| Transcript and captions | `whisper-cli` (`Transcriber`) | Exists |
+| Color | 32-bit Metal kernels, camera log conversion, LUTs (`Color`) | Exists |
+| Sound and loudness | Audio tap, BS.1770 (`Loudness`) | Exists |
+| Reference | Analysis of a file, or of a window through ScreenCaptureKit (`Reference`, `ReferenceCapture`) | Exists |
+| Footage index | SQLite and EmbeddingGemma 2 through Core ML (`Footage*`) | Exists |
+| Footage support files | A format of our own in `.kala`: one line of text with a checksum, JSON, then vectors and small pictures (`FootageSupport`) | Exists |
+| Tag suggestions | Vectors in the index and Vision labels (`Suggestions`, `AIHome`) | Exists, not tested on real footage yet |
+| Photo and RAW | Core Image with `CIRAWFilter`, ImageIO for small pictures and metadata (`Photo*`) | Exists |
 
-Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `media_engine.md` dan `app_shell_ui_stack.md`, di folder `../research_notes/Video editor Mac ala itsdzee/`.
+The reasons for these choices are in the [decisions](../decisions/README.md). The evidence is in the research notes of the maintainer (not in this repository).
 
-## Yang sudah ada
+## What exists
 
-**Project** di `Sources/Kala/Model.swift` adalah seluruh dokumen sebagai satu nilai: media, track, rasio, dan magnet track utama. Fungsinya `place`, `move`, `trim`, `split`, `remove`, `setSpeed`, dan `update`. Fungsi itu tidak menyentuh layar atau file, jadi bisa diuji langsung.
+**Project** in `Sources/Kala/Model.swift` is the whole document as one value: media, tracks, ratio, and the main track magnet. Its functions are `place`, `move`, `trim`, `split`, `remove`, `setSpeed`, and `update`. They do not touch the screen or files, so they can be tested directly.
 
-**Editor** di `Sources/Kala/Editor.swift` adalah lapisan perintahnya:
+**Editor** in `Sources/Kala/Editor.swift` is the command layer:
 
-- `edit` menjalankan satu perubahan yang bisa di-undo. Perubahan slider dengan kunci yang sama selama satu tekanan mouse menjadi satu langkah undo. Dari keyboard, batasnya satu detik.
-- Undo dan redo menyimpan salinan project. Nama langkahnya dihitung dari beda dua project (`Project.changeName`), dan clip yang kembali langsung terpilih. Giliran agent yang sudah selesai di-undo sekaligus. Yang diubah pengguna di tengah giliran itu tetap ada.
-- Playhead ikut bergeser bersama gambarnya kalau edit menggeser track utama (`Project.playhead`). Kalau gambar itu terhapus, nomor framenya tetap.
-- Posisi playhead dan zoom terakhir tiap project disimpan di UserDefaults, bukan di file project.
-- Import membaca video, audio, dan gambar, lalu melaporkan file yang tidak bisa dibuka.
-- Autosave berjalan setengah detik setelah perubahan pertama yang belum tersimpan, jadi edit beruntun tidak menundanya. Versi lama disimpan di `.versions`. File yang tidak terbaca disimpan dengan nama lain, tidak ditimpa. Project yang hanya dilihat tidak ditulis ulang. Kalau simpan gagal saat app ditutup, app bertanya dulu.
-- Hanya satu salinan app yang bisa memakai satu folder project, lewat `ProjectStore.claim`.
-- Terminal (`TerminalLink`) memakai alat dan aturan yang sama dengan agent di panel, lewat server kedua dengan alamat dan kunci tetap. Mati sebagai bawaan. Kuncinya ada di file yang hanya bisa dibaca pengguna, dan Claude Code membacanya lewat `headersHelper`, jadi kunci tidak masuk ke perintah atau riwayat shell. Hanya satu agent yang bekerja dalam satu waktu. Giliran dari Terminal selesai setelah 20 detik tanpa panggilan.
-- Export (`Exporter`) berjalan di belakang dengan salinan project saat dimulai. Edit sesudahnya, atau menutup project, tidak mengubah hasilnya. Keluar dari app bertanya dulu. Hanya satu export dalam satu waktu.
-- Sampul project memakai gambar yang cukup terang di 10%, 25%, 50%, 75%, atau awal video (`ProjectStore.refreshCover`).
+- `edit` runs one change that can be undone. Slider changes with the same key during one mouse press become one undo step. From the keyboard, the limit is one second.
+- Undo and redo store copies of the project. The name of a step is calculated from the difference between two projects (`Project.changeName`), and clips that come back are selected right away. A finished agent turn is undone all at once. What the user changed in the middle of that turn stays.
+- The playhead moves along with its picture when an edit shifts the main track (`Project.playhead`). When that picture is deleted, the frame number stays the same.
+- The last playhead position and zoom of each project are stored in UserDefaults, not in the project file.
+- Import reads video, audio, and images, then reports the files that cannot be opened.
+- Autosave runs half a second after the first unsaved change, so a series of edits does not delay it. Old versions are stored in `.versions`. A file that cannot be read is kept under another name, not overwritten. A project that is only viewed is not written again. When saving fails while the app closes, the app asks first.
+- Only one copy of the app can use a project folder, through `ProjectStore.claim`.
+- Terminal (`TerminalLink`) uses the same tools and rules as the agent in the panel, through a second server with a fixed address and key. It is off by default. The key is in a file that only the user can read, and Claude Code reads it through `headersHelper`, so the key does not end up in the command or the shell history. Only one agent works at a time. A turn from Terminal ends after 20 seconds without a call.
+- Export (`Exporter`) runs in the background with a copy of the project from the moment it starts. Later edits, or closing the project, do not change the result. Quitting the app asks first. There is only one export at a time.
+- The project cover uses a picture that is bright enough at 10%, 25%, 50%, 75%, or the start of the video (`ProjectStore.refreshCover`).
 
-**Alat potong**
+**Cutting tools**
 
-- Transisi (`Transitions.swift`) disimpan di clip yang masuk. Letaknya setengah sebelum dan setengah sesudah cut, dan tidak menggeser clip. Dua gambar dipasang di dua track komposisi (`Track.lanes`). Kalau file habis, frame pertama atau terakhirnya ditahan. Dengan `Transition.sound` suaranya juga melebur, memakai suara di luar cut. Bawaannya mati, karena kata yang sudah dipotong bisa terdengar lagi.
-- Freeze adalah clip video biasa dengan `frozen`. Ia menampilkan satu frame dan tidak bersuara.
-- Reverse (`Reverse.swift`) menulis file baru yang diputar mundur ke folder `reversed`, karena macOS tidak bisa memutar mundur di dalam komposisi. Reverse lagi memakai file aslinya.
-- Clean Voice (`VoiceCleaner.swift`, `Clip.cleanVoice`) memisahkan suara orang dari suara di sekitarnya dengan `AUSoundIsolation`. Hasilnya dua file di `Caches/Kala/voice`: suara orang, dan sisanya. Keduanya diputar bersama, dan kekuatannya hanya volume sisa itu, jadi slider tidak membuat file baru. Suara asli tidak dicampur dengan suara bersih, karena macOS meregangkan keduanya secara berbeda pada kecepatan lain dan suaranya jadi saling menghapus. Selalu seluruh file yang diproses, jadi trim dan split tidak mengulangnya. Selama belum siap, suara asli yang terdengar. Export menunggu, atau gagal dengan pesan. Ducking dan loudness memakai suara yang terdengar.
-- File olahan (`Copies.swift`) dipakai Reverse dan Clean Voice. Nama filenya dihitung dari isi file asal, bagian yang dipakai, pengaturan, dan versi prosesnya, jadi hasil lama yang tidak cocok tidak pernah terpakai. Pekerjaan berjalan satu per satu, ditulis ke nama sementara dulu, dan bisa dibatalkan.
-- Crop dihitung sebagai bagian dari gambar. Yang tersisa dipaskan lagi ke kanvas.
-- Adjustment layer adalah clip tanpa gambar. Warna, filter, dan efeknya mengenai semua gambar di bawahnya, bukan teks.
-- Keyframe (`Clip.keys`) menggantikan nilai clip dan `motion` selama ada. Waktunya dihitung dari awal clip dalam detik, dan ikut bergeser saat clip dipotong. Mengubah clip di player atau inspector menulis ke keyframe di playhead (`Clip.change`).
-- Keyframe warna (`Clip.colorKeys`) terpisah dari keyframe posisi, jadi warna pada clip yang bergerak tetap berlaku untuk seluruh clip. LUT tidak bisa dicampur, jadi semua keyframe satu clip memakai LUT yang sama.
-- Waktu kata caption (`Clip.wordTimes`) berasal dari Whisper: detik mulai tiap kata sejak awal clip, lalu akhir kata terakhir. Bentuknya sama dengan keyframe, jadi ikut bergeser saat trim dan split, dan berubah bersama kecepatan. Setelah teks diedit, `Project.settle` mempertahankan waktu kata yang tetap ada dan membagi sisanya untuk kata baru. Judul dan SRT impor tidak punya waktu kata, jadi dibagi rata.
-- Warna kata yang sedang diucapkan (`TextStyle.highlight`) mati sebagai bawaan. Warnanya bertahan sampai kata berikutnya mulai, supaya jeda pendek tidak berkedip. Tiap keadaan digambar sekali dan disimpan di cache.
-- Sudut membulat (`Clip.corners`) dihitung dari sisi pendek gambar setelah crop. Split screen hanya mengisi crop, ukuran, dan posisi, jadi hasilnya bisa diubah seperti clip biasa.
-- Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
+- A transition (`Transitions.swift`) is stored in the clip that comes in. It lies half before and half after the cut, and does not move clips. The two pictures are placed on two composition tracks (`Track.lanes`). When the file runs out, its first or last frame is held. With `Transition.sound` the sound blends too, using sound from outside the cut. This is off by default, because words that were cut can be heard again.
+- Freeze is an ordinary video clip with `frozen`. It shows one frame and has no sound.
+- Reverse (`Reverse.swift`) writes a new file that plays backward to the `reversed` folder, because macOS cannot play backward inside a composition. Reversing again uses the original file.
+- Clean Voice (`VoiceCleaner.swift`, `Clip.cleanVoice`) separates voices from the sound around them with `AUSoundIsolation`. The result is two files in `Caches/Kala/voice`: the voices, and the rest. Both play together, and the strength is only the volume of the rest, so the slider does not make a new file. The original sound is not mixed with the clean sound, because macOS stretches the two differently at other speeds and the sounds would cancel each other out. The whole file is always processed, so trim and split do not repeat the work. Until it is ready, you hear the original sound. Export waits, or fails with a message. Ducking and loudness use the sound that is heard.
+- Processed files (`Copies.swift`) are used by Reverse and Clean Voice. The file name is calculated from the contents of the source file, the part that is used, the settings, and the version of the process, so an old result that does not match is never used. Jobs run one by one, are written to a temporary name first, and can be canceled.
+- Crop counts as part of the picture. What remains is fitted to the canvas again.
+- An adjustment layer is a clip without a picture. Its color, filter, and effects apply to all pictures under it, not to text.
+- Keyframes (`Clip.keys`) replace the values of the clip and `motion` as long as they exist. Their time is counted from the start of the clip in seconds, and shifts along when the clip is cut. Changing a clip in the player or the inspector writes to the keyframe at the playhead (`Clip.change`).
+- Color keyframes (`Clip.colorKeys`) are separate from position keyframes, so the color of a moving clip still applies to the whole clip. LUTs cannot be blended, so all keyframes of one clip use the same LUT.
+- The word times of a caption (`Clip.wordTimes`) come from Whisper: the second at which each word starts, counted from the start of the clip, then the end of the last word. They have the same form as keyframes, so they shift along with trim and split, and change with the speed. After the text is edited, `Project.settle` keeps the times of the words that remain and divides the rest over the new words. Titles and imported SRT files have no word times, so their time is divided evenly.
+- The color of the word that is being spoken (`TextStyle.highlight`) is off by default. The color stays until the next word starts, so that a short pause does not flicker. Each state is drawn once and kept in a cache.
+- Rounded corners (`Clip.corners`) are calculated from the short side of the picture after the crop. Split screen only fills in the crop, size, and position, so the result can be changed like any clip.
+- Voice recording (`VoiceRecorder.swift`) starts at the playhead and saves to the `recordings` folder. The video is muted while it records.
 
-**Ketukan musik** (`Beats.swift`) tampil sebagai garis kecil di clip suara setelah dinyalakan lewat menu clip atau inspector. Waktunya diukur `MediaAnalysis` di belakang dan disimpan di cache analisis. Project hanya menyimpan setelannya di `Clip.beats`: tampil atau tidak, tempo setengah atau dua kali, dan geseran dalam detik sumber. Karena itu garisnya tetap benar setelah trim, split, dan perubahan kecepatan. Saat zoom jauh, hanya tiap ketukan kedua, keempat, dan seterusnya yang digambar, dan clip hanya menempel ke ketukan yang digambar. Pada jarak yang sama, tepi clip, marker, dan playhead menang.
+**Beats of the music** (`Beats.swift`) show as small lines in a sound clip after you turn them on in the clip menu or the inspector. `MediaAnalysis` measures their times in the background, and they are kept in the analysis cache. The project only stores the settings in `Clip.beats`: shown or not, half or double tempo, and an offset in seconds of the source. That is why the lines stay right after trim, split, and speed changes. When zoomed far out, only every second beat, every fourth beat, and so on is drawn, and clips only snap to the beats that are drawn. At the same distance, clip edges, markers, and the playhead win.
 
-**Indeks footage** (`FootageStore.swift`) mencatat nama model pencarian di setiap file. Saat model berganti, momen, gambar kecil, ucapan, dan tag tetap ada, juga milik drive yang dilepas. File lama dibaca ulang setelah file baru. Sampai saat itu, file lama ditemukan lewat nama, tag, dan ucapan, tidak lewat isi gambarnya, karena vektor dari dua model tidak bisa dibandingkan. File yang gagal dibaca ulang tetap bisa dicari dengan cara yang sama.
+**The footage index** (`FootageStore.swift`) records the name of the search model for every file. When the model changes, moments, small pictures, speech, and tags stay, also those of a disconnected drive. Old files are read again after new files. Until then, old files are found by name, tag, and speech, not by what the picture shows, because vectors of two models cannot be compared. A file that fails to be read again can still be searched in the same way.
 
-**Pencarian footage** punya tiga tambahan:
+**Footage search** has three additions:
 
-- **Find Similar** memakai vektor momen yang dipilih sebagai pengganti kata. Momen itu sendiri, momen di sebelahnya, dan salinan filenya tidak ikut tampil. Pilihan ini tidak disimpan di koleksi.
-- **Exclude** menurunkan momen yang gambarnya cocok dengan kata terlarang, dan membuang momen yang nama, tag, atau ucapannya memuat kata itu secara utuh. Bobotnya (`push`) masih tebakan, belum disetel dengan footage asli.
-- **Copies** membaca hash, yaitu ukuran dan tiga bagian file. Hash yang sama adalah tanda kuat, bukan bukti. File tanpa hash, atau yang ukurannya sama dengan file belum terbaca di drive lain, dianggap belum diketahui.
+- **Find Similar** uses the vector of the selected moment in place of words. The moment itself, the moments next to it, and copies of its file do not show. This choice is not stored in collections.
+- **Exclude** moves down moments whose picture matches the forbidden words, and removes moments whose name, tag, or speech contains that word as a whole. Its weight (`push`) is still a guess, not tuned with real footage yet.
+- **Copies** reads a hash, which is the size and three parts of the file. The same hash is a strong sign, not proof. A file without a hash, or with the same size as an unread file on another drive, counts as not known yet.
 
-**Usulan tag** (`Suggestions.swift`, halaman dan daftarnya di `AIHome.swift`) dibuat setelah semua file selesai dibaca, di pekerjaan latar yang sama dengan pembacaan. Jadi ia ikut menunggu saat export, playback, dan Low Power Mode, dan berhenti saat pembacaan dijeda. Bahannya hanya isi indeks, jadi drive tidak perlu tersambung.
+**Tag suggestions** (`Suggestions.swift`, with the page and its list in `AIHome.swift`) are made after all files have been read, in the same background job as the reading. So they also wait during export, playback, and Low Power Mode, and stop when the reading is paused. They only use the contents of the index, so the drive does not have to be connected.
 
-- Setiap kata di daftar punya satu vektor, dari tag dan padanan Inggrisnya sekaligus. Yang dihitung adalah seberapa jauh sebuah file menonjol dari file lain (minimal 2,7 simpangan baku), bukan kemiripan mentahnya. Label Vision pada gambar kecil adalah suara kedua: kalau setuju, syaratnya turun. Tag harus berlaku untuk sepertiga momen klip. Paling banyak lima per file.
-- Tabel `look`, `suggestion`, dan `flaw` bisa dihitung ulang kapan saja dan tidak ikut ke file `.kala`. Keputusan pengguna ada di `tag` dan `declined`. Penolakan berlaku walau file dibaca ulang atau daftar kata berubah. Keputusan juga berlaku untuk salinan dengan hash yang sama. Tag yang dilepas dengan tangan tidak diusulkan lagi.
-- Pencarian tidak membaca tabel usulan. Hasil dihitung ulang kalau file, model, atau daftar kata berubah. Daftar kata disimpan di tabel `setting`.
-- Tanda hitam dan buram dihitung dari gambar kecil 288 piksel, jadi hanya buram berat yang ketahuan. Tanda kembar berasal dari `duplicates()`. Salinan di drive lain tidak ditandai, karena biasanya itu backup.
+- Every word in the list has one vector, made from the tag and its English equivalent together. What counts is how far a file stands out from the other files (at least 2.7 standard deviations), not its raw similarity. The Vision label of the small picture is a second vote: when it agrees, the requirement drops. A tag must hold for a third of the moments of the clip. There are at most five per file.
+- The tables `look`, `suggestion`, and `flaw` can be calculated again at any time and are not part of the `.kala` files. The user's decisions are in `tag` and `declined`. A refusal holds even when the file is read again or the word list changes. A decision also applies to copies with the same hash. A tag that was removed by hand is not suggested again.
+- Search does not read the suggestion table. The results are calculated again when files, the model, or the word list change. The word list is stored in the `setting` table.
+- The black and blur marks are calculated from the small picture of 288 pixels, so only heavy blur is noticed. The mark for near-duplicates comes from `duplicates()`. Copies on another drive are not marked, because those are usually backups.
 
-Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu dianggap versi `embeddinggemma-2 v6.0.2 512`. Saat versi baru dipasang, folder lama digeser ke nama lain dan tidak dihapus.
+The version of the model is recorded in `version.txt` in the model folder. A folder without that record counts as version `embeddinggemma-2 v6.0.2 512`. When a new version is installed, the old folder is moved to another name and is not deleted.
 
-**File pendukung** (`FootageSupport.swift`) membawa isi indeks ke Mac lain lewat drive. Letaknya di folder `.kala`, di dalam folder footage.
+**Support files** (`FootageSupport.swift`) carry the contents of the index to another Mac on the drive. They are in the `.kala` folder, inside the footage folder.
 
-| File | Isi |
+| File | Contents |
 | --- | --- |
-| `C0001.MP4.kala` | Semua yang ditemukan di satu video atau suara |
-| `photos.kala` | Hal yang sama untuk semua foto di folder itu |
-| `user-<id Mac>.kala` | Tag, tag yang ditolak, dan momen Keep atau Not This, dari satu Mac |
+| `C0001.MP4.kala` | Everything that was found in one video or sound |
+| `photos.kala` | The same for all photos in that folder |
+| `user-<Mac id>.kala` | Tags, declined tags, and Keep or Not This moments, from one Mac |
 
-- Yang dicari tetap indeks di Mac. Scan mengisi indeks dari `.kala` kalau nama, ukuran, dan tanggalnya cocok, tanpa membuka footage. Kalau hanya ukurannya yang cocok, hash yang menentukan. Karena itu file yang berganti nama di folder yang sama tetap dikenali.
-- File ditulis di latar belakang setelah footage dibaca, dan untuk isi indeks lama pada scan berikutnya. Penulisannya ke nama sementara dulu, lalu diganti nama, jadi drive yang dicabut meninggalkan file lama yang utuh.
-- Perubahan tag dan tanda momen dicatat dengan waktunya di tabel `change`, lewat trigger SQLite. Saat digabung, perubahan terakhir yang berlaku, termasuk penghapusan. Kode yang menulis ke `tag`, `declined`, atau `mark` tidak perlu melakukan apa pun.
-- File yang rusak dilewati, disebutkan, lalu ditulis ulang. Format yang lebih baru tidak disentuh. Naikkan `FootageSupport.reading` kalau model atau ukuran gambar kecil berubah, dan `format` hanya kalau versi lama akan salah membacanya.
-- Tidak ditulis di folder kartu kamera, di drive yang hanya bisa dibaca, dan di folder yang setelannya dimatikan. Keadaannya tampil di bawah nama folder.
-- Tidy memindahkan file pendukung bersama footage. Menghapus folder dari library tidak menghapus `.kala`.
-- Diukur dengan data buatan: 1.800 momen (sekitar satu jam yang padat) 28 MB, 1.000 foto 16 MB. Semuanya ditulis di bawah 1 detik dan dibaca di Mac lain dalam 2 sampai 5 detik.
+- What is searched is still the index on the Mac. A scan fills the index from `.kala` when name, size, and date match, without opening the footage. When only the size matches, the hash decides. That is why a file that is renamed in the same folder is still recognized.
+- The files are written in the background after the footage is read, and for older index contents at the next scan. They are written to a temporary name first and then renamed, so a drive that is pulled out keeps its old file intact.
+- Changes of tags and moment marks are recorded with their time in the `change` table, through SQLite triggers. When they are merged, the latest change counts, deletions included. Code that writes to `tag`, `declined`, or `mark` does not have to do anything.
+- A damaged file is skipped, named, and then written again. A newer format is not touched. Raise `FootageSupport.reading` when the model or the size of the small pictures changes, and `format` only when an old version would read it wrongly.
+- They are not written in camera card folders, on read-only drives, and in folders where the setting is off. The state shows under the folder name.
+- Tidy moves support files along with the footage. Removing a folder from the library does not delete `.kala`.
+- Measured with generated data: 1,800 moments (about one dense hour) 28 MB, 1,000 photos 16 MB. All of it is written in under 1 second and read on another Mac in 2 to 5 seconds.
 
-**Halaman Archive** (`ArchiveHome.swift`) adalah `FootagePanel` tanpa editor: tidak ada tombol ke timeline, daftar foldernya lebih lengkap, dan momen dibuka di tampilan besar.
+**The Archive page** (`ArchiveHome.swift`) is `FootagePanel` without an editor: there are no buttons to the timeline, its folder list is more complete, and moments open in a large view.
 
-**Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
+**Tidying raw files** (`Tidy.swift`) moves and renames original files, only after the user presses the button in the list of the plan. The agent can only suggest. Files are never copied, deleted, or overwritten. Every step is recorded in `footage/tidied.json` before it starts, so it can be undone, and other projects find their files again through Find Files.
 
-**Gambar yang diolah** (`PictureWork.swift`) menggantikan gambar asli sebuah clip, misalnya untuk peredam noise dan slow motion halus. Yang diolah hanya bagian yang dipakai clip, dibulatkan ke detik penuh, jadi trim kecil dan split tidak perlu diolah ulang. Setiap frame tetap di waktu yang sama dengan aslinya. Hasilnya disimpan di `Caches/Kala/picture`. Sampai selesai, gambar asli yang tampil, dan export menunggu. Setiap langkah adalah satu `PictureStep`, dan mulai baru di setiap pergantian shot.
+**Processed pictures** (`PictureWork.swift`) replace the original picture of a clip, for example for noise reduction and smooth slow motion. Only the part that the clip uses is processed, rounded to full seconds, so a small trim and a split need no new processing. Every frame stays at the same time as in the original. The result is stored in `Caches/Kala/picture`. Until it is done, the original picture shows, and export waits. Every step is one `PictureStep`, and starts anew at every change of shot.
 
-**Peredam noise** (`Denoise.swift`) memakai filter temporal VideoToolbox pada gambar file, sebelum warna. Setiap frame dibandingkan dengan satu frame sebelum dan dua frame sesudahnya di shot yang sama. Low, Medium, dan High adalah kekuatan 0,1, 0,7, dan 1. Pada pola gelap buatan, noise turun sekitar sepertiga, lebih dari setengah, dan dua pertiga. Di atas Low, benda bergerak yang seredup noise meninggalkan bayangan tipis. Filter hanya menerima buffer terkompresi, jadi frame disalin ke sana tanpa tag. Dengan tag posisi chroma, `VTPixelTransferSession` menggeser warna setengah piksel. Ukuran gambar harus antara 160 x 64 dan 16384 x 8192.
+**Noise reduction** (`Denoise.swift`) uses the VideoToolbox temporal filter on the picture of the file, before color. Every frame is compared with one frame before it and two frames after it in the same shot. Low, Medium, and High are the strengths 0.1, 0.7, and 1. On a dark generated pattern, noise drops by about a third, more than half, and two thirds. Above Low, moving objects as faint as the noise leave a thin ghost. The filter only accepts compressed buffers, so frames are copied into them without tags. With a chroma position tag, `VTPixelTransferSession` shifts the color by half a pixel. The picture size must be between 160 x 64 and 16384 x 8192.
 
-**Slow motion halus** (`SlowMotion.swift`, `Clip.smooth`) membuat frame baru dengan `VTFrameProcessor` saat clip punya lebih sedikit frame asli daripada yang dibutuhkan project. Ini juga berlaku pada kecepatan normal, misalnya 24 fps di project 30. Frame baru hanya dibuat di waktu yang benar-benar tampil (`Moments`), paling banyak sekitar 11 per frame asli, supaya memori terbatas dan 4K tetap bisa diputar. Pada kecepatan seperti 0,3x atau 0,9x waktu itu bergantung pada awal clip, jadi trim di awal bisa meminta file baru. Tidak ada frame baru di pergantian shot, di antara dua frame yang sama, atau di jeda lebih dari 0,15 detik. Warna dikonversi dengan Metal sendiri, karena konversi VideoToolbox memotong nilai di atas putih dan menggeser warna di tepi. Untuk ukuran gambar baru, macOS menyiapkan modelnya dulu selama beberapa detik.
+**Smooth slow motion** (`SlowMotion.swift`, `Clip.smooth`) makes new frames with `VTFrameProcessor` when a clip has fewer original frames than the project needs. This also applies at normal speed, for example 24 fps in a project of 30. New frames are only made at the times that really show (`Moments`), at most about 11 per original frame, so that memory stays limited and 4K can still play. At speeds such as 0.3x or 0.9x those times depend on the start of the clip, so a trim at the start can ask for a new file. There are no new frames at a change of shot, between two identical frames, or in a gap of more than 0.15 seconds. Color is converted with Metal code of our own, because the VideoToolbox conversion cuts off values above white and shifts the color at edges. For a new picture size, macOS first prepares its model for a few seconds.
 
-**KALA Photo** terpisah dari project video, tetapi memakai mesin warna, wheel, look, LUT, dan bingkai crop yang sama.
+**KALA Photo** is separate from video projects, but uses the same color engine, wheels, looks, LUTs, and crop frame.
 
-- `PhotoDesk` adalah lapisan perintahnya: folder, pilihan, rating, edit, undo, autosave, dan export. Mouse, tombol, dan menu Edit semuanya lewat sana. Undo hanya berlaku selama folder itu terbuka.
-- `PhotoStore` menyimpan rating dan edit di `photos/sheets` di folder data app, satu file JSON berversi per folder foto. Foto asli hanya dibaca. File dikenali dari nama dan ukurannya. File yang pindah folder dikenali dari isinya (`FootageIndexer.hash`), jadi salinan foto juga membawa edit yang sama. Data yang rusak disimpan dengan nama lain, dan data dari versi Kala yang lebih baru tidak disentuh.
-- `PhotoFile` memproses foto dalam cahaya linear. Exposure, white balance, ketajaman, dan noise RAW diatur pada data sensor. Highlight, shadow, kontras, dan warna bekerja pada nilai kode sRGB, sama seperti foto di timeline. Karena itu look yang sama pada gambar yang sama memberi angka yang sama di Photo dan Studio, tanpa konversi ke gamma 2.4.
-- Versi mesin RAW disimpan bersama setiap edit, supaya update macOS tidak mengubah foto yang sudah selesai. Kalau versinya tidak ada lagi, foto itu diberi keterangan.
-- `PhotoStage` hanya menggambar permintaan terakhir pada ukuran layar, dengan satu foto terbuka dalam satu waktu. Setiap foto memakai `CIContext` sendiri, karena context menahan memori file RAW besar walaupun cache-nya dikosongkan. Memori dilepas saat halaman ditutup.
-- Export membawa tanggal, kamera, lensa, penulis, dan kata kunci. Lokasi hanya ikut kalau diminta. File yang sudah ada tidak pernah ditimpa.
+- `PhotoDesk` is its command layer: folder, selection, rating, edits, undo, autosave, and export. The mouse, the keys, and the Edit menu all go through it. Undo only works as long as the folder is open.
+- `PhotoStore` keeps ratings and edits in `photos/sheets` in the app data folder, one versioned JSON file per photo folder. Original photos are only read. A file is recognized by its name and size. A file that moved to another folder is recognized by its contents (`FootageIndexer.hash`), so a copy of a photo carries the same edits too. Damaged data is kept under another name, and data from a newer version of Kala is not touched.
+- `PhotoFile` processes photos in linear light. Exposure, white balance, sharpness, and noise of RAW files are set on the sensor data. Highlights, shadows, contrast, and color work on sRGB code values, just like photos in the timeline. That is why the same look on the same picture gives the same numbers in Photo and Studio, without a conversion to gamma 2.4.
+- The version of the RAW engine is stored with every edit, so that a macOS update does not change photos that are finished. When that version no longer exists, the photo gets a note.
+- `PhotoStage` only draws the latest request at screen size, with one photo open at a time. Every photo uses its own `CIContext`, because a context holds on to the memory of large RAW files even when its cache is cleared. The memory is released when the page closes.
+- Export carries the date, camera, lens, author, and keywords. The location is only included on request. An existing file is never overwritten.
 
-File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka, setelah 30 hari atau lebih cepat kalau foldernya di atas 10 GB (`ProjectStore.sweep`). Hasil Clean Voice yang 30 hari tidak dipakai, atau yang tertua di atas 10 GB, langsung dihapus karena bisa dibuat lagi.
+Reverse files that no project or version uses are moved to the Trash when the app opens, after 30 days, or sooner when the folder is over 10 GB (`ProjectStore.sweep`). Clean Voice results that were not used for 30 days, or the oldest above 10 GB, are deleted right away because they can be made again.
 
-## Aturan antar bagian
+## Rules between the parts
 
-1. Tidak ada UI yang mengubah `Project` secara langsung. Semua lewat `Editor`.
-2. Klip di satu track tidak pernah bertumpuk. Track yang dikunci tidak berubah.
-3. Perubahan visual tidak menyusun ulang komposisi video. Perubahan waktu menyusunnya ulang di latar belakang.
-4. Decode, thumbnail, dan indeks tidak berjalan di main thread.
-5. Membaca timeline tidak boleh menghentikan playback.
+1. No UI changes `Project` directly. Everything goes through `Editor`.
+2. Clips on one track never overlap. A locked track does not change.
+3. Visual changes do not rebuild the video composition. Changes in time rebuild it in the background.
+4. Decoding, thumbnails, and indexing do not run on the main thread.
+5. Reading the timeline must not stop playback.
 
 ## Agent
 
-- Agent memanggil fungsi `Editor` yang sama dengan mouse, lewat perintah yang divalidasi.
-- Setiap perintah mencatat pembuat dan giliran, supaya hasil satu giliran bisa dibatalkan tanpa menghapus edit pengguna.
-- Cursor menyimpan targetnya, misalnya klip dan waktu, bukan posisi piksel.
-- Gambar hanya keluar dari Mac lewat hasil alat agent, dan semuanya melewati satu pemeriksaan di `AgentTools.call`, dari panel maupun Terminal. Izinnya disimpan per project (`Project.agentPictures`): belum ditanya, boleh, atau tidak. Saat belum ditanya, panel Agent bertanya dan alat menunggu paling lama dua menit. Tanpa izin, agent hanya menerima teks. Gambar video referensi mengikuti izin yang sama. Undo dan versi lama tidak mengubah izin ini.
+- The agent calls the same `Editor` functions as the mouse, through validated commands.
+- Every command records its author and turn, so that the result of one turn can be undone without deleting the user's edits.
+- The cursor stores its target, for example a clip and a time, not a pixel position.
+- Pictures only leave the Mac through the results of agent tools, and all of them pass one check in `AgentTools.call`, from the panel as well as from Terminal. The permission is stored per project (`Project.agentPictures`): not asked yet, allowed, or not allowed. When it was not asked yet, the Agent panel asks and the tool waits for at most two minutes. Without permission, the agent only receives text. Pictures of a reference video follow the same permission. Undo and old versions do not change this permission.
 
-Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
+The details are in the same research notes.
 
-## Batas saat ini
+## Current limits
 
-- Izin gambar berlaku untuk alat Kala. Claude Code di Terminal punya izin baca file sendiri, dan itu diatur di sana. Gambar yang sudah terkirim tetap ada di percakapan yang sedang berjalan setelah izin dicabut.
-- File pendukung baru diuji di APFS dan image exFAT, belum dengan drive fisik yang dicabut, drive jaringan, atau Mac kedua. Drive jaringan dan pencabutan kabel bisa berperilaku lain.
-- File pendukung dari footage yang sudah dihapus tetap ada di `.kala`. Footage yang dipindah ke folder lain di luar Kala baru membawa datanya setelah Mac yang mengenalnya melakukan scan.
-- Merapikan file hanya memindahkan di drive yang sama. Folder yang kosong setelahnya tidak dihapus.
-- Warna belum dibandingkan dengan DaVinci Resolve asli.
-- Kekuatan efek belum bisa diberi keyframe.
-- Cutout hanya mengenali orang, bukan benda.
-- Ketukan dihitung sebagai tempo tetap untuk seluruh file. Musik yang temponya berubah akan meleset.
-- Clean Voice baru diuji dengan suara buatan, belum dengan angin dan lalu lintas asli. Agent belum bisa memakainya.
-- Photo diuji dengan file RAW publik dari enam kamera, belum dengan kamera pengguna. LUT membatasi warna di luar sRGB, dan gain map HDR dari iPhone tidak ikut diexport.
-- Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.
+- The picture permission applies to the tools of Kala. Claude Code in Terminal has its own permission to read files, and that is set there. Pictures that were already sent stay in the current conversation after the permission is withdrawn.
+- Support files have only been tested on APFS and an exFAT image, not yet with a physical drive that is pulled out, a network drive, or a second Mac. Network drives and pulled cables can behave differently.
+- Support files of footage that was deleted stay in `.kala`. Footage that is moved to another folder outside Kala only brings its data along after a Mac that knows it has done a scan.
+- Tidying files only moves them on the same drive. Folders that are empty afterward are not deleted.
+- Color has not been compared with the real DaVinci Resolve yet.
+- The strength of effects cannot have keyframes yet.
+- Cutout only recognizes people, not objects.
+- Beats are calculated as a fixed tempo for the whole file. Music that changes tempo will be off.
+- Clean Voice has only been tested with generated sound, not yet with real wind and traffic. The agent cannot use it yet.
+- Photo was tested with public RAW files from six cameras, not yet with the user's camera. LUTs limit colors outside sRGB, and the HDR gain map of the iPhone is not exported.
+- Effects and flash start again from the beginning in the right part after a split. The movement of a clip does not.
