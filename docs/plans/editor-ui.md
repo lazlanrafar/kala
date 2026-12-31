@@ -1,49 +1,49 @@
-# Epic Editor UI
+# Editor UI epic
 
-Panel, toolbar, dan inspector dengan susunan CapCut desktop.
+Panels, toolbar, and inspector in the arrangement of CapCut desktop.
 
-**Judul tiket:** `[Editor UI] : Jendela bergaya CapCut`
+**Ticket title:** `[Editor UI] : Window in the style of CapCut`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | high | in progress | 2026-12-31 | 2027-01-18 |
 
-## Story
+## Stories
 
-### [Editor UI] : Tata letak jendela bergaya CapCut
+### [Editor UI] : Window layout in the style of CapCut
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-05 |
 
-- [x] Media di kiri atas, player di tengah, inspector di kanan, timeline di bawah
-- [x] Ukuran panel bisa diubah
-- [x] Fitur yang belum ada ditandai jelas, bukan tombol yang diam saja
+- [x] Media at the top left, player in the middle, inspector on the right, timeline at the bottom
+- [x] Panel sizes can be changed
+- [x] Features that do not exist yet are clearly marked, not buttons that do nothing
 
-### [Editor UI] : Panel media dan teks
+### [Editor UI] : Media and text panels
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-07 |
 
-- [x] Import, cari nama file, dan tambah ke timeline
-- [x] Preset teks bisa ditambahkan di playhead
+- [x] Import, search by file name, and add to the timeline
+- [x] Text presets can be added at the playhead
 
-### [Editor UI] : Inspector untuk klip terpilih
+### [Editor UI] : Inspector for the selected clip
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-09 |
 
-- [x] Posisi, skala, rotasi, opacity, volume, kecepatan, dan warna bisa diubah
-- [x] Satu tarikan slider menjadi satu langkah undo
+- [x] Position, scale, rotation, opacity, volume, speed, and color can be changed
+- [x] One drag of a slider becomes one undo step
 
-### [Editor UI] : Keyboard dan aksesibilitas
+### [Editor UI] : Keyboard and accessibility
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | in progress | 2027-01-13 | 2027-01-18 |
 
-- [ ] Semua pekerjaan utama bisa dilakukan lewat keyboard
-- [x] Klip di timeline terbaca oleh VoiceOver
-- [x] Mengetik teks tidak memicu shortcut editor
+- [ ] All main work can be done with the keyboard
+- [x] Clips in the timeline are read by VoiceOver
+- [x] Typing text does not trigger editor shortcuts

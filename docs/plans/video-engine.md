@@ -1,60 +1,60 @@
-# Epic Video Engine
+# Video Engine epic
 
-Membuktikan preview tetap mulus, lalu memakai renderer yang sama untuk export.
+Prove that the preview stays smooth, then use the same renderer for export.
 
-**Judul tiket:** `[Video Engine] : Preview dan export`
+**Ticket title:** `[Video Engine] : Preview and export`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | high | in progress | 2026-12-31 | 2027-01-20 |
 
-## Story
+## Stories
 
-### [Video Engine] : Preview timeline dengan satu renderer
+### [Video Engine] : Timeline preview with one renderer
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | urgent | done | 2026-12-31 | 2027-01-05 |
 
-- [x] Video, gambar, dan teks dari beberapa track tampil dalam urutan yang benar
-- [x] Klip dengan rotasi kamera tampil tegak
-- [x] Warna preview dan hasil export sama pada frame yang sama
+- [x] Video, images, and text from several tracks show in the right order
+- [x] Clips with camera rotation show upright
+- [x] The color of the preview and of the export is the same at the same frame
 
-### [Video Engine] : Bukti preview mulus saat klip diubah beruntun
+### [Video Engine] : Proof of a smooth preview while clips change in quick succession
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | urgent | planned | 2027-01-05 | 2027-01-08 |
 
-- [ ] Skrip mengirim 5 perubahan waktu per detik pada timeline 50 klip saat video diputar
-- [ ] Jumlah frame hitam dan jeda dicatat dari rekaman layar
-- [ ] Hasilnya menentukan apakah player kedua atau player sendiri diperlukan
+- [ ] A script sends 5 changes in time per second to a timeline of 50 clips while the video plays
+- [ ] The number of black frames and pauses is recorded from a screen recording
+- [ ] The result decides whether a second player or a player of our own is needed
 
-### [Video Engine] : Export dengan progres dan tombol batal
+### [Video Engine] : Export with progress and a cancel button
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-12 |
 
-- [x] File MP4 jadi dengan durasi dan suara yang benar
-- [x] Export bisa dibatalkan tanpa merusak file lama
-- [x] Media yang hilang disebutkan sebelum export dimulai
+- [x] The MP4 file is made with the right duration and sound
+- [x] Export can be canceled without damaging an old file
+- [x] Missing media is named before the export starts
 
-### [Video Engine] : Pengaman untuk export yang macet
+### [Video Engine] : Safeguard for an export that hangs
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | done | 2027-01-12 | 2027-01-14 |
 
-- [x] Export tanpa kemajuan selama dua menit dihentikan dengan pesan jelas
-- [x] Editing tetap bisa dilakukan selama export
+- [x] An export without progress for two minutes is stopped with a clear message
+- [x] Editing stays possible during export
 
-### [Video Engine] : Frame rate project 24 dan 25 fps
+### [Video Engine] : Project frame rate of 24 and 25 fps
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-01-14 | 2027-01-20 |
 
-- [x] Project bisa memakai 24, 25, atau 30 fps
-- [x] Preview dan export memakai frame rate project
-- [x] Project lama tetap terbuka dengan 30 fps
+- [x] A project can use 24, 25, or 30 fps
+- [x] Preview and export use the frame rate of the project
+- [x] Old projects still open with 30 fps

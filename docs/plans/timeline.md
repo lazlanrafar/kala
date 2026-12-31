@@ -1,62 +1,62 @@
-# Epic Timeline
+# Timeline epic
 
-Timeline multitrack dengan cara kerja CapCut.
+A multitrack timeline that works like CapCut.
 
-**Judul tiket:** `[Timeline] : Mengedit di timeline`
+**Ticket title:** `[Timeline] : Editing in the timeline`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | high | in progress | 2026-12-31 | 2027-01-15 |
 
-## Story
+## Stories
 
-### [Timeline] : Tampilan track, thumbnail, dan waveform
+### [Timeline] : Display of tracks, thumbnails, and waveforms
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-05 |
 
-- [x] Track video, teks, dan audio tampil dengan warna berbeda
-- [x] Thumbnail dan waveform dimuat tanpa membekukan app
-- [x] Playhead bergerak tanpa menggambar ulang semua klip
+- [x] Video, text, and audio tracks show in different colors
+- [x] Thumbnails and waveforms load without freezing the app
+- [x] The playhead moves without redrawing all clips
 
-### [Timeline] : Geser, trim, dan snap klip
+### [Timeline] : Move, trim, and snap clips
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-07 |
 
-- [x] Klip bisa digeser antar track dan ke track baru
-- [x] Trim berhenti di batas source dan klip tetangga
-- [x] Garis snap muncul di tepi klip dan playhead
+- [x] Clips can be moved between tracks and to a new track
+- [x] Trim stops at the limits of the source and the neighboring clip
+- [x] A snap line appears at clip edges and the playhead
 
-### [Timeline] : Tarik media dari library dan Finder
+### [Timeline] : Drag media from the library and Finder
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2027-01-07 |
 
-- [x] File dari panel media dan Finder masuk di posisi yang ditunjuk
-- [x] File yang tidak didukung memunculkan pesan
+- [x] Files from the media panel and Finder land at the position you point to
+- [x] Files that are not supported show a message
 
-### [Timeline] : Uji 500 klip
+### [Timeline] : Test with 500 clips
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | planned | 2027-01-11 | 2027-01-15 |
 
-- [ ] Scroll dan zoom diukur dengan Instruments pada 500 klip
-- [ ] Hasil dan mesin yang dipakai dicatat di docs/research
+- [ ] Scroll and zoom are measured with Instruments on 500 clips
+- [ ] The result and the machine used are recorded in docs/research
 
-### [Timeline] : Gerakan yang mengikuti tangan
+### [Timeline] : Movements that follow the hand
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2026-12-31 | 2026-12-31 |
 
-Alasan dan angka awalnya ada di laporan `../reports/UI UX editor video Mac.html` dan `../reports/Garis timeline yang sticky.html`.
+The reasons and the first numbers are in the research notes of the maintainer (not in this repository).
 
-- [x] Clip menempel di pointer, tetangganya memberi tempat, dan track utama tidak bergeser
-- [x] Player menunjukkan frame di ujung potongan, juga di luar bagian yang sudah dipakai
-- [x] Playhead berhenti sejenak di potongan, dan tampilan hanya bergerak atas permintaan pengguna
-- [ ] Jarak menempel dan kecepatannya dicoba di trackpad dan disetujui pengguna
+- [x] A clip sticks to the pointer, its neighbors make room, and the main track does not move
+- [x] The player shows the frame at the edge of the cut, also outside the part that is already used
+- [x] The playhead stops briefly at a cut, and the view only moves when the user asks for it
+- [ ] The snap distance and speed are tried on a trackpad and approved by the user

@@ -1,58 +1,58 @@
-# Epic Archive
+# Archive epic
 
-Scan folder membuat file pendukung Kala, supaya AI bisa mencari footage tanpa membuka videonya lagi.
+A folder scan makes Kala support files, so that the AI can search footage without opening the videos again.
 
-**Judul tiket:** `[Archive] : File pendukung untuk pencarian AI`
+**Ticket title:** `[Archive] : Support files for AI search`
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | epic | high | in progress | 2027-03-15 | 2027-04-13 |
 
-Epic ini melanjutkan [Footage Library](footage-library.md), yang sudah mengindeks folder ke satu database di Mac. Yang baru adalah file pendukung di folder `.kala`, di dalam folder footage ([keputusan 12](../decisions/README.md#keputusan)).
+This epic continues the [Footage Library](footage-library.md), which already indexes folders into one database on the Mac. New are the support files in the `.kala` folder, inside the footage folder ([decision 12](../decisions/README.md#decisions)).
 
-## Story
+## Stories
 
-### [Archive] : Format file pendukung
+### [Archive] : Format of the support files
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-03-15 | 2027-03-19 |
 
-- [x] Isinya cukup untuk pencarian: momen, gambar kecil, ucapan, senyum dan tawa, serta tag
-- [x] Ada versi format dan penanda footage, supaya file yang basi ketahuan
-- [x] Drive yang tidak bisa ditulis disebutkan, dan indeks di Mac tetap dipakai
+- [x] The contents are enough for search: moments, small pictures, speech, smiles and laughter, and tags
+- [x] There is a format version and a marker of the footage, so that a stale file is noticed
+- [x] A drive that cannot be written to is named, and the index on the Mac is still used
 
-### [Archive] : Buat file pendukung saat folder discan
+### [Archive] : Make support files when a folder is scanned
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | done | 2027-03-22 | 2027-04-02 |
 
-- [x] Setiap video dan suara mendapat file pendukung, dan foto berbagi satu file per folder. Folder kartu kamera tidak ditulisi
-- [x] Scan yang terputus bisa dilanjutkan, dan hanya footage baru atau berubah yang discan lagi
-- [x] Isi footage asli tidak berubah
+- [x] Every video and sound gets a support file, and photos share one file per folder. Camera card folders are not written to
+- [x] A scan that was interrupted can be continued, and only new or changed footage is scanned again
+- [x] The contents of the original footage do not change
 
-### [Archive] : Pencarian memakai file pendukung
+### [Archive] : Search uses the support files
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | high | in progress | 2027-04-05 | 2027-04-13 |
 
-- [ ] "sedih di pantai" menemukan momen yang cocok, diuji pada footage asli
-- [x] Folder yang sudah punya file pendukung bisa dicari tanpa scan ulang
-- [x] File pendukung yang rusak dilewati, disebutkan, lalu dibuat ulang
+- [ ] "sedih di pantai" (sad at the beach) finds matching moments, tested on real footage
+- [x] A folder that already has support files can be searched without a new scan
+- [x] A damaged support file is skipped, named, and then made again
 
-### [Archive] : Halaman Archive dan tanda momen
+### [Archive] : Archive page and moment marks
 
-| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |
 | story | medium | done | 2027-01-01 | 2027-01-01 |
 
-- [x] Library footage punya halaman sendiri tanpa project terbuka
-- [x] Keadaan setiap folder dan drive terlihat, termasuk file pendukung yang rusak atau tidak bisa ditulis
-- [x] Momen bisa ditandai Keep atau Not This, dan disaring
+- [x] The footage library has its own page without an open project
+- [x] The state of every folder and drive is visible, including support files that are damaged or cannot be written
+- [x] Moments can be marked Keep or Not This, and filtered
 
-## Belum diuji
+## Not tested yet
 
-- Drive fisik yang dicabut, drive jaringan, dan Mac kedua yang sebenarnya
-- Ukuran gambar kecil dan model pada footage asli. Kalau berubah, file pendukung ditulis ulang
+- A physical drive that is pulled out, a network drive, and a real second Mac
+- The size of the small pictures and the model on real footage. When they change, the support files are written again
