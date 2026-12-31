@@ -163,6 +163,49 @@ struct MediaAnalysisTests {
         #expect(try await MediaAnalysis.measure(AVURLAsset(url: steady)).sound?.tempo == nil)
     }
 
+    /// From the file to the marks on the clip, through the menu command and the timeline.
+    /// 127.3 beats a minute do not fit the steps of the measurement, so an error would grow over the song.
+    @MainActor @Test func beatsReachTheTimeline() async throws {
+        let (url, _) = try clips.ffmpeg("song.wav", ["-f", "lavfi", "-i", "aevalsrc='gte(t,0.2)*0.8*exp(-30*mod(t-0.2,60/127.3))*sin(2*PI*110*t)':s=48000:d=240"]), (flat, _) = try clips.ffmpeg("flat.wav", ["-f", "lavfi", "-i", "sine=440:r=48000:d=10"])
+        let editor = Editor(file: clips.folder.appending(path: "beats.json"))
+        let stores = try [url, flat].map { MediaAnalysis.cache.appending(path: try MediaAnalysis.key($0) + ".json") }
+        defer { stores.forEach { try? FileManager.default.removeItem(at: $0) } }
+        for media in await editor.importFiles([url, flat]) { editor.add(media, on: nil, at: 0, newTrackAt: 9) }
+        let view = TimelineCanvas(editor: editor), window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 340), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        view.frame = CGRect(x: 0, y: 0, width: 1200, height: 340)
+        window.contentView = view
+        func shot(_ name: String) throws {
+            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: image)
+            guard let folder = ProcessInfo.processInfo.environment["KALA_RENDER"] else { return }
+            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "beats-\(name).png"))
+        }
+        editor.selectAll()
+        try shot("off")
+        #expect(editor.beats.states.isEmpty, "nothing is measured before it is asked for")
+        editor.showBeats(true)
+        try shot("busy")
+        #expect(editor.beats.states[url]?.note == "Finding beats")
+        for _ in 0..<600 where editor.beats.states.values.contains(where: { if case .measuring = $0 { true } else { false } }) { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(editor.beats.states[flat]?.note == "No steady beat")
+        let clip = try #require(editor.project.tracks[1].clips.first), found = clip.beatFrames(editor.beats.times(editor.project.media[0]), .r30, zoom: 2, in: 0..<clip.duration)
+        let errors = (0..<508).map { i in let w = (0.2 + 60 / 127.3 * Double(i)) * 30; return found.map { abs(Double($0) - w) }.min() ?? 99 }
+        print("MEASURE beats in a song of 4 minutes: \(found.count), error in frames \(errors[0]) to \(errors[507]), most \(errors.max()!)")
+        #expect(errors.max()! < 2)
+        for (name, zoom) in [("near", 6.0), ("rest", 2), ("far", 0.15)] {
+            editor.zoom = zoom
+            try await Task.sleep(for: .milliseconds(300))
+            try shot(name)
+        }
+        editor.zoom = 2
+        editor.trackSize = .compact
+        try await Task.sleep(for: .milliseconds(300))
+        try shot("compact")
+        editor.trackSize = .medium
+    }
+
     @Test func speechIsHeard() async throws {
         let voice = clips.folder.appending(path: "voice.aiff")
         let say = Process()

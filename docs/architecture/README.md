@@ -63,6 +63,8 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Sudut membulat (`Clip.corners`) dihitung dari sisi pendek gambar setelah crop. Split screen hanya mengisi crop, ukuran, dan posisi, jadi hasilnya bisa diubah seperti clip biasa.
 - Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
 
+**Ketukan musik** (`Beats.swift`) tampil sebagai garis kecil di clip suara setelah dinyalakan lewat menu clip atau inspector. Waktunya diukur `MediaAnalysis` di belakang dan disimpan di cache analisis. Project hanya menyimpan setelannya di `Clip.beats`: tampil atau tidak, tempo setengah atau dua kali, dan geseran dalam detik sumber. Karena itu garisnya tetap benar setelah trim, split, dan perubahan kecepatan. Saat zoom jauh, hanya tiap ketukan kedua, keempat, dan seterusnya yang digambar, dan clip hanya menempel ke ketukan yang digambar. Pada jarak yang sama, tepi clip, marker, dan playhead menang.
+
 **Indeks footage** (`FootageStore.swift`) mencatat nama model pencarian di setiap file. Saat model berganti, momen, gambar kecil, ucapan, dan tag tetap ada, juga milik drive yang dilepas. File lama dibaca ulang setelah file baru. Sampai saat itu, file lama ditemukan lewat nama, tag, dan ucapan, tidak lewat isi gambarnya, karena vektor dari dua model tidak bisa dibandingkan. File yang gagal dibaca ulang tetap bisa dicari dengan cara yang sama.
 
 **Pencarian footage** punya tiga tambahan:
@@ -101,4 +103,5 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
 - Kekuatan efek belum bisa diberi keyframe.
 - Cutout hanya mengenali orang, bukan benda.
+- Ketukan dihitung sebagai tempo tetap untuk seluruh file. Musik yang temponya berubah akan meleset.
 - Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.

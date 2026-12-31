@@ -641,7 +641,7 @@ extension Project {
             ("Change Color", { $0.look != $1.look || $0.grade != $1.grade || $0.colorKeys != $1.colorKeys }), ("Change Volume", { $0.volume != $1.volume }),
             ("Change Fade", { ($0.fadeIn, $0.fadeOut) != ($1.fadeIn, $1.fadeOut) }), ("Crop", { ($0.crop, $0.corners) != ($1.crop, $1.corners) }), ("Mirror", { $0.mirrored != $1.mirrored }),
             ("Change Opacity", { $0.opacity != $1.opacity }), ("Change Animation", { $0.motion != $1.motion || $0.wordsOver != $1.wordsOver }), ("Change Keyframes", { $0.keys != $1.keys }),
-            ("Rotate", { $0.rotation != $1.rotation }), ("Change Size", { $0.scale != $1.scale }), ("Change Position", { ($0.x, $0.y) != ($1.x, $1.y) }),
+            ("Change Beats", { $0.beats != $1.beats }), ("Rotate", { $0.rotation != $1.rotation }), ("Change Size", { $0.scale != $1.scale }), ("Change Position", { ($0.x, $0.y) != ($1.x, $1.y) }),
         ]
         let found = kinds.filter { any($0.differ) }.map(\.name)
         if found.count == 1 { return found[0] }

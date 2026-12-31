@@ -65,6 +65,10 @@ struct TimelineTests {
         #expect(TimelineLayout.snap([95], to: [100], zoom: 2).line == nil)
         #expect(TimelineLayout.snap([95], to: [100], zoom: 1).shift == 5)
         #expect(TimelineLayout.snap([100], to: [100], zoom: 40).line == 100)
+        #expect(TimelineLayout.snap([100], to: [104], beats: [96], zoom: 2).line == 104, "a cut before a beat at the same distance")
+        #expect(TimelineLayout.snap([100], to: [104], beats: [97], zoom: 2).line == 97 && TimelineLayout.snap([100], to: [], beats: [96], zoom: 2).line == 96)
+        #expect(TimelineLayout.snap([101], to: [104], beats: [96], zoom: 2, held: (0, 96)).line == 104, "nor does a held beat keep it from a cut")
+        #expect(TimelineLayout.snap([101], to: [110], beats: [96], zoom: 2, held: (0, 96)).line == 96)
     }
 
     @Test func rulerAndFit() {

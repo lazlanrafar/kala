@@ -39,6 +39,7 @@ final class Editor {
     var savedAt: Date?
     var alert: String?
     let preview = Preview()
+    let beats = BeatFinder()
     let agent = AgentState()
     /// Clips the user is dragging or trimming right now. Agent edits to these are refused.
     @ObservationIgnored var held: Set<UUID> = []
