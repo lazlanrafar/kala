@@ -9,6 +9,9 @@ final class AgentSession {
     @ObservationIgnored private let tools: AgentTools
     let references: ReferenceReader
     @ObservationIgnored private var server: AgentServer!
+    @ObservationIgnored private(set) var link: TerminalLink!
+    /// The turn comes from Claude Code in the user's Terminal, not from the panel.
+    private(set) var fromTerminal = false
     /// Given by tests in place of the installed command.
     @ObservationIgnored private let command: URL?
     @ObservationIgnored private var process: Process?
@@ -38,13 +41,16 @@ final class AgentSession {
     /// True when the last agent turn changed the project and can still be undone as a whole.
     var canUndoTurn: Bool { !active && editor.canUndoTurn }
 
-    init(editor: Editor, command: URL? = nil) {
+    init(editor: Editor, command: URL? = nil, folder: URL = ProjectStore.root.appending(path: "terminal")) {
         self.editor = editor
         self.command = command
         tools = AgentTools(editor: editor)
         references = ReferenceReader(editor: editor)
         server = AgentServer { [weak self] name, input in
             await self?.run(name, input) ?? ToolResult(text: "The app is closing.", failed: true)
+        }
+        link = TerminalLink(folder: folder) { [weak self] name, input in
+            await self?.outside(name, input) ?? ToolResult(text: "The app is closing.", failed: true)
         }
         editor.onClose = { [weak self] in self?.reset() }
         // A child would also end when its input closes, but only after finishing what it is doing.
@@ -95,8 +101,12 @@ final class AgentSession {
     /// Stops the current turn. Finished edits stay.
     func stop() {
         guard active else { return }
+        if fromTerminal { refused = .now }
+        let terminal = fromTerminal
         finish(nil)
         editor.agent.messages.append(AgentMessage(role: .action, text: "Stopped"))
+        // The conversation there is not ours to end. Its next call is told.
+        guard !terminal else { return }
         guard let running = process else { return }
         // Asked nicely it keeps the conversation. If it does not end the turn, the process goes.
         try? write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "interrupt"]])
@@ -133,10 +143,12 @@ final class AgentSession {
         for _ in 0..<100 where leaving.contains(where: \.isRunning) { usleep(10_000) }
         for child in leaving where child.isRunning { kill(child.processIdentifier, SIGKILL) }
         server.stop()
+        link.close()
     }
 
     private func finish(_ problem: String?) {
-        active = false
+        (active, fromTerminal) = (false, false)
+        lull?.cancel()
         (call, writing) = (nil, nil)
         for work in working.values { work.cancel() }
         let state = editor.agent
@@ -163,6 +175,51 @@ final class AgentSession {
         working[id] = nil
         if marks.applied == nil { marks.applied = .now }
         if active { marks.waits.append(max(0, wait)) }
+        return result
+    }
+
+    // MARK: From Terminal
+
+    /// Calls of Terminal that run right now.
+    @ObservationIgnored private var calls = 0
+    /// Ends the turn when no more calls come.
+    @ObservationIgnored private var lull: Task<Void, Never>?
+    /// The last call that was turned away after a stop.
+    @ObservationIgnored private var refused = Date.distantPast
+    /// Nobody tells the app when Claude Code is done, so a turn ends after this many seconds without a call.
+    @ObservationIgnored var quiet = 20.0
+    /// After a stop, calls are turned away until there was none for this many seconds. Then the user has answered in Terminal.
+    @ObservationIgnored var pause = 4.0
+
+    /// A tool call from Claude Code in the user's Terminal. The first one begins a turn, like a message in the panel does.
+    private func outside(_ name: String, _ input: [String: Any]) async -> ToolResult {
+        guard editor.file != nil else { return ToolResult(text: "No project is open in Goenting. Ask the user to open one.", failed: true) }
+        guard !active || fromTerminal, !ending else { return ToolResult(text: "The agent inside the app is working. Nothing was changed. Ask the user to wait for it or to stop it.", failed: true) }
+        let state = editor.agent
+        if !active {
+            guard Date.now.timeIntervalSince(refused) > pause else {
+                refused = .now
+                return ToolResult(text: "The user has stopped you in the app. Nothing was changed. Do nothing more, and ask what they want.", failed: true)
+            }
+            (active, fromTerminal) = (true, true)
+            editor.turn += 1
+            marks = (.now, nil, nil, [])
+            state.messages.append(AgentMessage(role: .action, text: "Working from Terminal"))
+        }
+        let turn = editor.turn, first = calls == 0 && marks.applied == nil
+        lull?.cancel()
+        calls += 1
+        var result = await run(name, input)
+        calls -= 1
+        guard active, fromTerminal, turn == editor.turn else { return result }
+        if name == "get_project", first, !result.failed { result.text += "\n\n" + AgentRules.text }
+        if calls == 0 {
+            state.status = .thinking
+            lull = Task { [quiet] in
+                try? await Task.sleep(for: .seconds(quiet))
+                if !Task.isCancelled { finish(nil) }
+            }
+        }
         return result
     }
 

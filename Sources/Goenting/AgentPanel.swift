@@ -8,6 +8,7 @@ struct AgentPanel: View {
     private var references: ReferenceReader { session.references }
     @State private var draft = ""
     @State private var dropping = false
+    @State private var showTerminal = false
     @FocusState private var focused: Bool
 
     private let examples = ["Split the clip at the playhead", "Add a handwritten title at the start", "Give every clip the teal and orange look"]
@@ -15,8 +16,16 @@ struct AgentPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Agent").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14).frame(height: 46).background(Theme.header)
+            HStack {
+                Text("Agent").font(.system(size: 13))
+                Spacer()
+                Button { showTerminal = true } label: {
+                    Label("Terminal", systemImage: "terminal").foregroundStyle(session.link.isOn ? Theme.accent : Theme.text).padding(.horizontal, 8).frame(height: 24).contentShape(.rect)
+                }
+                .buttonStyle(.plain).help("Edit this project with Claude Code in Terminal").accessibilityLabel("Edit from Terminal").accessibilityValue(session.link.isOn ? "On" : "Off")
+                .popover(isPresented: $showTerminal, arrowEdge: .bottom) { TerminalView(link: session.link) }
+            }
+            .padding(.leading, 14).padding(.trailing, 6).frame(height: 46).background(Theme.header)
             if agent.messages.isEmpty { welcome } else { conversation }
             footer
         }

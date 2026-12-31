@@ -67,4 +67,44 @@ struct LiveAgentTests {
         #expect(a.x == -480 && b.x == 480 && a.corners > 0 && b.corners > 0)
         #expect(a.graded(at: 29, .r30).saturation == 1 && abs(a.graded(at: 60, .r30).saturation - 0.5) < 0.1 && a.graded(at: 100, .r30).saturation == 0)
     }
+
+    /// Claude Code as the user starts it in Terminal, with the settings that the copied command makes.
+    @Test func editsFromTerminal() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "goenting-terminal-\(UUID().uuidString)"), start = Date()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = Editor(file: folder.appending(path: "p.json"))
+        let media = Media(url: URL(filePath: "/jalan.mov"), kind: .video, seconds: 20, fps: 30, width: 1920, height: 1080)
+        editor.edit { $0.media = [media] }
+        editor.add(media)
+        editor.addText(TextStyle(string: "judul lama", size: 100))
+        editor.updateTrack(editor.project.tracks[0].id) { $0.name = "Dompet" }
+        let session = AgentSession(editor: editor, folder: folder.appending(path: "a folder"))
+        defer { session.link.close() }
+        await session.link.turnOn()
+        let entry = session.link.command.drop { $0 != "{" }.dropLast().replacing(#"'\''"#, with: "'"), config = folder.appending(path: "mcp.json")
+        try Data(#"{"mcpServers":{"goenting":\#(entry)}}"#.utf8).write(to: config)
+        let claude = Process(), out = Pipe()
+        claude.executableURL = AgentSession.find()
+        claude.currentDirectoryURL = folder
+        claude.arguments = ["-p", "Di Goenting: potong video di detik 5 dan 10, hapus bagian tengahnya, ganti teks di track Dompet jadi 'BARU', lalu sembunyikan... maksudku cukup sampai situ.", "--model", "sonnet",
+                            "--mcp-config", config.path, "--strict-mcp-config", "--allowedTools", "mcp__goenting", "ToolSearch", "--no-session-persistence"]
+        var environment = ProcessInfo.processInfo.environment.filter { ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "PATH"].contains($0.key) }
+        environment["CLAUDE_CONFIG_DIR"] = (ProcessInfo.processInfo.environment["GOENTING_AGENT"]! as NSString).expandingTildeInPath
+        (claude.environment, claude.standardOutput, claude.standardInput) = (environment, out, FileHandle.nullDevice)
+        try claude.run()
+        var seen: [(Double, Int)] = []
+        while claude.isRunning, Date().timeIntervalSince(start) < 180 {
+            let count = editor.project.tracks.flatMap(\.clips).count
+            if seen.last?.1 != count { seen.append((Date().timeIntervalSince(start), count)) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        if claude.isRunning { claude.terminate() }
+        print("LIVE says: \(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).replacing("\n", with: " "))")
+        print("LIVE \(Int(Date().timeIntervalSince(start))) s, clips over time \(seen.map { "\(Int($0.0))s:\($0.1)" }), messages \(editor.agent.messages.map(\.text))")
+        let main = editor.project.tracks[editor.project.mainIndex].clips
+        #expect(main.map(\.duration) == [150, 300] && main.last?.sourceIn == 300)
+        #expect(editor.project.tracks[0].clips.first?.text?.string == "BARU")
+        #expect(seen.count > 1, "the timeline changed while it worked")
+    }
 }

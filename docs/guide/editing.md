@@ -48,6 +48,13 @@
 - Pilih beberapa file dengan ⌘ klik atau ⇧ klik, lalu seret sekaligus.
 - Teks, efek, transisi, dan filter bisa diseret langsung ke clip atau potongan.
 
+**Mengedit lewat Terminal**
+- Buka panel Agent, tekan Terminal, lalu nyalakan Edit from Terminal. Tekan Copy Command, tempel di Terminal, dan jalankan sekali saja.
+- Setelah itu buka project di Goenting, jalankan `claude` di Terminal, lalu tulis permintaanmu. Perubahannya terlihat langsung di timeline dan player.
+- Tombol Stop di panel Agent menghentikannya. ⌘Z membatalkan satu permintaan sekaligus setelah agent diam sekitar 20 detik. Sebelum itu, ⌘Z membatalkan langkah satu per satu.
+- New Key memutus semua yang tersambung. Perintahnya tidak perlu diulang, cukup jalankan ulang `claude`.
+- Untuk melepasnya dari Claude Code: `claude mcp remove -s user goenting`.
+
 **Memotong**
 - Setiap potongan harus punya alasan: info baru, reaksi, gerakan, atau lucu.
 - Jangan memotong di tengah kata.

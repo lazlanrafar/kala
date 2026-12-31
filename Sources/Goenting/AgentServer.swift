@@ -1,25 +1,33 @@
 import Foundation
 import Network
 
-/// A minimal MCP server over HTTP. Only this Mac can reach it, and only with the token of this launch.
+/// A minimal MCP server over HTTP. Only this Mac can reach it, and only with the token.
 @MainActor
 final class AgentServer {
     typealias Handler = @MainActor (_ tool: String, _ input: [String: Any]) async -> ToolResult
 
     private(set) var port: UInt16 = 0
-    let token = (0..<2).map { _ in UUID().uuidString }.joined()
+    let token: String
+    /// What a client is told about the tools when it connects.
+    private let instructions: String?
+    nonisolated static func newToken() -> String { (0..<2).map { _ in UUID().uuidString }.joined() }
     private let handler: Handler
     private var listener: NWListener?
     /// Seconds a client has to send its request.
     var patience = 10.0
     private static let maxHead = 16_384, maxBody = 1_048_576
 
-    init(handler: @escaping Handler) { self.handler = handler }
+    /// `port` 0 takes any free one.
+    init(port: UInt16 = 0, token: String = AgentServer.newToken(), instructions: String? = nil, handler: @escaping Handler) {
+        (self.port, self.token, self.instructions, self.handler) = (port, token, instructions, handler)
+    }
 
     func start() async throws {
         guard listener == nil else { return }
         let settings = NWParameters.tcp
-        settings.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        settings.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? .any)
+        // Else a fixed port stays taken for a while after the last launch.
+        settings.allowLocalEndpointReuse = port != 0
         let listener = try NWListener(using: settings)
         listener.newConnectionHandler = { [weak self] connection in
             connection.start(queue: .main)
@@ -116,8 +124,10 @@ final class AgentServer {
         let result: Any
         switch method {
         case "initialize":
-            result = ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18", "capabilities": ["tools": [:] as [String: Any]],
-                      "serverInfo": ["name": "goenting", "version": "0.1"]] as [String: Any]
+            var hello: [String: Any] = ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18", "capabilities": ["tools": [:] as [String: Any]],
+                                        "serverInfo": ["name": "goenting", "version": "0.1"]]
+            hello["instructions"] = instructions
+            result = hello
         case "ping": result = [:] as [String: Any]
         case "tools/list":
             // Joined by hand: a dictionary would lose the order of the fields.
