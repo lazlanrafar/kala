@@ -32,6 +32,7 @@ agent (MCP) ----+
 | Footage support files | A format of our own in `.kala`: one line of text with a checksum, JSON, then vectors and small pictures (`FootageSupport`) | Exists |
 | Tag suggestions | Vectors in the index and Vision labels (`Suggestions`, `AIHome`) | Exists, not tested on real footage yet |
 | Photo and RAW | Core Image with `CIRAWFilter`, ImageIO for small pictures and metadata (`Photo*`) | Exists |
+| Guide and search | SwiftUI, one list of features (`Features`, `FeatureDemo`, `GuideHome`, `SearchPanel`) | Exists |
 
 The reasons for these choices are in the [decisions](../decisions/README.md). The evidence is in the research notes of the maintainer (not in this repository).
 
@@ -50,7 +51,7 @@ The reasons for these choices are in the [decisions](../decisions/README.md). Th
 - Only one copy of the app can use a project folder, through `ProjectStore.claim`.
 - Terminal (`TerminalLink`) uses the same tools and rules as the agent in the panel, through a second server with a fixed address and key. It is off by default. The key is in a file that only the user can read, and Claude Code reads it through `headersHelper`, so the key does not end up in the command or the shell history. Only one agent works at a time. A turn from Terminal ends after 20 seconds without a call.
 - Export (`Exporter`) runs in the background with a copy of the project from the moment it starts. Later edits, or closing the project, do not change the result. Quitting the app asks first. There is only one export at a time.
-- The project cover uses a picture that is bright enough at 10%, 25%, 50%, 75%, or the start of the video (`ProjectStore.refreshCover`).
+- A project cover is a frame that is bright enough at 10%, 25%, 50% or 75% of the video, or at its start (`ProjectStore.refreshCover`). It is up to 960 pixels wide, enough for the large card on Home.
 
 **Cutting tools**
 
@@ -77,6 +78,7 @@ The reasons for these choices are in the [decisions](../decisions/README.md). Th
 - **Find Similar** uses the vector of the selected moment in place of words. The moment itself, the moments next to it, and copies of its file do not show. This choice is not stored in collections.
 - **Exclude** moves down moments whose picture matches the forbidden words, and removes moments whose name, tag, or speech contains that word as a whole. Its weight (`push`) is still a guess, not tuned with real footage yet.
 - **Copies** reads a hash, which is the size and three parts of the file. The same hash is a strong sign, not proof. A file without a hash, or with the same size as an unread file on another drive, counts as not known yet.
+- **Files that were not read yet** are found by name, tag, kind and date, also without the search model (`search(unread: true)`). Such a hit has the id of its file below zero (`FootageHit.unread`). In a search by meaning they come after everything that was read, at most 20 of them. A small picture and the facts are made when a card comes into sight (`Footage.picture`, `FootageIndexer.glance`), at most two at a time, and they wait during playback and export. They are kept in the table `glimpse` until the file is read. The file goes on waiting to be read. Keep and Find Similar need a file that was read. The agent does not get these files, as its tools work with moments.
 
 **Tag suggestions** (`Suggestions.swift`, with the page and its list in `AIHome.swift`) are made after all files have been read, in the same background job as the reading. So they also wait during export, playback, and Low Power Mode, and stop when the reading is paused. They only use the contents of the index, so the drive does not have to be connected.
 
@@ -84,6 +86,7 @@ The reasons for these choices are in the [decisions](../decisions/README.md). Th
 - The tables `look`, `suggestion`, and `flaw` can be calculated again at any time and are not part of the `.kala` files. The user's decisions are in `tag` and `declined`. A refusal holds even when the file is read again or the word list changes. A decision also applies to copies with the same hash. A tag that was removed by hand is not suggested again.
 - Search does not read the suggestion table. The results are calculated again when files, the model, or the word list change. The word list is stored in the `setting` table.
 - The black and blur marks are calculated from the small picture of 288 pixels, so only heavy blur is noticed. The mark for near-duplicates comes from `duplicates()`. Copies on another drive are not marked, because those are usually backups.
+- The AI page and the sheet over a project show eight files at a time (`Intake.shown`), so that Accept All only takes what is in sight. The next ones follow, and "Show All" lists every file.
 
 The version of the model is recorded in `version.txt` in the model folder. A folder without that record counts as version `embeddinggemma-2 v6.0.2 512`. When a new version is installed, the old folder is moved to another name and is not deleted.
 
@@ -103,7 +106,30 @@ The version of the model is recorded in `version.txt` in the model folder. A fol
 - Tidy moves support files along with the footage. Removing a folder from the library does not delete `.kala`.
 - Measured with generated data: 1,800 moments (about one dense hour) 28 MB, 1,000 photos 16 MB. All of it is written in under 1 second and read on another Mac in 2 to 5 seconds.
 
-**The Archive page** (`ArchiveHome.swift`) is `FootagePanel` without an editor: there are no buttons to the timeline, its folder list is more complete, and moments open in a large view.
+**Home** (`HomePage.swift`, state in `Home` in `HomeView.swift`) shows one list of recent work from Studio, Photo and Archive (`Work` in `WorkList.swift`). It is read off the main thread, and only from small files and one index:
+
+- Projects come from the project files. A file that did not change since the last read is not read again.
+- Photo folders come from `photos/recent.json`. Photo writes the date, the counts and the paths of three photos there when a folder is opened, saved or closed. Small copies of those photos lie in `Caches/Kala/home`. Home never walks through a folder.
+- Archive answers with a few queries (`FootageStore.glimpse`). Nothing is read from the footage, and the search model is not loaded. What a collection showed is noted when it is used, because finding it again would need the model.
+- What was taken off Home is noted in `home.json` with the date of the work. It comes back when it is worked on again.
+- Files on drives outside the Mac are never checked, because that could wake a sleeping drive. A drive that is not mounted shows as "Drive not connected". Only files on the drives of the Mac itself can show as missing (`Drives` in `ExportLog.swift`).
+
+**Record of exports** (`ExportLog.swift`, file `exports.json`): each successful export of a video notes the project, the file, the start time and a fingerprint of the project. The fingerprint leaves out what does not change the video: the name, markers, unused files and the places of files. From it a card shows "Exported", "Changed since export" or "Not exported". Projects from before the record show no state, because nobody knows.
+
+**Studio page** (`StudioHome.swift`) is the list of all projects, also the empty ones. Questions about projects (rename, delete, versions) are asked by `HomeView`, so that Home and Studio share them.
+
+**The Archive page** (`ArchiveHome.swift`) and the Footage tab of the editor (`FootagePanel.swift`) are made of the same parts: `SearchField`, `FootageFilters`, `FootageNotice`, `MomentCard`, `MomentView`, `NothingFound`. The page has no project open, so a found moment goes into a project the user chooses, through `app.use`.
+
+- `Footage.standing` says how it is with one folder, and the one step that helps. `Footage.front` picks the two folders that are shown at once. The others stand behind "n more".
+- `Footage.tries` takes the searches to try from the tags and collections of the library. General examples appear only when there are none, the model is installed and something has been read.
+- `Footage.nothing` says why nothing is shown and what to do about it.
+- To open the page with a search, set `Footage.shared.filter`, or call `show(_:)` for a tag or a collection. `typing = true` puts the cursor in the field once. `read()` goes on with reading, also when it was paused.
+- Collections, tags and filters are above the results. Duplicates, suggested tags, tidying and the reading settings are in the menu beside Add Folder. What concerns one folder is in the menu of that folder.
+
+**Features and the ways into them.** `Feature.all` in `Features.swift` is the one list of what Kala can do: names, search words, steps, what a feature needs once, and its place (`Feature.Spot`). Home, the guide, the search and the hints in the inspector all read it, so change a step there when a tool changes its name or place. `FeatureDemo.swift` draws the picture of each feature. Its photos are in `Sources/Kala/Pictures`, all CC0 or public domain, and `run.sh` copies them into the app like the fonts.
+
+- `AppActions` holds what a page may ask of the whole app. `lead` opens a feature in its place: a page, or the editor with a project. `Editor.show` then selects the first clip that fits and sets `Editor.place`. The view that owns that place (library, inspector, agent, versions) takes it over once and clears it. None of this changes the project.
+- `AppLayers` puts the search, the card of a feature and the list of keys over both the pages and the editor. The search reads projects and photo folders again off the main thread each time it opens.
 
 **Tidying raw files** (`Tidy.swift`) moves and renames original files, only after the user presses the button in the list of the plan. The agent can only suggest. Files are never copied, deleted, or overwritten. Every step is recorded in `footage/tidied.json` before it starts, so it can be undone, and other projects find their files again through Find Files.
 
@@ -121,6 +147,7 @@ The version of the model is recorded in `version.txt` in the model folder. A fol
 - The version of the RAW engine is stored with every edit, so that a macOS update does not change photos that are finished. When that version no longer exists, the photo gets a note.
 - `PhotoStage` only draws the latest request at screen size, with one photo open at a time. Every photo uses its own `CIContext`, because a context holds on to the memory of large RAW files even when its cache is cleared. The memory is released when the page closes.
 - Export carries the date, camera, lens, author, and keywords. The location is only included on request. An existing file is never overwritten.
+- The start page makes a card for each folder from its sheet (`PhotoFolderLook`): the edited photos first, then the picked ones, then the first files in the folder. It reads the disk off the main thread and never writes.
 
 Reverse files that no project or version uses are moved to the Trash when the app opens, after 30 days, or sooner when the folder is over 10 GB (`ProjectStore.sweep`). Clean Voice results that were not used for 30 days, or the oldest above 10 GB, are deleted right away because they can be made again.
 

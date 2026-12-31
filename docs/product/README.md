@@ -11,7 +11,7 @@ Kala is planned to become a creative media platform on the Mac. What exists now 
 | KALA Archive | Media library and asset management | Partial: search, tags, collections, duplicates, and support files | [Footage Library](../plans/footage-library.md), [Archive](../plans/archive.md) |
 | KALA AI | Smart search, tags, and automation | Partial: search by sentence, tag suggestions after a scan, and the editor agent | [AI](../plans/ai.md) |
 
-You switch modules in the sidebar. Home shows all modules, and the list of video projects is in Studio. Archive shows the footage library without an open project.
+You switch modules in the sidebar. Home shows recent work from all modules in one list, what waits for a decision, and ways to begin. Without any work, three large cards help to start. The more work there is, the smaller they get. Files can be dropped anywhere on Home: videos and sounds become a video, and for photos and folders Kala asks where they belong. All video projects are listed in Studio. Archive shows the footage library without an open project. Guide lists what Kala can do, by what one wants to do.
 
 ## Problems
 

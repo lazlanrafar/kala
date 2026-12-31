@@ -5,6 +5,7 @@ An index of all pages. Kala is an open source creative app for the Mac: video, p
 | Folder | Page | Contents |
 | --- | --- | --- |
 | Product | [Product requirements](product/README.md) | Problems, goals, requirements, and scope |
+| Guide | [Home, Guide and search](guide/home.md) | Finding work and features, learning a feature, starting a video |
 | Guide | [How to edit neatly and fast](guide/editing.md) | The order of work, the timeline, footage, captions, and the check before export |
 | Architecture | [Architecture](architecture/README.md) | Stack, command layer, and rules between the parts |
 | Color | [Color check with DaVinci Resolve](color/resolve-parity.md) | How to compare the color values of Kala and Resolve yourself |

@@ -21,6 +21,8 @@ This page records the choices that were made, the reasons for them, and what sti
 | 13 | Pictures for the agent are off from the start, and permission is asked once per project | Requested by the maintainer on 2027-01-01, following this suggestion. Pictures that the agent sees are sent to Anthropic | Without permission the agent works with text and numbers only, also for a reference video. The permission is stored in the project and can be changed in the Agent panel |
 | 14 | Every folder that directly contains footage has its own `.kala`. Machine data and user data are separate, and each Mac only writes its own user file | Copying one subfolder still brings its data along. Tags cannot be made again, and two Macs never overwrite the same file | All user files are merged per tag and per moment, and the latest one counts. Camera card folders are not written to |
 | 15 | Keep and Not This apply to every search. Not This moves a moment down to the end; it does not remove it | A moment that is wrong for one search can be right for another | There is no separate judgment per sentence. The Marked filter shows both |
+| 16 | Exports are recorded on this Mac, outside the project file | A card can say whether a video is finished, and an export does not count as an edit | Projects from before the record and exports from another Mac have no state. A damaged record starts again |
+| 17 | Closing a project goes back to the page it was opened from | Whoever continues from Home wants to be on Home again, not in Studio | The button in the editor carries the name of that page |
 
 The evidence for decisions 1 to 6 is in the research notes of the maintainer (not in this repository).
 
