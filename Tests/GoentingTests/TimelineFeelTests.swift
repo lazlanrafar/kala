@@ -83,6 +83,24 @@ struct TimelineFeelTests {
         #expect(editor.project.tracks.count == 3 && view.top(of: editor.project.tracks[editor.project.mainIndex].id) == l.tops[main])
     }
 
+    @Test func manyTracksOpenAtTheMainTrack() {
+        let (editor, _, _) = setUp(14)
+        let view = TimelineCanvas(editor: editor)
+        window.contentView = view
+        view.frame = CGRect(x: 0, y: 0, width: 1200, height: 340)
+        func main() -> CGFloat { view.top(of: editor.project.tracks[editor.project.mainIndex].id)! }
+        #expect(main() > TimelineLayout.ruler + 60 && main() + 74 < 340, "in view, with tracks above it")
+        view.scrollWheel(with: scroll(0, 5000, phase: 1))
+        #expect(view.top(of: editor.project.tracks[0].id)! == TimelineLayout.ruler + 24, "no empty room above the first track")
+        view.scrollWheel(with: scroll(0, -9000, phase: 1))
+        #expect(abs(main() + 74 - (340 - 24)) < 0.01, "nor below the last")
+        // By numbers, since the size is a setting that all tests share.
+        for rows in TrackSize.allCases {
+            let l = TimelineLayout(project: editor.project, zoom: 2, offset: CGPoint(x: 0, y: 500), size: view.bounds.size, rows: rows), top = l.tops[14] + 500 - l.home
+            #expect(top > TimelineLayout.ruler + 60 && top + l.height(14) < 340)
+        }
+    }
+
     @Test func aPulledEdgeStaysUnderThePointer() {
         let (editor, view, ids) = setUp()
         let l = layout(editor, view), y = l.trackRect(1).midY
@@ -223,7 +241,8 @@ struct TimelineFeelTests {
         for _ in 0..<10 { view.scrollWheel(with: scroll(-20, -25, phase: 2)) }
         #expect(view.offset.x > 200 && view.offset.y == y, "it began sideways and stays so")
         let x = view.offset.x
-        view.scrollWheel(with: scroll(-4, -30, phase: 1))
+        // It opens at the main track, which is the lowest here, so there is only room to go up.
+        view.scrollWheel(with: scroll(-4, 30, phase: 1))
         #expect(view.offset.x == x && view.offset.y != y)
     }
 

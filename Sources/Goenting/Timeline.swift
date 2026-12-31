@@ -65,7 +65,16 @@ struct TimelineLayout {
     var reach: ClosedRange<CGFloat> {
         let top = tops[0] + offset.y, bottom = top + contentHeight - Self.gap * 2, air: CGFloat = 24
         guard top < Self.ruler + Self.gap || bottom > size.height - Self.gap else { return 0...0 }
-        return min(0, top - Self.ruler - air)...max(0, bottom + air - size.height)
+        guard contentHeight > size.height - Self.ruler else { return min(0, top - Self.ruler - air)...max(0, bottom + air - size.height) }
+        // With more tracks than fit there is never an empty half of the view.
+        return top - Self.ruler - air...max(top - Self.ruler - air, bottom + air - size.height)
+    }
+
+    /// Where to scroll so that the main track is in view with room above it, when not all tracks fit.
+    var home: CGFloat {
+        guard contentHeight > size.height - Self.ruler else { return 0 }
+        let main = tops[project.mainIndex] + offset.y, room = size.height - Self.ruler
+        return min(max(main - Self.ruler - room * 0.5, reach.lowerBound), reach.upperBound)
     }
 
     /// Where the main track must be for all tracks to be in view, moved as little as possible. nil when it is fine, or when they do not fit.
@@ -490,15 +499,16 @@ final class TimelineCanvas: NSView {
     }
 
     private var lastProject: Project?
-    private var lastRows: TrackSize?
+    private lazy var lastRows = editor.trackSize
 
     private func projectChanged() {
         observeProject()
         drawn = nil
         let opened = editor.file != openFile
-        if opened || editor.trackSize != lastRows ?? editor.trackSize {
+        if opened || editor.trackSize != lastRows {
             (openFile, mainTop, slides, rise, views) = (editor.file, nil, [:], nil, [])
             lastProject = nil
+            offset.y = layout(editor.project).home
         }
         lastRows = editor.trackSize
         if editor.zoom != lastZoom {
@@ -657,7 +667,12 @@ final class TimelineCanvas: NSView {
 
     override func setFrameSize(_ size: NSSize) {
         let first = bounds.width == 0 && size.width > 0
-        defer { if first { showPlayhead() } }
+        defer {
+            if first {
+                offset.y = layout(editor.project).home
+                showPlayhead()
+            }
+        }
         if size.height != bounds.height { mainTop = nil }
         super.setFrameSize(size)
         let path = CGMutablePath()
@@ -1506,7 +1521,7 @@ final class TimelineCanvas: NSView {
         if seen.width > 20 {
             let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? (clip.adjustment ? "Adjustment" : clip.frozen ? "Freeze  " + (media?.name ?? "") : media?.name ?? "")
             let known = again && !gone && clip.text == nil && !clip.adjustment
-            let text = clip.text != nil ? "T  " + name : known ? (seen.width > 44 ? seconds(clip.duration) : "") : seen.width > 150 && !gone ? name + "   " + seconds(clip.duration) : name
+            let text = clip.text != nil ? (seen.width > 90 ? "T  " : "") + name : known ? (seen.width > 44 ? seconds(clip.duration) : "") : seen.width > 150 && !gone ? name + "   " + seconds(clip.duration) : name
             let y = clip.text != nil ? r.midY - 7 : r.minY + 2
             // Room for the fade dot of a selected clip.
             let inset: CGFloat = selected && !hanging && l.fadeHandle(clip, track: t, .leading) != nil ? 20 : 5
