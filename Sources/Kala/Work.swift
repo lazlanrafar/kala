@@ -58,7 +58,7 @@ struct WorkCard<Actions: View>: View {
                         Text(name).font(.system(size: title, weight: .semibold)).lineLimit(1)
                         // On a narrow card the state says more than the time.
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 6) { stateText; if !state.text.isEmpty, !when.isEmpty { Text("·") }; Text(when) }
+                            HStack(spacing: 6) { if !state.text.isEmpty { stateText; if !when.isEmpty { Text("·") } }; Text(when) }
                             if state.text.isEmpty { Text(when) } else { stateText }
                         }
                         .font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)

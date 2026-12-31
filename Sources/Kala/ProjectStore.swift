@@ -256,9 +256,15 @@ struct ProjectStore {
 
     // MARK: Cover
 
+    /// Covers were 480 pixels wide and often black before Home had a large card.
+    private static func isOld(_ cover: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(cover as CFURL, nil), let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return false }
+        return max(facts[kCGImagePropertyPixelWidth] as? Int ?? 0, facts[kCGImagePropertyPixelHeight] as? Int ?? 0) == 480
+    }
+
     /// Draws a picture of the video when the project is newer than its cover. Returns whether the cover changed.
     func refreshCover(_ card: ProjectCard) async throws -> Bool {
-        guard card.problem == nil, card.coverDate.map({ $0 < card.edited }) ?? true else { return false }
+        guard card.problem == nil, card.coverDate.map({ $0 < card.edited }) ?? true || Self.isOld(card.cover) else { return false }
         let project = try read(card.file)
         let shown = project.tracks.filter { $0.kind != .audio && !$0.hidden }.flatMap(\.clips)
         guard let first = shown.map(\.start).min(), let end = shown.map(\.end).max() else {
