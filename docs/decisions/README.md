@@ -28,5 +28,4 @@ The evidence for decisions 1 to 6 is in the research notes of the maintainer (no
 
 | Question | Suggestion |
 | --- | --- |
-| Does the project frame rate need 24 and 25 fps in the first release? | Yes, because the reference style uses them |
 | Which cameras are used? | A list of models is needed, so that log conversion and metadata are right |

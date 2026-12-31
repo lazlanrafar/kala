@@ -1,6 +1,6 @@
 # Architecture
 
-This page explains the parts that exist in the code, as seen on December 31, 2026. All of it has only been tested with generated media, not yet with footage from a real camera.
+This page explains the parts that exist in the code, as of January 1, 2027. Nearly all of it has only been tested with generated media, not yet with footage from a real camera. Photo was also tested with public RAW files.
 
 ## Shape
 

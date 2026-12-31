@@ -1,6 +1,6 @@
 # Kala documentation
 
-An index of all pages. Kala is a personal video editor for the Mac that is planned to become a creative media platform. Its name was Goenting until 2026-12-31.
+An index of all pages. Kala is an open source creative app for the Mac: video, photos, and a footage library. It is an early version. Its name was Goenting until 2026-12-31.
 
 | Folder | Page | Contents |
 | --- | --- | --- |

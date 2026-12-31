@@ -28,7 +28,7 @@ You switch modules in the sidebar. Home shows all modules, and the list of video
 
 ## Users
 
-One person, on one M4 Mac with 24 GB and macOS 26.5. The app is not prepared for other people yet.
+People who film, edit and publish on their own. So far the app has been built for and tried on one M4 Mac with 24 GB and macOS 26.5. Others can build it from source; there is no ready-made download yet.
 
 ## Requirements
 

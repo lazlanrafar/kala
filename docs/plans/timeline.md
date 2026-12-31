@@ -46,7 +46,7 @@ A multitrack timeline that works like CapCut.
 | story | medium | planned | 2027-01-11 | 2027-01-15 |
 
 - [ ] Scroll and zoom are measured with Instruments on 500 clips
-- [ ] The result and the machine used are recorded in docs/research
+- [ ] The result and the machine used are recorded in the docs
 
 ### [Timeline] : Movements that follow the hand
 

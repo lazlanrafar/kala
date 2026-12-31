@@ -1,6 +1,6 @@
 # Work plan
 
-This page has the order of work, with one epic per module and 39 stories under them.
+This page has the order of work, with one epic per module and 40 stories under them.
 
 All dates are estimates to start with; change them where needed. The status is as seen on December 31, 2026. A check mark means that it is made, but not yet reviewed one by one with the maintainer. What is not checked needs real footage or a measurement, or is not made yet.
 
