@@ -219,15 +219,13 @@ struct CaptionTests {
         }
         e.edit { try? $0.replaceCaptions(with: [style.clip(["TechJoyce"], on: $0.ratio.size)]) }
         for (name, view) in [("captions", AnyView(LibraryPanel(editor: e, tab: .captions))), ("text", AnyView(LibraryPanel(editor: e, tab: .text)))] {
-            let host = NSHostingView(rootView: view.frame(width: 600, height: 500).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: view.frame(width: 600, height: 500).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(400))
-            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try rep.representation(using: .png, properties: [:])!.write(to: folder.appending(path: name + ".png"))
+            try WindowTests().save(host, name, to: folder)
         }
     }
 }
@@ -439,7 +437,7 @@ struct CaptionTests {
         for (name, selection, view) in [("inspector-spoken", Set(ids.prefix(2)), AnyView(Inspector(editor: e, tab: "Animation"))), ("inspector-title", [ids[2]], AnyView(Inspector(editor: e, tab: "Animation"))),
                                         ("panel", [], AnyView(CaptionsPanel(editor: Editor()).background(Theme.panel).defaultAppStorage(defaults)))] {
             e.selection = selection
-            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: name == "panel" ? 420 : 300, height: 560), styleMask: [.borderless], backing: .buffered, defer: true)
             (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, host)
             try await Task.sleep(for: .milliseconds(500))

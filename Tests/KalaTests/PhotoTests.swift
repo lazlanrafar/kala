@@ -563,7 +563,7 @@ final class PhotoTests {
         let desk = desk()
         for name in ["Studio", "Canggu"] { try files.createDirectory(at: root.appending(path: name), withIntermediateDirectories: true); store.remember(root.appending(path: name)) }
         func shot(_ view: some View, _ name: String, _ width: Double = 1230, _ height: Double = 776, wait: Double = 1.5) async throws {
-            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
             (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, host)
             WindowTests.windows.append(window)

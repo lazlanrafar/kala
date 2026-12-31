@@ -155,16 +155,14 @@ struct MemeTests {
         let s = MemeStore(folder: root.appending(path: "pack")) { _ in throw URLError(.notConnectedToInternet) }
         for (name, tab, effects) in [("memes", LibraryPanel.Tab.stickers, false), ("sounds", .audio, true), ("audio", .audio, false), ("media", .media, false)] {
             let view = NSHostingView(rootView: LibraryPanel(editor: Editor(), memes: s, tab: tab, effects: effects)
-                .frame(width: 600, height: 500).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).preferredColorScheme(.dark))
+                .frame(width: 600, height: 500).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             let window = NSWindow(contentRect: CGRect(x: -3000, y: 0, width: 600, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)
             window.isReleasedWhenClosed = false
             window.contentView = view
             window.orderFrontRegardless()
             try await Task.sleep(for: .seconds(3))
-            let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: image)
-            try image.representation(using: .png, properties: [:])!.write(to: root.appending(path: "ui-\(name).png"))
+            try WindowTests().save(view, "ui-" + name, to: root)
             window.close()
         }
     }

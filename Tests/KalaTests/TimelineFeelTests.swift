@@ -549,11 +549,7 @@ struct TimelineFeelTests {
         window.appearance = NSAppearance(named: .darkAqua)
         view.frame = CGRect(x: 0, y: 0, width: 1200, height: 340)
         window.contentView = view
-        func shot(_ name: String) throws {
-            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: image)
-            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: "\(folder)/\(name).png"))
-        }
+        func shot(_ name: String) throws { try films.save(view, name, to: URL(filePath: folder)) }
         try shot("0")
         try await Task.sleep(for: .seconds(2))
         let l = layout(editor, view), y = l.trackRect(main).midY
@@ -595,9 +591,7 @@ struct TimelineFeelTests {
             try await Task.sleep(for: .seconds(1))
             e.zoomToFit()
             try await Task.sleep(for: .seconds(2))
-            let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-            host.cacheDisplay(in: host.bounds, to: image)
-            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: "\(folder)/\(name).png"))
+            try films.save(host, name, to: URL(filePath: folder))
         }
         editor.trackSize = .medium
     }

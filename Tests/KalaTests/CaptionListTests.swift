@@ -24,7 +24,7 @@ extension TypingTests {
             editor.edit { $0.tracks = tracks }
             window.appearance = NSAppearance(named: .darkAqua)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: CaptionsPanel(editor: editor).modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            window.contentView = NSHostingView(rootView: CaptionsPanel(editor: editor).modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             // Buttons in a scroll view only take clicks in a window that is on. This one is far outside every screen, and clear.
             window.alphaValue = 0
             window.setFrameOrigin(CGPoint(x: -20000, y: -20000))
@@ -49,9 +49,7 @@ extension TypingTests {
             try await wait(60)
         }
         private func save(_ name: String) throws {
-            guard let folder = ProcessInfo.processInfo.environment["KALA_RENDER"], let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-            view.cacheDisplay(in: view.bounds, to: image)
-            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: name + ".png"))
+            if ProcessInfo.processInfo.environment["KALA_RENDER"] != nil { try WindowTests().save(window.contentView!, name) }
         }
 
         @Test func closingTheProjectKeepsWhatIsBeingTyped() async throws {

@@ -274,12 +274,10 @@ struct ScribbleFrameTests {
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -4000, y: 0), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: .darkAqua)
-            let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint())
             window.contentView = host
             try await Task.sleep(for: .milliseconds(500))
-            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try save(rep.cgImage, name)
+            try WindowTests().save(host, name, to: folder)
         }
         editor.selection = [id]
         try await panel(EffectsPanel(editor: editor), CGSize(width: 600, height: 760), "effects")

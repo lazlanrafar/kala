@@ -363,7 +363,7 @@ final class CopiesTests {
         editor.edit { $0 = Project(media: media, tracks: [Track(kind: .video, isMain: true), Track(kind: .audio, clips: [Clip(mediaID: media[0].id, duration: 170)]), Track(kind: .audio, clips: [Clip(mediaID: media[1].id, duration: 170)])]) }
         func shot(_ track: Int, _ name: String) async throws {
             editor.selection = [editor.project.tracks[track].clips[0].id]
-            let view = Inspector(editor: editor, tab: "Audio").modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark)
+            let view = Inspector(editor: editor, tab: "Audio").modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint()
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 460), styleMask: [.borderless], backing: .buffered, defer: true)
             (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, NSHostingView(rootView: view))
             try await Task.sleep(for: .milliseconds(1500))

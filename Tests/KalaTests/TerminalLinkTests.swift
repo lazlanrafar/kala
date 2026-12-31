@@ -149,14 +149,12 @@ struct TerminalLinkTests {
             if on { await session.link.turnOn(); _ = try await call("get_project"); editor.agent.question = .now }
             let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 0) {
                 AgentPanel(agent: editor.agent, session: session).frame(width: 320, height: 420).background(Theme.panel)
-                TerminalView(link: session.link, editor: editor).background(Color(white: 0.17))
-            }.font(.system(size: 12)).foregroundStyle(Theme.text).environment(\.colorScheme, .dark))
+                TerminalView(link: session.link, editor: editor).background(Theme.pair(0x2B2B2B, 0xF6F6F6))
+            }.font(.system(size: 12)).foregroundStyle(Theme.text))
             host.appearance = NSAppearance(named: .darkAqua)
             host.frame = CGRect(x: 0, y: 0, width: 660, height: 420)
             host.layoutSubtreeIfNeeded()
-            let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-            host.cacheDisplay(in: host.bounds, to: image)
-            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: ProcessInfo.processInfo.environment["KALA_RENDER"]!).appending(path: "terminal-\(on).png"))
+            try WindowTests().save(host, "terminal-\(on)")
         }
     }
 

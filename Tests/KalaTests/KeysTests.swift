@@ -131,13 +131,23 @@ struct KeysTests {
         #expect(Set(all.map(\.keyEquivalent)) == ["", "+", "-"])
     }
 
+    @Test func theThemeCanBeChosenWithoutAProject() throws {
+        let menu = NSHostingMenu(rootView: ViewMenu(editor: Editor()))
+        menu.update()
+        let themes = try #require(menu.items.first { $0.title == "Theme" }?.submenu)
+        themes.update()
+        #expect(themes.items.map(\.title) == Appearance.allCases.map(\.rawValue) && themes.items.allSatisfy(\.isEnabled))
+        #expect(themes.items.filter { $0.state == .on }.map(\.title) == [Appearance.chosen.rawValue])
+        #expect(try !#require(menu.items.first { $0.title == "Zoom In" }).isEnabled)
+    }
+
     /// Draws the toolbar and the list of keys when KALA_RENDER names a folder.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func render() async throws {
         let (e, ids) = setUp(), draw = WindowTests()
         e.selection = [ids[1]]
         for (name, view, width, height) in [("toolbar", AnyView(Toolbar(editor: e)), 1112, 38), ("keys", AnyView(ShortcutList()), 740, 530)] as [(String, AnyView, Double, Double)] {
             e.blade = name == "toolbar"
-            let host = NSHostingView(rootView: view.frame(width: width, height: height).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).environment(\.colorScheme, .dark))
+            let host = NSHostingView(rootView: view.frame(width: width, height: height).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)))
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: true)
             window.appearance = NSAppearance(named: .darkAqua)
             window.isReleasedWhenClosed = false

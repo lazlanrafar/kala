@@ -192,7 +192,7 @@ struct PlayerTests {
 
     /// The window is on screen, but cannot be seen.
     func show(_ view: some View, _ size: CGSize) async throws -> NSView {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let host = NSHostingView(rootView: view)
         window.isReleasedWhenClosed = false
         window.setContentSize(size)
         window.contentView = host
