@@ -149,6 +149,37 @@ final class ProjectStoreTests {
         #expect(store.card(file).coverDate == nil, "an emptied project loses its cover")
     }
 
+    /// The first picture that is bright and shows something, else the brightest of those tried.
+    @Test func coverIsNotTheDarkStart() async throws {
+        func cover(_ name: String, _ filter: String) async throws -> (light: Double, detail: Double, color: NSColor) {
+            let video = root.appending(path: name + ".mp4"), ffmpeg = Process()
+            ffmpeg.executableURL = URL(filePath: "/opt/homebrew/bin/ffmpeg")
+            ffmpeg.arguments = ["-v", "error", "-f", "lavfi", "-i", filter, "-pix_fmt", "yuv420p", video.path]
+            try ffmpeg.run()
+            ffmpeg.waitUntilExit()
+            var p = Project(name: name, media: [Media(url: video, kind: .video, seconds: 10, fps: 30, width: 320, height: 180)])
+            p.place(Clip(mediaID: p.media[0].id, duration: 300), on: p.tracks[0].id)
+            try files.createDirectory(at: store.folder, withIntermediateDirectories: true)
+            let file = store.folder.appending(path: name + ".json")
+            try JSONEncoder().encode(p).write(to: file)
+            // A cover from before, as dark as they were. Only a newer project gets another one.
+            try Data("dark".utf8).write(to: ProjectStore.cover(file))
+            try store.setDate(.now + 5, ProjectStore.cover(file))
+            #expect(try await store.refreshCover(store.card(file)) == false)
+            try store.setDate(.now + 10, file)
+            #expect(try await store.refreshCover(store.card(file)))
+            let image = try #require(NSBitmapImageRep(data: Data(contentsOf: ProjectStore.cover(file)))), look = ProjectStore.look(image.cgImage!)
+            return (look.light, look.detail, image.colorAt(x: 240, y: 135)!)
+        }
+        let size = "s=320x180:r=30:d=10"
+        // Dark until 2 s: the frame at 10% is black, the one at 25% is fine.
+        let fade = try await cover("fade", "testsrc2=\(size),fade=in:st=1.5:d=0.5")
+        #expect(fade.light > 0.3 && fade.detail > 0.1, "\(fade)")
+        // Never more than plain colours: grey from 4 s is the brightest.
+        let night = try await cover("night", "color=0x101010:\(size),drawbox=color=0x707070:t=fill:enable='between(t,4,6)'")
+        #expect(night.light > 0.35 && night.detail < 0.01, "\(night)")
+    }
+
     @Test func twoHundredProjectsListQuickly() throws {
         var p = Project(name: "big")
         for i in 0..<100 { p.place(Clip(text: TextStyle(string: "\(i)"), start: i * 30, duration: 30), on: nil) }

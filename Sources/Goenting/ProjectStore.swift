@@ -183,11 +183,12 @@ struct ProjectStore {
 
     // MARK: Cover
 
-    /// Draws the first visible frame when the project is newer than its cover. Returns whether the cover changed.
+    /// Draws a picture of the video when the project is newer than its cover. Returns whether the cover changed.
     func refreshCover(_ card: ProjectCard) async throws -> Bool {
         guard card.problem == nil, card.coverDate.map({ $0 < card.edited }) ?? true else { return false }
         let project = try read(card.file)
-        guard let first = project.tracks.filter({ $0.kind != .audio && !$0.hidden }).flatMap(\.clips).map(\.start).min() else {
+        let shown = project.tracks.filter { $0.kind != .audio && !$0.hidden }.flatMap(\.clips)
+        guard let first = shown.map(\.start).min(), let end = shown.map(\.end).max() else {
             guard card.coverDate != nil else { return false }
             try files.removeItem(at: card.cover)
             return true
@@ -199,7 +200,14 @@ struct ProjectStore {
         generator.videoComposition = cut.visuals(project).0
         generator.maximumSize = CGSize(width: 480, height: 480)
         (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (.zero, .zero)
-        let image = try await generator.image(at: project.rate.time(first)).image
+        // Many videos fade in from black, so the first frame says little.
+        var best: (image: CGImage, light: Double)?
+        for part in [0.1, 0.25, 0.5, 0.75, 0] {
+            let image = try await generator.image(at: project.rate.time(first + Int(Double(end - first - 1) * part))).image, (light, detail) = Self.look(image)
+            if light > best?.light ?? -1 { best = (image, light) }
+            if light > 0.12, detail > 0.04 { best = (image, light); break }
+        }
+        guard let image = best?.image else { return false }
         let data = NSMutableData()
         guard let target = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
         CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
@@ -208,5 +216,17 @@ struct ProjectStore {
         guard files.fileExists(atPath: card.file.path) else { return false }
         try (data as Data).write(to: card.cover, options: .atomic)
         return true
+    }
+
+    /// How bright a picture is, and how much its parts differ, both 0 to 1. Measured on 32 by 32 points.
+    static func look(_ image: CGImage) -> (light: Double, detail: Double) {
+        var points = [UInt8](repeating: 0, count: 1024)
+        points.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.interpolationQuality = .medium
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let light = points.reduce(0) { $0 + Double($1) } / 1024
+        return (light / 255, (points.reduce(0) { $0 + pow(Double($1) - light, 2) } / 1024).squareRoot() / 255)
     }
 }

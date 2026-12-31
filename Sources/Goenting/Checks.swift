@@ -12,6 +12,41 @@ struct Finding: Identifiable, Hashable {
     var id: String { text }
 }
 
+/// What makes a caption hard to read. For the check of the timeline and for the list of captions.
+enum CaptionProblem: CaseIterable {
+    case fast, stays, long
+
+    func found(in clip: Clip, _ rate: FrameRate) -> Bool {
+        let text = clip.text?.string ?? "", lines = text.split(separator: "\n")
+        return switch self {
+        case .fast: Double(text.count) / rate.time(clip.duration).seconds > 20
+        case .stays: clip.duration > Int((7 * rate.fps).rounded())
+        case .long: lines.count > 2 || lines.contains { $0.count > 42 }
+        }
+    }
+    var one: String {
+        switch self {
+        case .fast: "A caption is too fast to read"
+        case .stays: "A caption stays longer than 7 seconds"
+        case .long: "A caption is too long for two lines"
+        }
+    }
+    var many: String {
+        switch self {
+        case .fast: "captions are too fast to read (over 20 characters per second)"
+        case .stays: "captions stay longer than 7 seconds"
+        case .long: "captions are too long for two lines"
+        }
+    }
+    var hint: String {
+        switch self {
+        case .fast: "Too fast to read: over 20 characters per second. Shorten the text or show it longer."
+        case .stays: "Stays longer than 7 seconds. Split it into two captions."
+        case .long: "Too long for two lines of 42 characters. Shorten the text or split it."
+        }
+    }
+}
+
 extension Project {
     /// Technical slips only. Matters of taste, such as pace, are not listed.
     func findings() -> [Finding] {
@@ -53,11 +88,7 @@ extension Project {
 
         // Captions.
         let captions = texts.filter(\.caption)
-        func letters(_ clip: Clip) -> Double { Double(clip.text?.string.count ?? 0) }
-        add(.warn, captions.filter { letters($0) / rate.time($0.duration).seconds > 20 }, "A caption is too fast to read", "captions are too fast to read (over 20 characters per second)")
-        add(.warn, captions.filter { $0.duration > seconds(7) }, "A caption stays longer than 7 seconds", "captions stay longer than 7 seconds")
-        add(.warn, captions.filter { ($0.text?.string.split(separator: "\n") ?? []).contains { $0.count > 42 } || ($0.text?.string.split(separator: "\n").count ?? 0) > 2 },
-            "A caption is too long for two lines", "captions are too long for two lines")
+        for problem in CaptionProblem.allCases { add(.warn, captions.filter { problem.found(in: $0, rate) }, problem.one, problem.many) }
         if ratio == .vertical {
             // Buttons and descriptions of the apps cover these parts.
             let size = ratio.size, height = size.height

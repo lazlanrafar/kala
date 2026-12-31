@@ -25,7 +25,7 @@ final class Exporter {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Where the pictures began. The sound before them says nothing about their speed.
     @ObservationIgnored private var began: (at: Date, progress: Double)?
-    @ObservationIgnored var inFront: () -> Bool = { NSApp.isActive }
+    @ObservationIgnored var inFront: () -> Bool = { NSApplication.shared.isActive }
     @ObservationIgnored var notify: (_ title: String, _ text: String) -> Void = Exporter.post
 
     func start(_ editor: Editor) {
@@ -80,8 +80,8 @@ final class Exporter {
     }
 
     static func text(_ left: Double) -> String {
-        left < 10 ? "A few seconds left" : left < 55 ? "About \(Int((left / 10).rounded(.up)) * 10) s left"
-            : left < 3570 ? "About \(Int((left / 60).rounded())) min left" : "About \((left / 3600).formatted(.number.precision(.fractionLength(0...1)))) h left"
+        left < 10 ? "A few seconds left" : left < 50 ? "About \(Int((left / 10).rounded(.up)) * 10) s left"
+            : left < 3570 ? "About \(max(1, Int((left / 60).rounded()))) min left" : "About \((left / 3600).formatted(.number.precision(.fractionLength(0...1)))) h left"
     }
 
     private func finish(_ outcome: Outcome?) {
