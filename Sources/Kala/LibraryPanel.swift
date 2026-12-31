@@ -45,7 +45,7 @@ struct LibraryPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pointing)
             .frame(height: 46)
             .background(Theme.header)
             switch tab {
@@ -127,7 +127,7 @@ struct MediaGrid<Side: View>: View {
                         Label { Text("Import") } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent) }
                             .padding(.horizontal, 12).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pointing)
                     TextField("Search for file names", text: $search)
                         .textFieldStyle(.plain).padding(.horizontal, 10).frame(height: 28)
                         .background(Theme.control, in: .rect(cornerRadius: 4))
@@ -200,11 +200,11 @@ private struct MediaCard: View {
             PartBars(parts: used ?? [], seconds: media.seconds).fill(Theme.accent).frame(height: 2)
             Text(media.name).font(.system(size: 11)).foregroundStyle(picked ? Theme.accent : Theme.dim).lineLimit(1).truncationMode(.middle)
         }
-        .overlay { MediaSurface.View(media: media, shelf: shelf, picture: image, add: { editor.add(media) }, hover: hover) }
+        .overlay { MediaSurface.View(media: media, shelf: shelf, picture: image, add: { editor.add(media) }, hover: hover).pointerStyle(.link) }
         .overlay(alignment: .top) {
             Color.clear.aspectRatio(1.45, contentMode: .fit).allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
                 Button { editor.add(media) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
-                    .buttonStyle(.plain).padding(5).opacity(skimmer != nil ? 1 : 0)
+                    .buttonStyle(.pointing).padding(5).opacity(skimmer != nil ? 1 : 0)
                     .accessibilityLabel("Add \(media.name) to timeline")
             }
         }
@@ -332,7 +332,7 @@ private struct EmojiPanel<Side: View>: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
                         ForEach(Self.all, id: \.self) { emoji in
                             Button { add(emoji) } label: { Text(emoji).font(.system(size: 30)).frame(maxWidth: .infinity).frame(height: 48).background(Theme.control, in: .rect(cornerRadius: 5)) }
-                                .buttonStyle(.plain).accessibilityLabel("Add \(emoji)")
+                                .buttonStyle(.pointing).accessibilityLabel("Add \(emoji)")
                                 .onDrag { LibraryCard.text(style(emoji)).provider }
                         }
                     }
@@ -418,7 +418,7 @@ struct Card<Content: View>: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
         .accessibilityLabel(name)
         .accessibilityAddTraits(active ? .isSelected : [])
     }

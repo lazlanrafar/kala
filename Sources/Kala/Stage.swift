@@ -135,6 +135,26 @@ final class StageView: NSView {
         return boxes.first { $0.box.contains(p) }
     }
 
+    /// What the pointer looks like over a place of the canvas.
+    func cursor(at p: CGPoint) -> NSCursor {
+        guard let grab = grab(at: p) else { return .arrow }
+        guard grab.part == .corner else { return .openHand }
+        let left = p.x < grab.box.centre.x, top = p.y < grab.box.centre.y
+        return .frameResize(position: top ? left ? .topLeft : .topRight : left ? .bottomLeft : .bottomRight, directions: .all)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect, .cursorUpdate], owner: self))
+    }
+    override func cursorUpdate(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        // The ring of a scribble lies on top and has its own.
+        guard let content = window?.contentView, content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) === self else { return }
+        cursor(at: point(event)).set()
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(nil)
         (start, moving) = (point(event), false)
@@ -147,6 +167,7 @@ final class StageView: NSView {
         if !moving {
             guard hypot(p.x - start.x, p.y - start.y) >= 3 else { return }
             moving = true
+            if now.part != .corner { NSCursor.closedHand.set() }
             // What already sits on a stop is held from the start, and does not count as caught.
             _ = apply(&now, start, loose: false, write: false)
         }
@@ -155,7 +176,7 @@ final class StageView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { (grab, guides.lines, guides.angle) = (nil, [], nil) }
+        defer { (grab, guides.lines, guides.angle) = (nil, [], nil); cursor(at: point(event)).set() }
         guard !moving, grab == nil || grab?.part == .inside else { return }
         let ratio = canvas.width / editor.project.ratio.size.width
         if let hit = editor.project.picture(at: CGPoint(x: start.x / ratio, y: (canvas.height - start.y) / ratio), frame: editor.preview.frame) { editor.selection = [hit] }

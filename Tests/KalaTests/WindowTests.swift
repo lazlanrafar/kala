@@ -71,6 +71,27 @@ struct WindowTests {
         try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: ProcessInfo.processInfo.environment["KALA_RENDER"]!).appending(path: name + ".png"))
     }
 
+    @Test func aDoubleClickOnTheBarZoomsTheWindow() throws {
+        final class Zoomed: NSWindow {
+            var count = 0
+            override func performZoom(_ sender: Any?) { count += 1 }
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), editor = Editor(file: root.appending(path: "a.json"))
+        let home = AnyView(HomeView(home: Home(root: root), open: { _ in }, create: {}))
+        for page in [home, AnyView(EditorView(editor: editor, exporter: Exporter(), session: AgentSession(editor: editor), home: {}))] {
+            let window = Zoomed(contentRect: CGRect(x: 0, y: 0, width: 1500, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+            (window.isReleasedWhenClosed, window.contentView) = (false, NSHostingView(rootView: page))
+            window.contentView?.layoutSubtreeIfNeeded()
+            // On the title in the middle, and beside it.
+            for x in [750.0, 500] {
+                let place = CGPoint(x: x, y: 781)
+                window.contentView?.hitTest(place)?.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: place, modifierFlags: [], timestamp: 0,
+                                                                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1)))
+            }
+            #expect(window.count == 2)
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func renderPanels() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let p = try project(), editor = Editor(file: folder.appending(path: "panels.json"))

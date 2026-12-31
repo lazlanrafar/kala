@@ -17,7 +17,7 @@ struct Inspector: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain).font(.system(size: 13)).padding(.horizontal, 16).frame(height: 46).background(Theme.header)
+                .buttonStyle(.pointing).font(.system(size: 13)).padding(.horizontal, 16).frame(height: 46).background(Theme.header)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if locked { Label(clips.count == 1 ? "This track is locked. Unlock it in the timeline to change the clip." : "These tracks are locked. Unlock them in the timeline to change the clips.", systemImage: "lock.fill").foregroundStyle(Theme.dim) }
@@ -97,7 +97,7 @@ struct Inspector: View {
             Button("Reset transform", systemImage: "arrow.counterclockwise") {
                 editor.updateSelection("reset") { $0.scale = 1; $0.x = 0; $0.y = 0; $0.rotation = 0; $0.mirrored = false; $0.keys = [] }
             }
-            .labelStyle(.iconOnly).buttonStyle(.plain)
+            .labelStyle(.iconOnly).buttonStyle(.pointing)
         }
         row("Scale", \.scale, clips, 0.01...4, reset: 1)
         HStack {
@@ -122,7 +122,7 @@ struct Inspector: View {
         if clips.allSatisfy({ $0.mediaID != nil }) {
             HStack(spacing: 10) {
                 row("Corners", \.corners, clips, 0...1, reset: 0)
-                Button("Circle", systemImage: "circle") { circle() }.labelStyle(.iconOnly).buttonStyle(.plain).help("Crop to a circle")
+                Button("Circle", systemImage: "circle") { circle() }.labelStyle(.iconOnly).buttonStyle(.pointing).help("Crop to a circle")
             }
         }
         Divider()
@@ -153,7 +153,7 @@ struct Inspector: View {
                 if let y { $0.y = y * (canvas.height - box.height) / 2 }
             }
         }
-        .labelStyle(.iconOnly).buttonStyle(.plain).frame(maxWidth: .infinity).help(name)
+        .labelStyle(.iconOnly).buttonStyle(.pointing).frame(maxWidth: .infinity).help(name)
     }
 
     private func bind(_ key: String, _ clips: [Clip], _ path: WritableKeyPath<Clip, Double>) -> Binding<Double> {
@@ -209,7 +209,7 @@ struct KeyframeButtons: View {
                 .foregroundStyle(here ? Theme.accent : Theme.text).disabled(!(0..<clip.duration).contains(into)).help(here ? "Remove the keyframe at the playhead" : "Add a keyframe at the playhead")
             if !frames.isEmpty { step("Next keyframe", "chevron.right", frames.first { $0 > into }) }
         }
-        .labelStyle(.iconOnly).buttonStyle(.plain)
+        .labelStyle(.iconOnly).buttonStyle(.pointing)
     }
 
     private func step(_ name: String, _ icon: String, _ frame: Int?) -> some View {
@@ -276,7 +276,7 @@ struct ValueRow: View {
             NumberBox(label: unit, value: Binding(get: { units.shown(value) }, set: { value = min(max(units.stored($0), range.lowerBound), range.upperBound) }), mixed: mixed, digits: units.digits, step: step)
                 .frame(width: 72).accessibilityLabel(name)
             Button("Reset \(name)", systemImage: "arrow.counterclockwise") { value = reset }
-                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim).opacity(value == reset && !mixed ? 0.3 : 1).disabled(value == reset && !mixed)
+                .labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim).opacity(value == reset && !mixed ? 0.3 : 1).disabled(value == reset && !mixed)
         }
     }
 }
@@ -401,7 +401,7 @@ private struct AnimationSection: View {
                         .background(Theme.control, in: .rect(cornerRadius: 4))
                         .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(preset == chosen ? Theme.accent : .clear, lineWidth: 1.5) }
                 }
-                .buttonStyle(.plain).accessibilityAddTraits(preset == chosen ? .isSelected : [])
+                .buttonStyle(.pointing).accessibilityAddTraits(preset == chosen ? .isSelected : [])
             }
         }
         if !clip.keys.isEmpty, clips.count == 1 {

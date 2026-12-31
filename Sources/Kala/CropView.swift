@@ -29,11 +29,14 @@ struct CropView: View {
                 ZStack {
                     if let image { Image(decorative: image, scale: 1).resizable() } else if let problem { Text(problem) } else { ProgressView() }
                     Path { $0.addRect(CGRect(origin: .zero, size: size)); $0.addRect(box) }.fill(.black.opacity(0.6), style: FillStyle(eoFill: true))
-                    Rectangle().strokeBorder(.white, lineWidth: 1.5).contentShape(.rect).frame(width: box.width, height: box.height).position(x: box.midX, y: box.midY)
+                    Rectangle().strokeBorder(.white, lineWidth: 1.5).contentShape(.rect).frame(width: box.width, height: box.height)
+                        .pointerStyle(origin == nil ? .grabIdle : .grabActive).position(x: box.midX, y: box.midY)
                         .gesture(DragGesture(coordinateSpace: .named("crop")).onChanged { move($0.translation, size) }.onEnded { _ in origin = nil })
                     ForEach(0..<4, id: \.self) { corner in
                         let left = corner % 2 == 0, top = corner < 2
-                        Circle().fill(.white).frame(width: 12, height: 12).padding(8).contentShape(.circle).position(x: left ? box.minX : box.maxX, y: top ? box.minY : box.maxY)
+                        Circle().fill(.white).frame(width: 12, height: 12).padding(8).contentShape(.circle)
+                            .pointerStyle(.frameResize(position: top ? left ? .topLeading : .topTrailing : left ? .bottomLeading : .bottomTrailing))
+                            .position(x: left ? box.minX : box.maxX, y: top ? box.minY : box.maxY)
                             .gesture(DragGesture(coordinateSpace: .named("crop")).onChanged { pull($0.translation, size, left: left, top: top, aspect) }.onEnded { _ in origin = nil })
                     }
                 }

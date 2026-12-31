@@ -39,7 +39,7 @@ struct Toolbar: View {
                 .controlSize(.mini).frame(width: 110).accessibilityLabel("Timeline zoom")
             tool("Zoom in", "plus.magnifyingglass", "⌘+") { editor.zoom(by: 1.4) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
         .padding(.horizontal, 10)
         .frame(height: 38)
         .background(Theme.header)

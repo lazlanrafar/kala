@@ -1204,7 +1204,7 @@ final class TimelineCanvas: NSView {
         case .clip(let id, .some(let edge)): flags.contains(.command) && rollable(id, edge) != nil ? Self.rollCursor : .columnResize(directions: project.ways(id, edge))
         case .clip(_, nil) where flags.contains([.option, .command]): Self.slipCursor
         case .clip(_, nil) where flags.contains(.option): .dragCopy
-        case .fade, .key, .marker, .fold: .pointingHand
+        case .fade, .key, .marker, .fold, .toggle: .pointingHand
         default: .arrow
         }
         cursor.set()

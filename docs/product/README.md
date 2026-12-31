@@ -11,6 +11,8 @@ Kala direncanakan menjadi platform media kreatif di Mac. Yang ada sekarang adala
 | KALA Archive | Pustaka media dan pengelolaan aset | Sebagian: indeks folder, tag, dan koleksi | [Footage Library](../plans/footage-library.md), [Archive](../plans/archive.md) |
 | KALA AI | Pencarian pintar, tag, dan otomatisasi | Sebagian: pencarian kalimat dan agent editor | [AI](../plans/ai.md) |
 
+Pindah modul lewat sidebar. Home menampilkan semua modul, dan daftar project video ada di Studio. Photo, Archive, dan AI masih halaman "Coming soon".
+
 ## Masalah
 
 - Video esai sinematik butuh banyak potongan pendek. Di channel acuan, rata-rata satu shot berlangsung sekitar 1,5 detik.

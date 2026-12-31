@@ -162,7 +162,7 @@ struct CaptionsPanel: View {
 
     private func main(_ name: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(name).fontWeight(.semibold).padding(.horizontal, 14).frame(height: 28) }
-            .buttonStyle(.plain).foregroundStyle(.black).background(Theme.accent, in: .rect(cornerRadius: 4))
+            .buttonStyle(.pointing).foregroundStyle(.black).background(Theme.accent, in: .rect(cornerRadius: 4))
     }
 }
 
@@ -222,7 +222,7 @@ private struct CaptionRow: View {
                 Button { selected && editor.selection.count == 1 ? edit() : select() } label: {
                     line { Text(clip.text?.string ?? "").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
                 }
-                .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                .buttonStyle(.pointing).accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityAction(named: "Edit text", edit)
                 .accessibilityAction(named: "Delete") { editor.edit { $0.remove([clip.id]) } }
             }

@@ -8,6 +8,8 @@ final class Home {
     @ObservationIgnored private let old: URL
     @ObservationIgnored private var covers: Task<Void, Never>?
     private(set) var cards: [ProjectCard]?
+    /// Kept here: the page goes away while a project is open.
+    var module = Module.home
     var alert: String?
 
     init(root: URL) {
@@ -42,6 +44,30 @@ final class Home {
     }
 }
 
+/// The pages beside the sidebar: Home for all of Kala, then its apps. Only Studio exists so far.
+enum Module: String, CaseIterable {
+    case home = "Home", studio = "Studio", photo = "Photo", archive = "Archive", ai = "AI"
+
+    var icon: String {
+        switch self {
+        case .home: "house"
+        case .studio: "film"
+        case .photo: "camera"
+        case .archive: "archivebox"
+        case .ai: "sparkles"
+        }
+    }
+    var about: String {
+        switch self {
+        case .home: ""
+        case .studio: "Video editing"
+        case .photo: "Photo editing and RAW processing"
+        case .archive: "Media library and asset management"
+        case .ai: "Smart search, tagging and automation"
+        }
+    }
+}
+
 struct HomeView: View {
     let home: Home
     /// An export goes on when its project is closed.
@@ -59,24 +85,27 @@ struct HomeView: View {
 
     var body: some View {
         let shown = sort.arrange(home.cards ?? [], search: search)
-        VStack(alignment: .leading, spacing: 22) {
-            createButton
-            bar(shown)
-            content(shown)
-        }
-        .padding(.horizontal, 28)
-        .padding(.top, 40)
-        .background(alignment: .top) { Color.clear.frame(height: 38).contentShape(.rect).gesture(WindowDragGesture()) }
-        .background(Theme.panel)
-        .overlay(alignment: .topTrailing) {
-            if let exporter {
-                VStack(alignment: .trailing, spacing: 8) {
-                    ExportStatus(exporter: exporter)
-                    ExportOutcome(exporter: exporter)
+        VStack(spacing: 0) {
+            topBar
+            HStack(spacing: 6) {
+                sidebar
+                VStack(alignment: .leading, spacing: 22) {
+                    switch home.module {
+                    case .home: apps
+                    case .studio:
+                        createButton
+                        bar(shown)
+                        content(shown)
+                    default: comingSoon
+                    }
                 }
-                .padding(.top, 8).padding(.trailing, 28)
+                .padding([.horizontal, .top], 22)
+                .modifier(PanelStyle())
             }
         }
+        .padding([.horizontal, .bottom], 6)
+        .background(Theme.window)
+        .overlay(alignment: .topTrailing) { if let exporter { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) } }
         .foregroundStyle(Theme.text)
         .font(.system(size: 12))
         .tint(Theme.accent)
@@ -101,6 +130,74 @@ struct HomeView: View {
         } message: { Text(home.alert ?? "") }
     }
 
+    /// The same bar as in the editor. The window buttons are on its left.
+    private var topBar: some View {
+        ZStack {
+            Text("Kala").font(.system(size: 13, weight: .semibold)).allowsHitTesting(false)
+            if let exporter { ExportStatus(exporter: exporter).frame(maxWidth: .infinity, alignment: .trailing) }
+        }
+        .frame(maxWidth: .infinity).frame(height: 38)
+        .background { TitleBar() }
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 4) {
+            ForEach(Module.allCases, id: \.self) { module in
+                Button { home.module = module } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: module.icon).font(.system(size: 15)).frame(height: 18)
+                        Text(module.rawValue).font(.system(size: 10.5))
+                    }
+                    .foregroundStyle(home.module == module ? Theme.accent : Theme.text)
+                    .frame(width: 50, height: 46)
+                    .background(home.module == module ? Theme.header : .clear, in: .rect(cornerRadius: 6))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.pointing).accessibilityAddTraits(home.module == module ? .isSelected : [])
+            }
+            Spacer()
+        }
+    }
+
+    private var apps: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Apps").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 4)) {
+                ForEach(Module.allCases.dropFirst(), id: \.self) { module in
+                    Button { home.module = module } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                Image(systemName: module.icon).font(.system(size: 15)).frame(width: 32, height: 32).background(Theme.control, in: .rect(cornerRadius: 7))
+                                Text("KALA \(module.rawValue)").font(.system(size: 14, weight: .semibold))
+                            }
+                            Text(module.about).foregroundStyle(Theme.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            pill(module == .studio ? "Open" : "Coming soon").frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                        .padding(14).frame(height: 144)
+                        .background(Theme.header, in: .rect(cornerRadius: 8)).contentShape(.rect)
+                    }
+                    .buttonStyle(.pointing)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func pill(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).frame(height: 22).background(Theme.control, in: .capsule)
+    }
+
+    private var comingSoon: some View {
+        VStack(spacing: 10) {
+            Image(systemName: home.module.icon).font(.system(size: 40, weight: .light)).foregroundStyle(Theme.dim).padding(.bottom, 4)
+            Text("KALA \(home.module.rawValue)").font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text(home.module.about).foregroundStyle(Theme.dim)
+            pill("Coming soon")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var createButton: some View {
         Button(action: create) {
             HStack(spacing: 14) {
@@ -113,7 +210,7 @@ struct HomeView: View {
             .clipShape(.rect(cornerRadius: 10))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
     }
 
     private func bar(_ shown: [ProjectCard]) -> some View {
@@ -169,6 +266,7 @@ struct HomeView: View {
                     toggle: { selection.formSymmetricDifference([card.file]) }, menu: menu(card, shown))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(focus == card.file ? Theme.accent : .clear, lineWidth: 2) }
             .contentShape(.rect)
+            .pointerStyle(.link)
             .onTapGesture {
                 if NSEvent.modifierFlags.contains(.command) || !selection.isEmpty { selection.formSymmetricDifference([card.file]) } else { tryOpen(card) }
             }
@@ -289,12 +387,12 @@ private struct ProjectItem<Actions: View>: View {
             Image(systemName: selected ? "checkmark.square.fill" : "square").font(.system(size: 16))
                 .foregroundStyle(selected ? Theme.accent : .white).background(.black.opacity(0.35), in: .rect(cornerRadius: 3))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
     }
 
     private var more: some View {
         Menu { menu } label: { Image(systemName: "ellipsis").frame(width: 24, height: 20).background(.black.opacity(0.55), in: .rect(cornerRadius: 4)) }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
     }
 }
 

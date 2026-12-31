@@ -25,7 +25,7 @@ struct EffectsPanel: View {
                             }
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain).accessibilityLabel("Add \(kind.name)").disabled(clips.isEmpty)
+                        .buttonStyle(.pointing).accessibilityLabel("Add \(kind.name)").disabled(clips.isEmpty)
                         .onDrag { LibraryCard.effect(kind).provider }
                     }
                 }
@@ -50,7 +50,7 @@ private struct EffectControls: View {
                 Text(effect.kind.name)
                 Spacer()
                 Button("Remove \(effect.kind.name)", systemImage: "xmark") { change("remove") { clip, i in clip.effects.remove(at: i) } }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim)
             }
             ValueRow(effect.kind == .scribble ? "Size" : "Amount", bind(\.amount), 0...1, reset: 0.5, units: Units(factor: 100), unit: "%")
             if effect.kind == .pixelate { ValueRow("Size", bind(\.size), 0.02...1, reset: 0.3, units: Units(factor: 100), unit: "%") }
@@ -132,7 +132,7 @@ private struct ScribbleControls: View {
                         search.start(editor, clip: clip.id, effect: effect.id, near: faces[i].centre)
                         faces = []
                     } label: { Image(decorative: faces[i].picture, scale: 1).resizable().frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 5)) }
-                        .buttonStyle(.plain).accessibilityLabel("Follow face \(i + 1)")
+                        .buttonStyle(.pointing).accessibilityLabel("Follow face \(i + 1)")
                 }
             }
         }
@@ -142,7 +142,7 @@ private struct ScribbleControls: View {
                 Button { editor.preview.seek(frame((part.lowerBound + part.upperBound) / 2)) } label: {
                     Label("Face lost from \(timecode(frame(part.lowerBound), rate)) to \(timecode(frame(part.upperBound), rate))", systemImage: "exclamationmark.triangle.fill").monospacedDigit()
                 }
-                .buttonStyle(.plain).foregroundStyle(.orange)
+                .buttonStyle(.pointing).foregroundStyle(.orange)
             }
         }
         Text("Pause and drag the ring in the player to correct the place at that frame.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)

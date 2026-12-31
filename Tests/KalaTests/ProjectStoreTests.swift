@@ -195,8 +195,9 @@ final class ProjectStoreTests {
 
     @Test func pagesRender() async throws {
         let folder = ProcessInfo.processInfo.environment["HOME_SHOTS"].map { URL(filePath: $0) } ?? root
-        for (name, count) in [("empty", 0), ("full", 9)] {
+        for (name, count, module) in [("home", 0, Module.home), ("empty", 0, .studio), ("full", 9, .studio), ("photo", 0, .photo), ("archive", 0, .archive), ("ai", 0, .ai)] {
             let home = Home(root: root.appending(path: name))
+            home.module = module
             if count > 0 {
                 try files.createDirectory(at: home.store.folder, withIntermediateDirectories: true)
                 for i in 0..<count {

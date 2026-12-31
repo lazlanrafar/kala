@@ -22,7 +22,7 @@ struct AgentPanel: View {
                 Button { showTerminal = true } label: {
                     Label("Terminal", systemImage: "terminal").foregroundStyle(session.link.isOn ? Theme.accent : Theme.text).padding(.horizontal, 8).frame(height: 24).contentShape(.rect)
                 }
-                .buttonStyle(.plain).help("Edit this project with Claude Code in Terminal").accessibilityLabel("Edit from Terminal").accessibilityValue(session.link.isOn ? "On" : "Off")
+                .buttonStyle(.pointing).help("Edit this project with Claude Code in Terminal").accessibilityLabel("Edit from Terminal").accessibilityValue(session.link.isOn ? "On" : "Off")
                 .popover(isPresented: $showTerminal, arrowEdge: .bottom) { TerminalView(link: session.link, editor: editor) }
             }
             .padding(.leading, 14).padding(.trailing, 6).frame(height: 46).background(Theme.header)
@@ -55,7 +55,7 @@ struct AgentPanel: View {
                     Text(example).frame(maxWidth: .infinity, alignment: .leading).padding(10)
                         .background(Theme.control, in: .rect(cornerRadius: 6)).contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pointing)
             }
             if editor.project.reference == nil {
                 Text("To edit in the style of another video, paste a YouTube or TikTok link below, or drop a video file here.").foregroundStyle(Theme.dim).padding(.top, 6)
@@ -103,7 +103,7 @@ struct AgentPanel: View {
                     }
                     Button("Browser Window…") { references.ask(link: nil) }
                 } label: { Image(systemName: "film.stack").font(.system(size: 14)).frame(width: 24, height: 26).contentShape(.rect) }
-                    .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(references.step == nil ? .link : nil)
                     .disabled(references.step != nil).help("Add a reference: a video whose style the agent follows").accessibilityLabel("Add a reference")
                 TextField("Ask the agent to edit", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain).lineLimit(1...8).font(.system(size: 13)).padding(.vertical, 5).focused($focused)
@@ -126,7 +126,7 @@ struct AgentPanel: View {
             .padding(.leading, 6).padding(.trailing, 5).padding(.vertical, 3)
             .background(Theme.control, in: .rect(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
         .padding(10)
     }
 

@@ -236,7 +236,7 @@ struct ChecksButton: View {
                     }
                 }
             }
-            .buttonStyle(.plain).padding(8).frame(minWidth: 380)
+            .buttonStyle(.pointing).padding(8).frame(minWidth: 380)
         }
     }
 }

@@ -148,7 +148,7 @@ struct ExportStatus: View {
                 Text("\(Int(progress * 100))%").monospacedDigit().frame(minWidth: 28, alignment: .trailing)
                 if let left = exporter.left { Text(left).foregroundStyle(Theme.dim).lineLimit(1).fixedSize() }
                 Button { exporter.cancel() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 24).contentShape(.rect) }
-                    .buttonStyle(.plain).help("Cancel export").accessibilityLabel("Cancel export")
+                    .buttonStyle(.pointing).help("Cancel export").accessibilityLabel("Cancel export")
             }
             .padding(.leading, 8).frame(height: 24)
             .background(Theme.header, in: .rect(cornerRadius: 4))
@@ -189,7 +189,7 @@ struct ExportOutcome: View {
                 }
                 Spacer(minLength: 0)
                 Button { exporter.outcome = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 22).contentShape(.rect) }
-                    .buttonStyle(.plain).help("Close").accessibilityLabel("Close")
+                    .buttonStyle(.pointing).help("Close").accessibilityLabel("Close")
             }
             .padding(12).frame(width: 320)
             .background(Theme.header, in: .rect(cornerRadius: 8))

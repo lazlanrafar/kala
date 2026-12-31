@@ -35,7 +35,7 @@ struct MemePanel<Side: View>: View {
                     HStack(alignment: .top) {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
                         Spacer()
-                        Button("Dismiss", systemImage: "xmark") { store.problem = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
+                        Button("Dismiss", systemImage: "xmark") { store.problem = nil }.labelStyle(.iconOnly).buttonStyle(.pointing)
                     }
                     .padding(8).background(Theme.control, in: .rect(cornerRadius: 4))
                 }
@@ -79,7 +79,7 @@ struct MemePanel<Side: View>: View {
         HStack(spacing: 8) {
             HStack(spacing: 4) {
                 TextField(kind == .meme ? "Search memes" : "Search sound effects", text: $search).textFieldStyle(.plain).onSubmit(searchOnline)
-                Button("Search online", systemImage: "globe", action: searchOnline).labelStyle(.iconOnly).buttonStyle(.plain)
+                Button("Search online", systemImage: "globe", action: searchOnline).labelStyle(.iconOnly).buttonStyle(.pointing)
                     .foregroundStyle(Theme.accent).disabled(words.isEmpty).opacity(words.isEmpty ? 0.35 : 1).help("Search online (Return)")
             }
             .padding(.horizontal, 10).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
@@ -95,7 +95,7 @@ struct MemePanel<Side: View>: View {
                 }
                 Button("Show Library in Finder") { NSWorkspace.shared.open(store.folder) }
             }
-            .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
         }
         .onChange(of: search) { online = [] }
     }
@@ -149,7 +149,7 @@ struct SideButton: View {
             Text(name).lineLimit(1).foregroundStyle(active ? Theme.accent : Theme.text).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).frame(height: 28).background(active ? Theme.control : .clear, in: .rect(cornerRadius: 4)).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
@@ -164,6 +164,7 @@ private struct MemeActions: ViewModifier {
     func body(content: Content) -> some View {
         let url = store.url(item), used = url.map { url in editor.project.media.contains { $0.url == url } } ?? false
         content
+            .pointerStyle(.link)
             .onTapGesture(count: 2, perform: add)
             .modifier(FileDrag(url: url))
             .help([item.title, item.author.map { "by \($0)" }, item.terms, item.licence.name].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n"))
@@ -220,7 +221,7 @@ private struct PlusButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
-            .buttonStyle(.plain).accessibilityLabel("Add \(title) to timeline")
+            .buttonStyle(.pointing).accessibilityLabel("Add \(title) to timeline")
     }
 }
 
@@ -269,7 +270,7 @@ private struct SoundRow: View {
                 Image(systemName: playing ? "stop.fill" : hovering ? "play.fill" : "waveform").font(.system(size: 14))
                     .foregroundStyle(playing ? Theme.accent : Theme.text).frame(width: 38, height: 38).background(Theme.color(0x1D4478), in: .rect(cornerRadius: 4))
             }
-            .buttonStyle(.plain).accessibilityLabel(playing ? "Stop \(item.title)" : "Play \(item.title)")
+            .buttonStyle(.pointing).accessibilityLabel(playing ? "Stop \(item.title)" : "Play \(item.title)")
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(1)
                 HStack(spacing: 6) {
@@ -296,7 +297,7 @@ private struct Heart: View {
         Button { store.update(item.id) { $0.favourite.toggle() } } label: {
             Image(systemName: item.favourite ? "heart.fill" : "heart").font(.system(size: 12)).foregroundStyle(item.favourite ? Theme.color(0xF0616D) : .white).shadow(radius: 2)
         }
-        .buttonStyle(.plain).accessibilityLabel(item.favourite ? "Remove from favorites" : "Add to favorites")
+        .buttonStyle(.pointing).accessibilityLabel(item.favourite ? "Remove from favorites" : "Add to favorites")
     }
 }
 

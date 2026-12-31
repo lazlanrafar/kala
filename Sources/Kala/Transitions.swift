@@ -125,7 +125,7 @@ struct TransitionsPanel: View {
                             }
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain).accessibilityLabel(kind.name).accessibilityAddTraits(current?.kind == kind ? .isSelected : [])
+                        .buttonStyle(.pointing).accessibilityLabel(kind.name).accessibilityAddTraits(current?.kind == kind ? .isSelected : [])
                         .disabled(clips.isEmpty && !editor.preview.isPlaying)
                         .onDrag { LibraryCard.transition(kind).provider }
                     }

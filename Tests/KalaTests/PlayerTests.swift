@@ -64,6 +64,16 @@ struct PlayerTests {
         #expect(hit(-600, 0) == nil)
     }
 
+    @Test func thePointerShowsWhatADragDoes() {
+        let (editor, view, _, _, small) = setUp(), middle = CGPoint(x: 680, y: 270), corner = CGPoint(x: 560, y: 202.5)
+        #expect(view.cursor(at: middle) == .arrow, "nothing is selected")
+        editor.selection = [small]
+        #expect(view.cursor(at: middle) == .openHand && view.cursor(at: CGPoint(x: 100, y: 270)) == .arrow)
+        #expect(![.arrow, .openHand].contains(view.cursor(at: corner)))
+        editor.edit { $0.tracks[0].locked = true }
+        #expect(view.cursor(at: middle) == .arrow && view.cursor(at: corner) == .arrow, "a locked track")
+    }
+
     @Test func aMoveHoldsAtTheMiddleAndTheEdges() {
         let (editor, view, guides, _, small) = setUp()
         var taps = 0

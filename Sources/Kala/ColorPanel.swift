@@ -55,7 +55,7 @@ struct ColorPanel: View {
             Spacer()
             if editor.selection.count == 1 { KeyframeButtons(editor: editor, clip: clip, row: .color) }
             Button("Reset all") { editor.updateSelection("grade") { $0.grade = ColorGrade(); $0.colorKeys = [] } }
-                .buttonStyle(.plain).foregroundStyle(Theme.dim).disabled(grade == ColorGrade() && clip.colorKeys.isEmpty).help("Reset wheels, sliders, LUT and colour keyframes")
+                .buttonStyle(.pointing).foregroundStyle(Theme.dim).disabled(grade == ColorGrade() && clip.colorKeys.isEmpty).help("Reset wheels, sliders, LUT and colour keyframes")
         }
         if let first = clip.colorKeys.first {
             EasePicker(name: "Between keyframes", ease: Binding(get: { first.ease }, set: { ease in editor.updateSelection("color-ease") { for k in $0.colorKeys.indices { $0.colorKeys[k].ease = ease } } }))
@@ -175,7 +175,7 @@ private struct WheelView: View {
                 Text(name).contentShape(.rect).onTapGesture(count: 2) { set("reset") { $0 = neutral } }.help("Double-click to reset")
                 Spacer()
                 Button("Reset \(name)", systemImage: "arrow.counterclockwise") { set("reset") { $0 = neutral } }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim)
                     .opacity(changed ? 1 : 0.3).disabled(!changed)
             }
             disc
@@ -203,6 +203,7 @@ private struct WheelView: View {
         }
         .frame(width: Self.size, height: Self.size)
         .contentShape(.circle)
+        .pointerStyle(drag == nil ? .grabIdle : .grabActive)
         .onTapGesture(count: 2) { set("balance") { $0.rgb = SIMD3(repeating: neutral) } }
         .gesture(DragGesture(minimumDistance: 1).onChanged { move($0) }.onEnded { _ in drag = nil })
         .help("Drag for colour balance, hold Shift for fine control, double-click to reset")

@@ -68,7 +68,7 @@ struct PlayerPanel: View {
                     }
                     .pickerStyle(.inline)
                 } label: { Label(zoom.map { "\(Int($0 * 100))%" } ?? "Fit", systemImage: "magnifyingglass") }
-                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
                 .foregroundStyle(zoom == nil ? Theme.dim : Theme.accent).frame(height: 24)
                 .help("Size of the picture in this panel. The video does not change.")
                 .accessibilityLabel("View size").accessibilityValue(zoom.map { "\(Int($0 * 100))%" } ?? "Fit")
@@ -78,7 +78,7 @@ struct PlayerPanel: View {
                     }
                     .pickerStyle(.inline)
                 }
-                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.text.opacity(0.7)) }
                 .accessibilityLabel("Aspect ratio")
@@ -89,7 +89,7 @@ struct PlayerPanel: View {
                 .accessibilityLabel(full ? "Show all panels" : "Large preview")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
         .padding(.horizontal, 12)
         .frame(height: 44)
     }
@@ -119,7 +119,7 @@ struct Timecode: View {
                     }
             } else {
                 Button { (typed, wrong) = (timecode(preview.frame, rate), false) } label: { Text(timecode(preview.frame, rate)).frame(height: 22).contentShape(.rect) }
-                    .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    .buttonStyle(.pointing).foregroundStyle(Theme.accent)
                     .help("Click to type a time: 1:23, 00:01:23:10, 83 seconds, or +10 and -10 frames")
                     .accessibilityLabel("Playhead at \(timecode(preview.frame, rate))").accessibilityHint("Type a time to go there")
             }
@@ -264,6 +264,7 @@ private struct ScribbleRing: View {
                 .concatenating(CGAffineTransform(translationX: 0, y: area.height))
             let centre = effect.place(at: seconds).centre.applying(onView)
             Circle().strokeBorder(Theme.accent, lineWidth: 3).background(Circle().fill(.black.opacity(0.25))).frame(width: 30, height: 30).contentShape(.circle)
+                .pointerStyle(origin == nil ? .grabIdle : .grabActive)
                 .gesture(DragGesture(coordinateSpace: .named("canvas"))
                     .onChanged { drag in
                         if origin == nil { origin = (effect, centre) }

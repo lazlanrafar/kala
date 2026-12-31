@@ -562,11 +562,13 @@ struct CaptureView: View {
             .onEnded { _ in origin = nil }
         }
         return ZStack(alignment: .topLeading) {
-            Rectangle().strokeBorder(Theme.accent, lineWidth: 2).contentShape(.rect).frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
+            Rectangle().strokeBorder(Theme.accent, lineWidth: 2).contentShape(.rect).frame(width: box.width, height: box.height)
+                .pointerStyle(origin == nil ? .grabIdle : .grabActive).offset(x: box.minX, y: box.minY)
                 .gesture(drag { $0.offsetBy(dx: $1.width, dy: $1.height) })
             ForEach(0..<4, id: \.self) { corner in
                 let right = corner % 2 == 1, low = corner > 1
                 Circle().fill(.white).frame(width: 12, height: 12).padding(6).contentShape(.circle)
+                    .pointerStyle(.frameResize(position: low ? right ? .bottomTrailing : .bottomLeading : right ? .topTrailing : .topLeading))
                     .offset(x: (right ? box.maxX : box.minX) - 12, y: (low ? box.maxY : box.minY) - 12)
                     .gesture(drag { r, d in
                         CGRect(x: r.minX + (right ? 0 : d.width), y: r.minY + (low ? 0 : d.height), width: r.width + (right ? d.width : -d.width), height: r.height + (low ? d.height : -d.height))

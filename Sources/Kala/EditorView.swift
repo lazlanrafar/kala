@@ -18,7 +18,7 @@ struct EditorView: View {
     let editor: Editor
     let exporter: Exporter
     let session: AgentSession
-    /// Leaves the project for the home page. The button is hidden without it.
+    /// Leaves the project for the list of projects. The button is hidden without it.
     var home: (() -> Void)?
     @AppStorage("libraryWidth") private var library = 600.0
     @AppStorage("inspectorWidth") private var inspector = 390.0
@@ -107,7 +107,7 @@ struct EditorView: View {
                             Image(systemName: "waveform.path.ecg.rectangle").font(.system(size: 14))
                                 .foregroundStyle(scopesOpen ? Theme.accent : Theme.text).frame(width: 40, height: 46).contentShape(.rect)
                         }
-                        .buttonStyle(.plain).help("Video scopes").accessibilityLabel("Video scopes").accessibilityAddTraits(scopesOpen ? .isSelected : [])
+                        .buttonStyle(.pointing).help("Video scopes").accessibilityLabel("Video scopes").accessibilityAddTraits(scopesOpen ? .isSelected : [])
                     }
                 if scopesOpen {
                     // The player keeps 260 points, or its picture disappears.
@@ -127,6 +127,33 @@ struct PanelStyle: ViewModifier {
     func body(content: Content) -> some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel).clipShape(.rect(cornerRadius: 6))
     }
+}
+
+/// The ground of our own bar in place of the title bar: it moves the window, and a double-click does what the user chose in System Settings.
+struct TitleBar: NSViewRepresentable {
+    final class Ground: NSView {
+        override func mouseDown(with event: NSEvent) {
+            guard event.clickCount == 2 else { window?.performDrag(with: event); return }
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "None": break
+            case "Minimize": window?.performMiniaturize(nil)
+            default: window?.performZoom(nil)
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Ground { Ground() }
+    func updateNSView(_ view: Ground, context: Context) {}
+}
+
+/// The plain style, with a hand over what can be clicked.
+struct PointingButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.plain).pointerStyle(enabled ? .link : nil)
+    }
+}
+extension PrimitiveButtonStyle where Self == PointingButtonStyle {
+    static var pointing: PointingButtonStyle { PointingButtonStyle() }
 }
 
 /// The gap between two panels, dragged to resize them.
@@ -164,10 +191,10 @@ private struct TopBar: View {
     var body: some View {
         let idle = editor.project.duration > 0 && exporter.target == nil
         ZStack {
-            Text(editor.project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).padding(.horizontal, exporter.target == nil ? 300 : 500)
+            Text(editor.project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).padding(.horizontal, exporter.target == nil ? 300 : 500).allowsHitTesting(false)
             HStack(spacing: 8) {
                 if let home {
-                    Button(action: home) { Label("Home", systemImage: "house").padding(.horizontal, 10).frame(height: 24).contentShape(.rect) }
+                    Button(action: home) { Label("Projects", systemImage: "square.grid.2x2").padding(.horizontal, 10).frame(height: 24).contentShape(.rect) }
                         .background(Theme.control, in: .rect(cornerRadius: 4))
                 }
                 if let saved = editor.savedAt {
@@ -196,11 +223,10 @@ private struct TopBar: View {
                     .disabled(!idle)
                     .help(exporter.target == nil ? "" : "One export at a time")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pointing)
             .padding(.leading, 76)
         }
         .frame(height: 38)
-        .contentShape(.rect)
-        .gesture(WindowDragGesture())
+        .background { TitleBar() }
     }
 }

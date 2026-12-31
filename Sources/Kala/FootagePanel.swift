@@ -93,7 +93,7 @@ struct FootagePanel<Side: View>: View {
                 Text("Your files are never deleted, and only move when you confirm it")
                 Text("Footage the agent looks at goes to Claude as small pictures")
             }
-            .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
         }
     }
 
@@ -130,7 +130,7 @@ struct FootagePanel<Side: View>: View {
             HStack(alignment: .top) {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                 Spacer()
-                if footage.problem != nil { Button("Dismiss", systemImage: "xmark") { footage.problem = nil }.labelStyle(.iconOnly).buttonStyle(.plain) }
+                if footage.problem != nil { Button("Dismiss", systemImage: "xmark") { footage.problem = nil }.labelStyle(.iconOnly).buttonStyle(.pointing) }
             }
             .padding(8).background(Theme.control, in: .rect(cornerRadius: 4))
         }
@@ -173,7 +173,7 @@ struct FootagePanel<Side: View>: View {
                                         Spacer()
                                         Text(footage.drives[file.volume] ?? "").foregroundStyle(Theme.dim)
                                         Button("Show in Finder", systemImage: "magnifyingglass") { footage.url(file).map { NSWorkspace.shared.activateFileViewerSelecting([$0]) } }
-                                            .labelStyle(.iconOnly).buttonStyle(.plain).disabled(footage.url(file) == nil)
+                                            .labelStyle(.iconOnly).buttonStyle(.pointing).disabled(footage.url(file) == nil)
                                     }
                                 }
                             }
@@ -268,10 +268,10 @@ private struct MomentCard: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pointing)
         .overlay(alignment: .bottomTrailing) {
             Button(action: add) { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
-                .buttonStyle(.plain).padding(.bottom, 24).padding(.trailing, 5).opacity(hovering && here ? 1 : 0).disabled(!here).accessibilityLabel("Add \(hit.file.name) to timeline")
+                .buttonStyle(.pointing).padding(.bottom, 24).padding(.trailing, 5).opacity(hovering && here ? 1 : 0).disabled(!here).accessibilityLabel("Add \(hit.file.name) to timeline")
         }
         .onHover { hovering = $0 }
         .help("\(hit.file.path)\n\(footage.drives[hit.file.volume] ?? "")")

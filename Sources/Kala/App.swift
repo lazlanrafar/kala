@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor.finishTyping?()
         guard editor.saveNow() else { return false }
         editor.close()
+        home.module = .studio
         return true
     }
 
