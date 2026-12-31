@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio</title>
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="State: Full | New">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="page" id="studio"><div class="in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+shell('studio')
+const mine = WORKS.filter(w => w.part === 'studio'), fresh = param('state') === 'New'
+$('#in').innerHTML = `<header class="head"><div class="grow"><h1>Studio</h1><p>Edit videos. Projects save themselves.</p></div>
+  ${fresh ? '' : `<label class="field" style="width:220px">${icon('search', 14)}<input id="q" aria-label="Search projects" placeholder="Search projects"></label>
+  <label class="field">Sort <select id="sort" style="background:none;border:0;outline:0" aria-label="Sort projects"><option value="at">Last edited</option><option value="name">Name</option><option value="seconds">Length</option></select></label>`}
+  <button class="btn" id="blank">Empty Project</button><button class="btn main" id="make">${icon('plus')}Make a Video</button></header>`
+  + (fresh ? `<div class="empty"><span class="demo" style="width:420px;height:190px;border-radius:10px">${demo('timeline')}</span><h2>No videos yet</h2><p>Choose your clips first. Kala makes the project and puts them on the timeline.</p></div>` : `<ul class="works one" id="works"></ul><p class="dim hide" id="none">No project has that name.</p>`)
+function draw() {
+  const q = $('#q').value.toLowerCase(), by = $('#sort').value
+  const shown = mine.filter(w => w.name.toLowerCase().includes(q)).sort((a, b) => by === 'name' ? a.name.localeCompare(b.name) : by === 'seconds' ? b.seconds - a.seconds : new Date(b.at) - new Date(a.at))
+  $('#works').innerHTML = shown.map(w => work(w)).join('')
+  $('#none').classList.toggle('hide', shown.length > 0)
+}
+if (!fresh) { $('#q').oninput = draw; $('#sort').onchange = draw; draw() }
+$('#make').onclick = chooseClips
+$('#blank').onclick = () => location.href = 'editor.html?state=Empty'
+</script>
+</body>
+</html>

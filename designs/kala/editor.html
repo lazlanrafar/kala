@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor</title>
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="State: Empty | Clips | Clip selected">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+<style>
+.ed { display: grid; grid-template: 40px 1fr 310px / 440px 1fr 340px; gap: 6px; height: 100vh; padding: 0 6px 6px; min-width: 1100px; }
+.ed .bar { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin: 0 -6px; padding: 0 12px; }
+.pane { background: var(--panel); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.tabs { display: flex; background: var(--header); height: 46px; padding: 0 6px; align-items: center; } .tabs button { padding: 0 9px; height: 32px; color: var(--dim); display: flex; flex-direction: column; align-items: center; font-size: 11px; gap: 3px; } .tabs button:hover { color: var(--text); } .tabs [aria-pressed=true] { color: var(--accent); }
+.itabs button { font-size: 13px; flex-direction: row; }
+.fill { padding: 14px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.time { grid-column: 1 / -1; } .tools { display: flex; align-items: center; gap: 2px; height: 40px; background: var(--header); padding: 0 8px; } .tools .btn { height: 28px; background: none; padding: 0 9px; font-weight: 400; } .tools .btn:hover:not(:disabled) { background: var(--control); }
+.lane { position: relative; height: 58px; margin: 0 0 6px 116px; } .lane::before { content: attr(data-name); position: absolute; left: -104px; top: 19px; color: var(--dim); font-size: 12px; }
+.clip { position: absolute; top: 0; bottom: 0; border-radius: 5px; overflow: hidden; background: #0f5257; display: flex; } .clip .pic { flex: 1; opacity: .85; margin-top: 16px; } .clip b { color: #fff; position: absolute; left: 7px; top: 1px; font-size: 11px; font-weight: 500; z-index: 1; } .clip[aria-pressed=true] { box-shadow: 0 0 0 2px var(--text); }
+.set { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 12px; background: var(--header); border-radius: 8px; align-items: center; } .set p { color: var(--dim); font-size: 12px; grid-column: 1 / -1; }
+.switch { width: 34px; height: 20px; border-radius: 10px; background: var(--edge); position: relative; } .switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .14s ease-out; } .switch[aria-checked=true] { background: var(--accent); } .switch[aria-checked=true]::after { transform: translateX(14px); }
+.offer { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 6px; width: 100%; } .offer:hover { background: var(--header); } .offer .demo { width: 58px; height: 34px; border-radius: 4px; flex: none; }
+@media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
+</style>
+</head>
+<body>
+<main class="ed" id="editor"></main>
+<script src="app.js"></script>
+<script>
+let state = param('state') || 'Empty', tab = param('tab') || 'Audio', panel = param('panel') || 'Media', chosen = state === 'Clip selected' ? 0 : -1
+const fresh = param('new'), added = param('added')
+const LIB = [['Media', 'image'], ['Audio', 'music'], ['Text', 'square-pen'], ['Captions', 'captions'], ['Effects', 'wand-sparkles'], ['Agent', 'bot']]
+let clips = state === 'Empty' ? [] : [['dusk', 'C0412.MP4', 24], ['wave', added || 'DJI_0071.MP4', 30], ['shore', 'C0398.MP4', 18]]
+const on = {}
+let playing = 0, second = 0, wide = 1.25
+const SETTINGS = {
+  Video: [['noise', 'Reduce Noise', 'Less grain in dark clips']],
+  Audio: [['voice', 'Clean Voice', 'Less wind and traffic around speech'], ['duck', 'Lower Music under Speech', 'For the whole project']],
+  Speed: [['slow', 'Smooth Slow Motion', 'New frames, so 0.5x does not stutter']],
+  Color: [['log', 'Camera Log', 'S-Log3 to normal color'], ['look', 'Teal Orange', 'A look to start from']],
+}
+const offers = [['voice', 'Clean up a voice', 'Audio'], ['slow', 'Slow it down smoothly', 'Speed'], ['noise', 'Clear up dark footage', 'Video'], ['color', 'Change the color', 'Color'], ['split', 'Show clips side by side', 'Video']]
+function library() {
+  if (panel === 'Media') return clips.length ? `<button class="btn" id="import">${icon('plus')}Import</button><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${[...clips, ['surf', 'C0377.MP4'], ['beach', 'C0409.MP4']].map(([p, f], i) => `<div><span class="work" style="display:block"><span class="cover" style="display:block">${pic(p)}${i < clips.length ? '<span class="on-pic" style="left:5px;top:5px">In use</span>' : `<button class="on-pic btn main" style="right:5px;bottom:5px;height:22px;padding:0 7px" data-add="${p}|${f}">${icon('plus', 13)}Add</button>`}</span></span><span class="small dim">${f}</span></div>`).join('')}</div>` : `<div class="empty" style="min-height:0;flex:1"><h3>No media yet</h3><p>Files you add go on the timeline at once.</p><button class="btn" id="import">${icon('plus')}Choose Clips</button></div>`
+  if (panel === 'Captions') return `<span class="demo" style="height:130px;border-radius:8px">${demo('captions')}</span><h3>Captions, word by word</h3><p class="dim">Kala listens on this Mac. It needs one download of 575 MB.</p><button class="btn main" id="gen">Download and Generate</button><button class="offer" data-feature="tighten"><span class="demo">${demo('tighten')}</span><span><b>Tighten Speech</b><br><span class="dim small">Removes pauses after you see the list</span></span></button>`
+  if (panel === 'Agent') return `<h3>Say what you want</h3><p class="dim">The agent edits this project and you watch. Undo takes back all of it.</p>${['Cut the pauses', 'Match the cuts to the music', 'Make a 9:16 version'].map(t => `<button class="btn" data-say="${t}" style="justify-content:flex-start">${t}</button>`).join('')}<p class="small dim">Your request goes to Anthropic. Pictures only when you allow it.</p>`
+  return `<p class="dim">${{ Audio: 'Music, sound effects and voiceover.', Text: 'Titles in nine styles.', Effects: 'Effects, transitions and looks. Select a clip first, or drag one onto it.' }[panel]}</p><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${{ Audio: ['Pantai pagi', 'Drum loop 92', 'Whoosh', 'Camera click', 'Rain'], Text: ['Title', 'Handwriting', 'Subtitle', 'Quote', 'Number', 'Credits'], Effects: ['Punch In', 'Slow Zoom', 'Shake', 'Dissolve', 'Whip Pan', 'Mono'] }[panel].map(t => `<button class="btn" style="height:64px;white-space:normal" data-say="${t}">${t}</button>`).join('')}</div>`
+}
+function inspector() {
+  if (chosen < 0) return `<div class="tabs itabs"><b style="padding:0 9px">Project</b></div><div class="fill"><dl style="display:grid;grid-template-columns:90px 1fr auto;gap:8px;align-items:center"><dt class="dim">Shape</dt><dd>16:9</dd><button class="btn link" id="shape">Change</button><dt class="dim">Frame rate</dt><dd>24 fps</dd><span></span></dl><div style="border-top:1px solid var(--line);padding-top:12px"><h3>${clips.length ? 'Select a clip to' : 'With a clip you can'}</h3><div style="margin:6px -8px 0">${offers.map(([id, t, to]) => `<button class="offer" data-offer="${id}|${to}"><span class="demo">${demo(FEATURES.find(f => f.id === id).demo)}</span><span>${t}</span></button>`).join('')}</div></div></div>`
+  return `<div class="tabs itabs">${['Video', 'Audio', 'Speed', 'Color'].map(t => `<button aria-pressed="${t === tab}" data-tab="${t}">${t}</button>`).join('')}</div><div class="fill"><p class="dim">${clips[chosen][1]}</p>
+    ${{ Video: 'Scale', Audio: 'Volume', Speed: 'Speed', Color: 'Exposure' }[tab] ? `<label style="display:grid;grid-template-columns:80px 1fr 54px;gap:10px;align-items:center">${{ Video: 'Scale', Audio: 'Volume', Speed: 'Speed', Color: 'Exposure' }[tab]}<input type="range" style="accent-color:var(--accent)" value="${tab === 'Speed' ? 25 : 50}"><span class="num" style="text-align:right">${{ Video: '100%', Audio: '100%', Speed: '0.5x', Color: '0' }[tab]}</span></label>` : ''}
+    ${SETTINGS[tab].map(([id, t, does]) => `<div class="set"><h3>${t}</h3><button class="switch" role="switch" aria-checked="${!!on[id]}" aria-label="${t}" data-on="${id}"></button><p>${on[id] ? `On, strength 70%` : does}</p></div>`).join('')}</div>`
+}
+function draw() {
+  let at = 0
+  const used = clips.reduce((s, c) => s + c[2], 0)
+  $('#editor').innerHTML = `<header class="bar"><div style="display:flex;gap:14px;align-items:center"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><a class="btn plain" href="index.html">${icon('house')}Home</a></div><b>${fresh || !clips.length ? 'Untitled, 2 January' : 'Senang di pantai'}</b><div class="top-right"><button class="btn plain" id="versions">${icon('history')}Versions</button><button class="btn plain" data-say="Search">${icon('search')}<kbd>⌘K</kbd></button><button class="btn main" id="export" ${clips.length ? '' : 'disabled title="Add a clip to the timeline first"'}>Export</button></div></header>
+    <section class="pane" aria-label="Library"><div class="tabs">${LIB.map(([t, i]) => `<button aria-pressed="${t === panel}" data-panel="${t}">${icon(i, 17)}${t}</button>`).join('')}</div><div class="fill">${library()}</div></section>
+    <section class="pane" aria-label="Player" style="background:#000;position:relative">${clips.length ? pic(clips[Math.max(0, chosen)][0], 'position:absolute;inset:0 0 40px;background-size:contain;background-repeat:no-repeat;background-color:#000') : ''}<div style="margin-top:auto;height:40px;background:var(--panel);display:flex;align-items:center;justify-content:center;gap:12px;position:relative"><span class="num dim small" id="time">${clock(second)} / ${clips.length ? clock(used) : '0:00'}</span><button class="btn icon plain" id="play" aria-label="${playing ? 'Pause' : 'Play'}" ${clips.length ? '' : 'disabled'}>${icon(playing ? 'pause' : 'play')}</button></div></section>
+    <section class="pane" aria-label="Inspector">${inspector()}</section>
+    <section class="pane time" aria-label="Timeline"><div class="tools">${[['scissors', 'Split', '⌘B'], ['undo-2', 'Undo', '⌘Z'], ['x', 'Delete', '⌫'], ['bookmark', 'Marker', 'M'], ['mic', 'Voiceover', '']].map(([i, t, k]) => `<button class="btn" data-say="${t}" title="${t} ${k}" ${clips.length ? '' : 'disabled'}>${icon(i)}${t}</button>`).join('')}<span class="grow"></span><button class="btn" id="fit" ${clips.length ? '' : 'disabled'}>${icon('maximize')}Fit</button></div>
+      <div class="fill" style="gap:0;${clips.length ? 'padding-top:20px' : ''}">${clips.length ? `<div class="lane" data-name="Main">${clips.map(([p, f, w], i) => { const x = at; at += w; return `<button class="clip" aria-pressed="${i === chosen}" data-clip="${i}" style="left:${x * wide}%;width:calc(${w * wide}% - 3px)"><b>${f}</b>${pic(p).repeat(Math.round(w / 5))}</button>` }).join('')}</div><div class="lane" data-name="Music" style="height:44px"><span class="clip" style="left:0;width:${64 * wide}%;background:#1d4478"><b>Pantai pagi.mp3</b><svg class="art" viewBox="0 0 800 44" preserveAspectRatio="none">${bars(wave(3, 200, 3, 18), 4, 4, '#5b95da', 30)}</svg></span></div>`
+        : `<div class="empty" style="min-height:0;flex:1;border:1.5px dashed var(--edge);border-radius:8px;gap:8px"><h3>Drop videos here to start</h3><p>Or choose them from your Mac or from Archive.</p><div style="display:flex;gap:8px"><button class="btn main" id="choose">Choose Clips</button><a class="btn" href="archive.html">Find in Archive</a></div></div>`}</div></section>`
+}
+addEventListener('click', e => {
+  const at = k => e.target.closest(`[data-${k}]`)?.dataset[k]
+  if (at('panel')) { panel = at('panel'); draw() }
+  if (at('tab')) { tab = at('tab'); draw() }
+  if (at('on')) { const id = at('on'); on[id] = !on[id]; draw(); toast(on[id] ? 'Preparing. The original plays until it is ready.' : 'Turned off', () => { on[id] = !on[id]; draw() }) }
+  if (at('clip')) { chosen = chosen === +at('clip') ? -1 : +at('clip'); draw() }
+  if (at('add')) { const [p, f] = at('add').split('|'); clips.push([p, f, 8]); chosen = clips.length - 1; draw() }
+  if (at('offer')) { const [id, to] = at('offer').split('|'); if (clips.length) { chosen = 0; tab = to; draw() } else feature(id) }
+  if (at('say')) at('say') === 'Search' ? search() : toast(at('say') + (panel === 'Agent' && !e.target.closest('.tools') ? ': the agent is working' : ''), () => {})
+  if (e.target.closest('#import, #choose')) chooseClips()
+  if (e.target.closest('#fit')) { wide = wide === 1.25 ? 100 / clips.reduce((s, c) => s + c[2], 0) : 1.25; draw() }
+  if (e.target.closest('#play')) { clearInterval(playing); playing = playing ? 0 : setInterval(() => { second++; $('#time').textContent = $('#time').textContent.replace(/^\S+/, clock(second)) }, 1000); draw() }
+  if (e.target.closest('#gen')) toast('Downloading the speech model, 0 of 575 MB')
+  if (e.target.closest('#versions')) feature('versions')
+  if (e.target.closest('#export')) dialog(`<div class="body"><h2>Export</h2>${['YouTube, 1080p', 'YouTube, 4K', 'TikTok, Reels and Shorts', 'Master, ProRes'].map((t, i) => `<label style="display:flex;gap:9px"><input type="radio" name="p" ${i ? '' : 'checked'} style="accent-color:var(--accent)">${t}</label>`).join('')}</div><div class="foot"><button class="btn" data-close>Cancel</button><button class="btn main" data-close>Export</button></div>`)
+  if (e.target.closest('#shape')) dialog(`<div class="body"><h2>Shape of the video</h2><div style="display:flex;gap:18px;align-items:end">${[['16:9', 96, 54, 'YouTube'], ['9:16', 54, 96, 'Shorts, Reels'], ['1:1', 72, 72, 'Feed'], ['2.35:1', 112, 48, 'Cinema']].map(([r, w, h, u]) => `<button data-close style="display:grid;justify-items:center;gap:6px"><span style="width:${w}px;height:${h}px;background:var(--control);border-radius:4px"></span><b>${r}</b><span class="small dim">${u}</span></button>`).join('')}</div></div>`)
+})
+draw()
+if (added) toast(`${esc(added)} is on the timeline`)
+else if (fresh) toast('3 clips are on the timeline. Drag their ends to shorten them.')
+</script>
+</body>
+</html>

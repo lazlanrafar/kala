@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide</title>
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+<style>
+.guide { display: grid; grid-template-columns: 1fr 400px; height: 100%; }
+.guide .left { overflow: auto; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
+.guide .right { border-left: 1px solid var(--line); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); overflow: auto; }
+.guide .left > * { flex: none; }
+.guide .tasks { grid-template-columns: repeat(4, 1fr); }
+.guide .task[aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent); }
+.steps { margin: 0; padding: 0; counter-reset: s; display: grid; gap: 10px; } .steps li { list-style: none; counter-increment: s; display: grid; grid-template-columns: 22px 1fr; gap: 10px; } .steps li::before { content: counter(s); width: 22px; height: 22px; border-radius: 50%; background: var(--control); display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+</style>
+</head>
+<body>
+<main class="page" id="guide" style="overflow:hidden"><div class="guide"><div class="left" id="left"></div><aside class="right" id="right" aria-live="polite"></aside></div></main>
+<script src="app.js"></script>
+<script>
+shell('guide')
+let chosen = param('feature') || 'voice'
+$('#left').innerHTML = `<header class="head"><div class="grow"><h1>Guide</h1><p>What Kala can do, by what you want to do.</p></div><label class="field" style="width:260px">${icon('search', 14)}<input id="q" aria-label="Search the guide" placeholder="Try “suara bersih”"></label><button class="btn" id="keys">${icon('keyboard')}Shortcuts</button></header><div id="groups" style="display:flex;flex-direction:column;gap:24px"></div>`
+function draw() {
+  const q = $('#q').value.trim().toLowerCase(), found = FEATURES.filter(f => q.split(/\s+/).every(w => `${f.name} ${f.where} ${f.words} ${f.does}`.toLowerCase().includes(w)))
+  $('#groups').innerHTML = found.length ? [...new Set(found.map(f => f.group))].map(g => `<section><h2 style="margin-bottom:10px">${g}</h2><ul class="tasks">${found.filter(f => f.group === g).map(f => `<li><button class="task" data-pick="${f.id}" aria-pressed="${f.id === chosen}"><span class="demo">${demo(f.demo)}</span><span class="say"><h3>${f.name}</h3><p>${f.where}</p></span></button></li>`).join('')}</ul></section>`).join('') : `<div class="empty" style="min-height:300px"><h2>No feature fits “${esc(q)}”</h2><p>Try another word, in English or Indonesian.</p></div>`
+  if (found.length && !found.some(f => f.id === chosen)) chosen = found[0].id
+  show()
+}
+function show() {
+  const f = FEATURES.find(x => x.id === chosen)
+  $$('[data-pick]').forEach(b => b.setAttribute('aria-pressed', b.dataset.pick === chosen))
+  $('#right').innerHTML = `<span class="demo" style="height:196px;border-radius:8px;flex:none">${demo(f.demo)}</span><div><h2>${f.name}</h2><p class="dim">${f.does}</p></div><ol class="steps">${f.steps.map(s => `<li><span>${s}</span></li>`).join('')}</ol>
+    <dl class="small" style="display:grid;grid-template-columns:90px 1fr;gap:6px"><dt class="dim">Where</dt><dd>${f.where}</dd>${f.needs ? `<dt class="dim">Needs once</dt><dd>${f.needs}</dd>` : ''}</dl>
+    <a class="btn main" style="align-self:flex-start" href="${f.go}">${f.group === 'Start' ? f.name : f.where.startsWith('Studio') ? 'Try It on a Clip' : 'Open ' + f.where.split(',')[0]}</a>`
+}
+addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { chosen = b.dataset.pick; show() } })
+$('#q').oninput = draw
+$('#keys').onclick = () => dialog(`<div class="body"><h2>Shortcuts</h2><table>${[['Play or pause', 'Space'], ['Split at the playhead', '⌘B'], ['Delete left or right of the playhead', 'Q  W'], ['Undo', '⌘Z'], ['Search everything', '⌘K'], ['New video', '⌘N'], ['Export', '⌘E'], ['Pick or reject a photo', 'P  X'], ['Before and after', 'B']].map(([a, b]) => `<tr><td>${a}</td><td style="text-align:right">${b.split('  ').map(k => `<kbd>${k}</kbd>`).join(' ')}</td></tr>`).join('')}</table></div><div class="foot"><button class="btn" data-close>Close</button></div>`)
+draw()
+</script>
+</body>
+</html>

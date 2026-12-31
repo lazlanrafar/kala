@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patterns</title>
+<meta name="boekti-page" content="Design system">
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="sys" id="patterns"><div class="sys-in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+const nav = here => `<nav aria-label="Design system">${[['system-foundations', 'Foundations'], ['system-components', 'Components'], ['system-patterns', 'Patterns']].map(([f, t]) => `<a href="${f}.html" ${f === here ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`
+const named = (t, html) => `<div class="col">${html}<span class="small dim">${t}</span></div>`
+const rule = (t, good, bad) => `<div><h3 style="margin-bottom:8px">${t}</h3><div class="rule"><div><span class="state good">${icon('check', 13)}Right</span>${good}</div><div><span class="state bad">${icon('x', 13)}Wrong</span>${bad}</div></div></div>`
+
+$('#in').innerHTML = `${nav('system-patterns')}<header><h1>Patterns</h1><p class="dim">The larger parts, and the rules that hold them together.</p></header>
+<section><h2>Navigation</h2><p class="dim">The page one is on has a light tile behind its icon, not behind the whole item. The word below stays as it is.</p><div class="row"><nav class="side" style="background:var(--window);border-radius:8px;width:76px;padding-top:14px"><a href="index.html" aria-current="page"><span class="tile">${icon('house', 20)}</span>Home</a><a href="studio.html" class="is-hover"><span class="tile">${icon('film', 20)}</span>Studio</a><a href="photo.html"><span class="tile">${icon('camera', 20)}</span>Photo</a></nav><div class="col small dim" style="gap:52px;padding-top:26px"><span>Here</span><span>Hover</span><span>Default</span></div></div></section>
+<section><h2>Head of a page</h2><p class="dim">Name, one sentence about what it is for, one main button on the right. The same on every page.</p><header class="head" style="background:var(--window);padding:16px 20px;border-radius:8px"><div class="grow"><h1>Archive</h1><p>Find any moment in your footage. Search runs on this Mac.</p></div><button class="btn main">${icon('folder-plus')}Add Folder</button></header></section>
+<section><h2>Waiting for you</h2><p class="dim">At most three things that need a decision, each with one step. It is gone when there is nothing.</p><ul class="needs">${need('tag', '<b>43 files</b> have suggested tags', 'Review', 'ai.html')}${need('archive', '<b>3,124 files</b> not read yet', 'Continue Reading', 'archive.html')}${need('triangle-alert', '<b>Hujan pertama</b> is missing 2 files', 'Find Files', 'editor.html?state=Clips')}</ul></section>
+<section><h2>Nothing there yet</h2><p class="dim">Shows the result, says why it is empty, offers the first step.</p><div class="empty" style="background:var(--window);border-radius:8px;min-height:380px"><span class="demo" style="width:380px;height:170px;border-radius:10px">${demo('timeline')}</span><h2>No videos yet</h2><p>Choose your clips first. Kala makes the project and puts them on the timeline.</p><button class="btn main">Choose Clips</button></div></section>
+<section><h2>Search</h2><p class="dim">One field for work, features and footage. Features are found by what one wants, in English and Indonesian.</p><div class="row"><button class="btn" id="try">${icon('search')}Try “suara”</button></div></section>
+<section><h2>Rules</h2>
+${rule('Your own work comes first', '<p>Continue takes the largest area as soon as there is work. Tasks shrink to one line.</p>', '<p>Banners, templates or a prompt above the projects, so that one has to scroll to them.</p>')}
+${rule('Say what one gets, then where it is', `<div><h3>Clean up a voice</h3><p class="dim small">Studio, Clean Voice</p></div>`, `<div><h3>AUSoundIsolation</h3><p class="dim small">Wet/dry mix of the voice isolation unit</p></div>`)}
+${rule('Teach at the tool, once', `<p>“One photo is edited. Copy its settings to give the others the same look.” It can be closed and does not come back.</p>`, '<p>A tour of eleven steps before the first file is open.</p>')}
+${rule('A button says what happens', `<div class="row"><button class="btn main">Make Video from 3 Clips</button></div>`, `<div class="row"><button class="btn main">OK</button><button class="btn">Continue</button></div>`)}</section>`
+$('#try').onclick = () => search('suara')
+
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI</title>
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="State: Suggestions | All decided">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="page" id="ai"><div class="in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+shell('ai')
+let left = param('state') === 'All decided' ? [] : TAGGED.map((t, i) => ({ ...t, id: i })), count = left.length ? LIBRARY.tags : 0
+const elsewhere = `<section><h2 style="margin-bottom:12px">AI elsewhere in Kala</h2><ul class="tasks">${['find', 'similar', 'captions', 'tighten', 'voice', 'agent'].map(id => task(FEATURES.find(f => f.id === id))).join('')}</ul></section>`
+function draw() {
+  $('#in').innerHTML = `<header class="head"><div class="grow"><h1>AI</h1><p>${count ? `${n(count)} files have suggested tags. Nothing is tagged before you accept it.` : 'Kala suggests tags after it reads new footage.'}</p></div>${count ? `<button class="btn main" id="all">Accept All ${left.length} Shown</button>` : `<a class="btn" href="archive.html?state=New">${icon('folder-plus')}Add Folder</a>`}</header>`
+    + (count ? `<ul id="rows">${left.map(t => `<li style="display:flex;align-items:center;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)"><span style="position:relative;width:112px;height:63px;border-radius:6px;overflow:hidden">${pic(t.pic, 'position:absolute;inset:0')}</span><span style="width:170px" class="cut">${t.file}</span><span class="grow" style="display:flex;gap:8px">${t.tags.map(x => `<span style="display:inline-flex;align-items:center;background:var(--control);border-radius:20px"><button style="padding:4px 4px 4px 12px" data-yes="${t.id}" data-tag="${x}" title="Accept ${x}">${x}</button><button style="padding:6px 9px 6px 5px;color:var(--dim)" data-no="${t.id}" data-tag="${x}" aria-label="Turn down ${x}">${icon('x', 12)}</button></span>`).join('')}</span><button class="btn plain" data-no="${t.id}">Turn Down</button><button class="btn" data-yes="${t.id}">${icon('check')}Accept</button></li>`).join('')}</ul>`
+      : `<div class="empty" style="min-height:300px">${icon('check', 34)}<h2>All decided</h2><p>New suggestions come after the next folder is read.</p><a class="btn" href="archive.html">Search by Tag in Archive</a></div>`) + elsewhere
+}
+function decide(id, tag, yes) {
+  const before = structuredClone(left), was = count
+  left = left.map(t => t.id == id ? { ...t, tags: tag ? t.tags.filter(x => x !== tag) : [] } : t).filter(t => t.tags.length)
+  count -= before.length - left.length; draw()
+  toast(yes ? `Tagged${tag ? ' “' + tag + '”' : ''}` : 'Turned down. It will not come back.', () => { left = before; count = was; draw() })
+}
+addEventListener('click', e => {
+  const y = e.target.closest('[data-yes]'), x = e.target.closest('[data-no]')
+  if (y) decide(y.dataset.yes, y.dataset.tag, true)
+  if (x) decide(x.dataset.no, x.dataset.tag, false)
+  if (e.target.closest('#all')) { const before = left, was = count; count -= left.length; const k = left.length; left = []; if (count) left = before.map((t, i) => ({ ...TAGGED[(i + 3) % 7], id: 20 + i })).slice(0, Math.min(7, count)); draw(); toast(`${k} files tagged`, () => { left = before; count = was; draw() }) }
+})
+draw()
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components</title>
+<meta name="boekti-page" content="Design system">
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="sys" id="components"><div class="sys-in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+const nav = here => `<nav aria-label="Design system">${[['system-foundations', 'Foundations'], ['system-components', 'Components'], ['system-patterns', 'Patterns']].map(([f, t]) => `<a href="${f}.html" ${f === here ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`
+const named = (t, html) => `<div class="col">${html}<span class="small dim">${t}</span></div>`
+const rule = (t, good, bad) => `<div><h3 style="margin-bottom:8px">${t}</h3><div class="rule"><div><span class="state good">${icon('check', 13)}Right</span>${good}</div><div><span class="state bad">${icon('x', 13)}Wrong</span>${bad}</div></div></div>`
+
+const w = id => WORKS.find(x => x.id === id), long = w('tampaksiring')
+$('#in').innerHTML = `${nav('system-components')}<header><h1>Components</h1><p class="dim">Each part in every state it can have.</p></header>
+<section><h2>Buttons</h2><div class="row">${named('Main', `<button class="btn main">${icon('plus')}Make a Video</button>`)}${named('Hover', `<button class="btn main is-hover">${icon('plus')}Make a Video</button>`)}${named('Focus', `<button class="btn main is-focus">Export</button>`)}${named('Not possible, says why on hover', `<button class="btn main" disabled title="Add a clip to the timeline first">Export</button>`)}${named('Quiet', `<button class="btn">Open Folder</button>`)}${named('Hover', `<button class="btn is-hover">Open Folder</button>`)}${named('In a row', `<button class="btn link">Review</button>`)}${named('Icon', `<button class="btn icon" aria-label="More">${icon('ellipsis')}</button>`)}</div></section>
+<section><h2>Fields and choices</h2><div class="row">${named('Default', `<label class="field" style="width:230px">${icon('search', 14)}<input aria-label="Search" placeholder="Search projects"></label>`)}${named('Focus', `<label class="field is-focus" style="width:230px">${icon('search', 14)}<input aria-label="Search" value="Senang"></label>`)}${named('Error', `<div class="col"><label class="field is-bad" style="width:230px"><input aria-label="Name" value="Jakarta malam"></label><span class="state bad small">There is a project with this name</span></div>`)}${named('One of a few', `<div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Studio</button><button aria-pressed="false">Photo</button><button aria-pressed="false">Archive</button></div>`)}</div></section>
+<section><h2>A piece of work</h2><p class="dim">The form of the picture tells the part before the word does: one frame is a video, three photos are a folder, four frames are moments.</p>
+<ul class="works">${work(w('jakarta'))}${work(w('ubud'))}${work(w('kept'))}${work(w('hujan'))}${work(long)}${work(w('gitgit')).replace('class="work"', 'class="work is-hover"')}</ul>
+<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:16px" class="small dim"><span>Video, exported</span><span>Photo folder</span><span>Moments</span><span>Files missing</span><span>Long name</span><span>Hover</span></div></section>
+<section><h2>Tasks</h2><p class="dim">A task shows what comes out of it. The second line says where the feature lives, so the next time one finds it alone.</p><ul class="tasks">${FEATURES.slice(3, 15).map(task).join('')}</ul></section>
+<section><h2>States of work</h2><table><thead><tr><th style="width:240px">Shown</th><th>When</th></tr></thead><tbody>${[['draft', 'The project was never exported since Kala keeps a record of exports'], ['changed', 'It was edited after the last export'], ['exported', 'The last export holds everything'], ['missing', 'A file of the timeline cannot be found. The card stays, and Home offers Find Files']].map(([s, t]) => `<tr><td><span class="state ${STATES[s][0]}">${STATES[s][1] ? icon(STATES[s][1], 13) : ''}${STATES[s][2]}</span></td><td class="dim">${t}</td></tr>`).join('')}<tr><td class="dim">Nothing</td><td class="dim">Older projects, whose exports are not known</td></tr></tbody></table></section>
+<section><h2>Loading</h2><div class="works"><span><span class="bone" style="display:block;aspect-ratio:16/10"></span><span class="bone" style="display:block;height:12px;width:70%;margin-top:9px"></span></span></div></section>`
+
+</script>
+</body>
+</html>

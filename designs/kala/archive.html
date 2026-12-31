@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archive</title>
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="State: Library | Not found | New">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="page" id="archive"><div class="in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+shell('archive')
+const fresh = param('state') === 'New'
+const about = '<div class="grow"><h1>Archive</h1><p>Find any moment in your footage. Search runs on this Mac.</p></div>'
+if (fresh) $('#in').innerHTML = `<header class="head">${about}</header><div class="empty"><span class="demo" style="width:420px;height:220px;border-radius:10px">${demo('find')}</span><h2>No footage yet</h2><p>Add the folder you film into, also on an external drive. Kala reads it once and keeps its notes in a hidden .kala folder beside your files.</p><button class="btn main" id="add">Add Folder</button><p class="small">Search by meaning needs one download of 356 MB. It starts when you add a folder.</p></div>`
+else {
+  $('#in').innerHTML = `<header class="head">${about}<button class="btn main" id="add">${icon('folder-plus')}Add Folder</button></header>
+    <div style="display:flex;gap:12px;align-items:center"><label class="field grow" style="height:42px;font-size:15px">${icon('search', 17)}<input id="q" aria-label="Describe a moment" placeholder="Describe a moment, such as “senang di pantai”"></label><button class="btn" style="height:42px" id="keep" aria-pressed="false">${icon('bookmark')}Kept Only</button></div>
+    <div id="try" style="display:flex;gap:8px;align-items:center"><span class="dim small">Try</span>${['sunset at the beach', 'waves from above', 'rain on a window', 'rice fields'].map(t => `<button class="btn" style="height:27px;border-radius:14px;font-weight:400">${t}</button>`).join('')}</div>
+    <ul class="needs" id="places"><li>${icon('folder')}<span class="grow cut"><b>Bali 2026</b> <span class="dim" id="read">${n(LIBRARY.read)} of ${n(LIBRARY.files)} files read</span></span><button class="btn link" id="reading">${param('reading') ? 'Pause' : 'Continue Reading'}</button></li><li>${icon('hard-drive')}<span class="grow cut"><b>Arsip SSD</b> <span class="state warn">${icon('triangle-alert', 12)}Not connected</span> <span class="dim">Search still works</span></span></li></ul>
+    <div class="head"><h2 class="grow" id="title">Newest</h2><span class="dim" id="count"></span></div>
+    <ul id="grid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:16px 12px"></ul><div class="empty hide" id="none" style="min-height:260px">${icon('search', 30)}<h2>Nothing fits</h2><p id="hint"></p></div>`
+  const meaning = { sunset: ['dusk', 'beach', 'shore'], beach: ['beach', 'dusk', 'shore', 'wave', 'surf'], pantai: ['beach', 'dusk', 'shore', 'wave', 'surf'], wave: ['wave', 'surf', 'shore'], above: ['wave'], ombak: ['wave', 'surf'], rain: ['rain'], hujan: ['rain'], rice: ['rice', 'garden'], sawah: ['rice', 'garden'], city: ['city', 'street'], kota: ['city', 'street'], night: ['city', 'street'], malam: ['city', 'street'], waterfall: ['fall', 'stream'], terjun: ['fall', 'stream'] }
+  let kept = param('set') === 'kept', like = null
+  const q = $('#q')
+  q.value = param('state') === 'Not found' ? 'elephants' : param('q') || (param('set') === 'senang' ? 'sunset' : '')
+  const draw = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(w => w.length > 2), pics = words.flatMap(w => Object.entries(meaning).filter(([k]) => w.startsWith(k) || k.startsWith(w)).flatMap(([, v]) => v))
+    let shown = MOMENTS.filter(m => !kept || m.kept)
+    if (like) shown = shown.filter(m => m !== like && ['dusk', 'beach', 'shore', 'wave', 'surf'].includes(m.pic) === ['dusk', 'beach', 'shore', 'wave', 'surf'].includes(like.pic))
+    else if (words.length) shown = shown.filter(m => pics.includes(m.pic) || m.file.toLowerCase().includes(q.value.toLowerCase())).sort((a, b) => pics.indexOf(a.pic) - pics.indexOf(b.pic))
+    $('#title').textContent = like ? `Similar to ${like.file}` : words.length ? `“${q.value}”` : kept ? 'Kept moments' : 'Newest'
+    $('#count').textContent = shown.length ? `${shown.length} moments` : ''
+    $('#keep').setAttribute('aria-pressed', kept); $('#keep').style.color = kept ? 'var(--accent)' : ''
+    $('#none').classList.toggle('hide', shown.length > 0)
+    $('#hint').textContent = kept ? 'No kept moment fits. Turn off Kept Only to search everything.' : `${n(LIBRARY.files - LIBRARY.read)} files are not read yet. Try fewer or other words, or continue reading.`
+    $('#grid').innerHTML = shown.map(m => `<li><button class="work" data-m="${MOMENTS.indexOf(m)}" style="width:100%"><span class="cover">${pic(m.pic)}${m.kept ? `<span class="on-pic" style="left:6px;top:6px;color:#3fd3dc">${icon('bookmark', 12)}</span>` : ''}<span class="on-pic time num">${clock(m.at)}</span></span><span class="text facts">${m.file}${m.place === 'Arsip SSD' ? ' · not connected' : ''}</span></button></li>`).join('')
+  }
+  q.oninput = () => { like = null; draw() }
+  $('#keep').onclick = () => { kept = !kept; draw() }
+  $$('#try button').forEach(b => b.onclick = () => { q.value = b.textContent; like = null; draw() })
+  let on = !!param('reading')
+  const tick = () => { if (on && $('#read')) { LIBRARY.read = Math.min(LIBRARY.files, LIBRARY.read + 7); $('#read').textContent = `Reading, ${n(LIBRARY.read)} of ${n(LIBRARY.files)} files` } }
+  setInterval(tick, 700)
+  $('#reading').onclick = () => { on = !on; $('#reading').textContent = on ? 'Pause' : 'Continue Reading'; on ? tick() : $('#read').textContent = `${n(LIBRARY.read)} of ${n(LIBRARY.files)} files read` }
+  $('#grid').onclick = e => { const b = e.target.closest('[data-m]'); if (b) moment(MOMENTS[b.dataset.m]) }
+  function moment(m) {
+    const away = m.place === 'Arsip SSD'
+    const d = dialog(`<span style="position:relative;display:block;height:360px;border-radius:10px 10px 0 0;overflow:hidden">${pic(m.pic, 'position:absolute;inset:0')}<span class="on-pic time num">${clock(m.at)}</span></span><div class="body" style="gap:10px"><div><h2>${m.file}</h2><p class="dim">${m.place}, 3840 x 2160, Sony ILCE-7M4</p></div>${away ? `<p class="state warn">${icon('triangle-alert', 14)}Connect “Arsip SSD” to use this file</p>` : ''}</div>
+      <div class="foot" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" id="k">${icon('bookmark')}${m.kept ? 'Kept' : 'Keep'}</button><button class="btn" id="l">${icon('image')}Find Similar</button><span class="grow"></span><button class="btn" data-close>Close</button><span style="position:relative"><button class="btn main" id="use" ${away ? 'disabled' : ''}>Use in Project ${icon('chevron-down', 14)}</button></span></div>`)
+    d.style.width = '640px'; d.style.overflow = 'visible'
+    $('#k', d).onclick = () => { m.kept = !m.kept; $('#k', d).innerHTML = icon('bookmark') + (m.kept ? 'Kept' : 'Keep'); draw() }
+    $('#l', d).onclick = () => { like = m; q.value = ''; d.close(); draw() }
+    $('#use', d).onclick = e => { e.stopPropagation(); $('.menu')?.remove(); $('#use', d).insertAdjacentHTML('afterend', `<div class="menu" style="right:0;bottom:38px"><a href="editor.html?state=Clips&added=${m.file}">${icon('film')}Senang di pantai<span class="grow"></span><span class="dim small">last used</span></a><a href="editor.html?state=Clips&added=${m.file}">${icon('film')}Kopi pagi, episode 4</a><hr><a href="editor.html?state=Clips&new=1&added=${m.file}">${icon('plus')}New Project</a></div>`) }
+  }
+  draw()
+  if (param('focus')) q.focus()
+}
+$('#add').onclick = () => fresh ? location.href = 'archive.html?reading=1' : toast('Folder “Lombok” added. Kala reads it now.', () => {})
+</script>
+</body>
+</html>

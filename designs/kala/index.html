@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="State: Full | Few works | New | Loading">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="page" id="home"><div class="in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+const state = param('state') || 'Full'
+const reading = LIBRARY.files - LIBRARY.read
+shell('index')
+
+const by = id => FEATURES.find(f => f.id === id)
+const label = { video: () => 'Choose Clips', photos: () => 'Open Folder', find: low => low ? 'Search' : 'Add Folder' }
+const starts = (low = false) => `<section aria-label="Start"><div class="bigs" id="start">
+  ${[['video', 'timeline', 'main'], ['photos', 'develop', ''], ['find', 'find', '']].map(([id, d, main]) => `<button class="bigtask${low ? ' low' : ''}" data-start="${id}"><span class="show demo">${demo(d)}</span><span class="say"><span class="grow"><h2>${by(id).name}</h2><p>${by(id).does}</p></span><span class="btn ${main}">${label[id](low)}</span></span></button>`).join('')}</div></section>`
+const more = (ids, title) => `<section id="learn"><div class="head"><h2 class="grow">${title}</h2><a class="btn link" href="guide.html">All features ${icon('arrow-right', 14)}</a></div><ul class="tasks">${ids.map(id => task(by(id))).join('')}</ul></section>`
+const needs = few => `<ul class="needs" id="needs" aria-label="Waiting for you">
+  ${need('tag', `<b>${n(few ? 12 : LIBRARY.tags)} files</b> have suggested tags`, 'Review', 'ai.html')}
+  ${need('archive', `<b>${n(reading)} files</b> not read yet`, 'Continue Reading', 'archive.html?reading=1')}
+  ${few ? '' : need('triangle-alert', `<b>Hujan pertama</b> is missing 2 files`, 'Find Files', 'editor.html?state=Clips')}</ul>`
+
+function list() {
+  const all = state === 'Few works' ? WORKS.slice(0, 4) : WORKS
+  let part = 'all', asList = false
+  const draw = () => {
+    const shown = all.filter(w => part === 'all' || w.part === part)
+    const box = $('#works')
+    box.classList.toggle('list', asList); box.classList.toggle('few', all.length < 5 && !asList && part === 'all')
+    box.innerHTML = shown.map((w, i) => work(w, { big: i === 0 })).join('')
+    $$('#parts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.of === part))
+    $$('#view button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.list === '1') === asList))
+  }
+  $$('#parts button').forEach(b => b.onclick = () => { part = b.dataset.of; draw() })
+  $$('#view button').forEach(b => b.onclick = () => { asList = b.dataset.list === '1'; draw() })
+  draw()
+}
+const go = () => `<section id="continue"><div class="head" style="margin-bottom:12px"><h2 class="grow">Continue</h2>
+  <div class="seg" id="parts" role="group" aria-label="Show">${[['all', 'All'], ['studio', 'Studio'], ['photo', 'Photo'], ['archive', 'Archive']].map(([id, name]) => `<button data-of="${id}">${name}</button>`).join('')}</div>
+  <div class="seg" id="view" role="group" aria-label="View"><button data-list="0" aria-label="Grid">${icon('layout-grid', 15)}</button><button data-list="1" aria-label="List">${icon('list', 15)}</button></div></div>
+  <ul class="works" id="works"></ul></section>`
+const bone = (style) => `<span class="bone" style="${style}"></span>`
+
+if (state === 'New') {
+  $('#in').classList.add('fresh')
+  $('#in').innerHTML = `<header class="head" style="display:block"><h1>Edit video, develop photos, find any moment you filmed.</h1><p class="dim" style="margin-top:6px">Start with one of these, or drop files anywhere in this window.</p></header>` + starts() + more(['voice', 'captions', 'slow', 'looks', 'tags', 'agent'], 'More you can do')
+} else if (state === 'Few works') {
+  $('#in').innerHTML = go() + needs(true) + starts(true) + more(['voice', 'captions', 'slow', 'looks', 'tags', 'agent'], 'More you can do')
+  list()
+} else if (state === 'Loading') {
+  const one = `<span>${bone('display:block;aspect-ratio:16/10')}${bone('display:block;height:12px;width:70%;margin-top:9px')}${bone('display:block;height:10px;width:50%;margin-top:7px')}</span>`
+  $('#in').innerHTML = `<div class="start">${bone('width:150px;height:38px')}${bone('width:130px;height:38px')}${bone('width:150px;height:38px')}</div><h2>Continue</h2><div class="works" aria-busy="true" aria-label="Loading your work">${bone('grid-column:span 2;grid-row:span 2')}${one.repeat(14)}</div>`
+} else {
+  $('#in').innerHTML = `<div class="start" id="start"><button class="btn main" data-start="video">${icon('plus')}Make a Video</button><button class="btn" data-start="photos">${icon('camera')}Edit Photos</button><button class="btn" data-start="find">${icon('search')}Find a Moment</button><span class="dim small grow" style="text-align:right">Drop videos, photos or a folder anywhere to start</span></div>` + needs() + go() + more(['voice', 'captions', 'beats', 'tighten', 'similar', 'agent'], 'Not tried yet')
+  list()
+}
+addEventListener('click', e => {
+  const s = e.target.closest('[data-start]')?.dataset.start
+  if (s === 'video') chooseClips()
+  if (s === 'photos') location.href = 'photo.html?state=' + (state === 'New' ? 'New' : 'Folder')
+  if (s === 'find') location.href = 'archive.html' + (state === 'New' ? '?state=New' : '?focus=1')
+})
+</script>
+</body>
+</html>

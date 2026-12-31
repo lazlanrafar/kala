@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundations</title>
+<meta name="boekti-page" content="Design system">
+<meta name="boekti-sizes" content="desktop">
+<meta name="boekti-option" content="Theme: Dark | Light | Match System">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main class="sys" id="foundations"><div class="sys-in" id="in"></div></main>
+<script src="app.js"></script>
+<script>
+const nav = here => `<nav aria-label="Design system">${[['system-foundations', 'Foundations'], ['system-components', 'Components'], ['system-patterns', 'Patterns']].map(([f, t]) => `<a href="${f}.html" ${f === here ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`
+const named = (t, html) => `<div class="col">${html}<span class="small dim">${t}</span></div>`
+const rule = (t, good, bad) => `<div><h3 style="margin-bottom:8px">${t}</h3><div class="rule"><div><span class="state good">${icon('check', 13)}Right</span>${good}</div><div><span class="state bad">${icon('x', 13)}Wrong</span>${bad}</div></div></div>`
+
+const hex = (v, of = document.documentElement) => getComputedStyle(of).getPropertyValue(v).trim()
+const light = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }
+const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return ((x + .05) / (y + .05)).toFixed(1) }
+const COLORS = [['--window', 'Window', 'Behind the panels'], ['--panel', 'Panel', 'The page'], ['--header', 'Header', 'Bars and groups on the page'], ['--control', 'Control', 'Buttons and fields'], ['--hover', 'Hover', 'A control under the pointer'], ['--line', 'Line', 'Between rows'], ['--text', 'Text', 'Names and values'], ['--dim', 'Dim', 'Second line'], ['--accent', 'Accent', 'The main button, links and what is selected'], ['--good', 'Good', 'Exported'], ['--warn', 'Warning', 'Files missing, drive away'], ['--bad', 'Bad', 'Cannot be read']]
+$('#in').innerHTML = `${nav('system-foundations')}<header><h1>Foundations</h1><p class="dim">The dark values are those of the app today. The light ones are new.</p></header>
+<section><h2>Color</h2><p class="dim">Two themes with the same roles, and a third choice that follows the Mac. The player stays black in both, because pictures are judged on it.</p>${['dark', 'light'].map(m => `<div class="${m}" data-of="${m}" style="background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px"><h3 style="margin-bottom:14px">${m === 'dark' ? 'Dark' : 'Light'}</h3><div class="swatches">${COLORS.map(([v, t, u]) => `<div class="col"><div class="swatch" style="background:var(${v})"></div><b>${t}</b><span class="small dim">${u}</span><span class="small dim num" data-v="${v}"></span></div>`).join('')}</div></div>`).join('')}</section>
+<section><h2>Type</h2><p class="dim">The system font of the Mac, so digits and weights match every other app.</p>${[['--t-page', 'Edit video, develop photos, find any moment you filmed.', 600], ['--t-title', 'Continue', 600], ['--t-name', 'Clean up a voice', 600], ['--t-body', 'Less wind and traffic around speech.', 400], ['--t-small', '21 of 214 edited, yesterday', 400], ['--t-label', '4:12', 500]].map(([v, t, w]) => `<div style="display:grid;grid-template-columns:120px 1fr;align-items:baseline"><span class="small dim num">${hex(v)}, ${w}</span><span style="font-size:var(${v});font-weight:${w}">${t}</span></div>`).join('')}</section>
+<section><h2>Space and corners</h2><div class="row">${[1, 2, 3, 4, 5, 6, 7].map(i => named(hex('--s' + i), `<span style="display:block;width:var(--s${i});height:36px;background:var(--accent)"></span>`)).join('')}${[['--r-control', 'Buttons, fields'], ['--r-picture', 'Pictures'], ['--r-panel', 'Panels, tasks'], ['--r-card', 'Large tasks, dialogs']].map(([v, t]) => named(`${t}, ${hex(v)}`, `<span style="display:block;width:96px;height:56px;background:var(--control);border-radius:var(${v})"></span>`)).join('')}</div></section>
+<section><h2>Icons</h2><div class="row" style="gap:22px">${['house', 'film', 'camera', 'archive', 'sparkles', 'book-open', 'search', 'plus', 'bookmark', 'tag', 'triangle-alert', 'check', 'x', 'ellipsis', 'layout-grid', 'list', 'folder-plus', 'hard-drive', 'captions', 'scissors', 'mic', 'history', 'bot', 'copy'].map(i => `<div class="col" style="align-items:center">${icon(i, 20)}<span class="small dim">${i}</span></div>`).join('')}</div><p class="dim small">Drawn with Lucide here. In the app the matching SF Symbols are used.</p></section>
+<section><h2>Rules</h2>${rule('One main button in a view has the accent', `<div class="row"><button class="btn">Empty Project</button><button class="btn main">${icon('plus')}Make a Video</button></div>`, `<div class="row"><button class="btn main">Empty Project</button><button class="btn main">Make a Video</button><button class="btn main">Import</button></div>`)}</section>`
+
+$$('[data-of]').forEach(box => $$('[data-v]', box).forEach(s => s.textContent = `${hex(s.dataset.v, box)}, ${contrast(hex(s.dataset.v, box), hex('--panel', box))} on panel`))
+</script>
+</body>
+</html>
