@@ -77,13 +77,13 @@ struct WindowTests {
             override func performZoom(_ sender: Any?) { count += 1 }
         }
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), editor = Editor(file: root.appending(path: "a.json"))
-        let home = AnyView(HomeView(home: Home(root: root), open: { _ in }, create: {}))
-        for page in [home, AnyView(EditorView(editor: editor, exporter: Exporter(), session: AgentSession(editor: editor), home: {}))] {
+        let home = AnyView(HomeView(home: Home(root: root)))
+        for (page, places) in [(home, [500.0, 1000]), (AnyView(EditorView(editor: editor, exporter: Exporter(), session: AgentSession(editor: editor), home: {})), [750, 500])] {
             let window = Zoomed(contentRect: CGRect(x: 0, y: 0, width: 1500, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
             (window.isReleasedWhenClosed, window.contentView) = (false, NSHostingView(rootView: page))
             window.contentView?.layoutSubtreeIfNeeded()
-            // On the title in the middle, and beside it.
-            for x in [750.0, 500] {
+            // On both sides of the search on Home, and on the title of the editor and beside it.
+            for x in places {
                 let place = CGPoint(x: x, y: 781)
                 window.contentView?.hitTest(place)?.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: place, modifierFlags: [], timestamp: 0,
                                                                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1)))

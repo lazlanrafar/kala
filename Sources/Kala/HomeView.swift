@@ -10,6 +10,10 @@ final class Home {
     private(set) var cards: [ProjectCard]?
     /// Kept here: the page goes away while a project is open.
     var module = Module.home
+    /// The search over all of Kala is open.
+    var searching = false
+    /// The feature whose card is open.
+    var shown: Feature?
     var alert: String?
 
     init(root: URL) {
@@ -44,9 +48,9 @@ final class Home {
     }
 }
 
-/// The pages beside the sidebar: Home for all of Kala, then its apps.
+/// The pages beside the sidebar: Home for all of Kala, its apps, and the guide at the bottom.
 enum Module: String, CaseIterable {
-    case home = "Home", studio = "Studio", photo = "Photo", archive = "Archive", ai = "AI"
+    case home = "Home", studio = "Studio", photo = "Photo", archive = "Archive", ai = "AI", guide = "Guide"
 
     var icon: String {
         switch self {
@@ -55,15 +59,7 @@ enum Module: String, CaseIterable {
         case .photo: "camera"
         case .archive: "archivebox"
         case .ai: "sparkles"
-        }
-    }
-    var about: String {
-        switch self {
-        case .home: ""
-        case .studio: "Video editing"
-        case .photo: "Photo editing and RAW processing"
-        case .archive: "Media library and asset management"
-        case .ai: "Smart search, tagging and automation"
+        case .guide: "book"
         }
     }
 }
@@ -72,8 +68,7 @@ struct HomeView: View {
     let home: Home
     /// An export goes on when its project is closed.
     var exporter: Exporter?
-    let open: (URL) -> Void
-    let create: () -> Void
+    @Environment(\.app) private var app
     @AppStorage("homeSort") private var sort = ProjectSort.edited
     @AppStorage("homeList") private var asList = false
     @State private var search = ""
@@ -87,31 +82,32 @@ struct HomeView: View {
         let shown = sort.arrange(home.cards ?? [], search: search)
         VStack(spacing: 0) {
             topBar
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 sidebar
                 Group {
                     switch home.module {
-                    case .home: apps.padding([.horizontal, .top], 22)
+                    case .home: HomePage(home: home)
                     case .studio:
-                        VStack(alignment: .leading, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 24) {
                             createButton
                             bar(shown)
                             content(shown)
                         }
-                        .padding([.horizontal, .top], 22)
+                        .padding([.horizontal, .top], 24)
                     case .photo: PhotoHome()
                     case .archive: ArchiveHome()
                     case .ai: AIHome()
+                    case .guide: GuideHome()
                     }
                 }
-                .modifier(PanelStyle())
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel).clipShape(.rect(topLeadingRadius: Theme.rPanel))
             }
         }
-        .padding([.horizontal, .bottom], 6)
         .background(Theme.window)
+        .overlay { if home.searching { SearchPanel { home.searching = false } } }
         .overlay(alignment: .topTrailing) { if let exporter { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) } }
         .foregroundStyle(Theme.text)
-        .font(.system(size: 12))
+        .font(.system(size: 13))
         .tint(Theme.accent)
         .ignoresSafeArea()
         .task { await home.reload() }
@@ -134,66 +130,43 @@ struct HomeView: View {
         } message: { Text(home.alert ?? "") }
     }
 
-    /// The same bar as in the editor. The window buttons are on its left.
+    /// The window buttons are on its left, the search in its middle.
     private var topBar: some View {
         ZStack {
-            Text("Kala").font(.system(size: 13, weight: .semibold)).allowsHitTesting(false)
-            if let exporter { ExportStatus(exporter: exporter).frame(maxWidth: .infinity, alignment: .trailing) }
+            Button { home.searching = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                    Text("Search work, footage and features").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("⌘K").font(.system(size: 11, weight: .medium)).padding(.horizontal, 5).padding(.vertical, 1).background(Theme.text.opacity(0.09), in: .rect(cornerRadius: 4))
+                }
+                .foregroundStyle(Theme.dim).padding(.horizontal, 10).frame(width: 440, height: 28).background(Theme.header, in: .rect(cornerRadius: Theme.rControl)).contentShape(.rect)
+            }
+            .buttonStyle(.pointing)
+            HStack(spacing: 8) {
+                if let exporter { ExportStatus(exporter: exporter) }
+                Menu { ThemePicker().pickerStyle(.inline).labelsHidden() } label: { Image(systemName: "sun.max").frame(width: 32, height: 28).contentShape(.rect) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link).help("Theme").accessibilityLabel("Theme")
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity).frame(height: 38)
+        .padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 40)
         .background { TitleBar() }
     }
 
+    /// Only the icon of the current page has a tile, in the inverse of the bar. The tile is as high as the buttons in the first row of a page and stands on one line with them.
     private var sidebar: some View {
-        VStack(spacing: 4) {
-            ForEach(Module.allCases, id: \.self) { module in
-                Button { home.module = module } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: module.icon).font(.system(size: 15)).frame(height: 18)
-                        Text(module.rawValue).font(.system(size: 10.5))
-                    }
-                    .foregroundStyle(home.module == module ? Theme.accent : Theme.text)
-                    .frame(width: 50, height: 46)
-                    .background(home.module == module ? Theme.header : .clear, in: .rect(cornerRadius: 6))
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.pointing).accessibilityAddTraits(home.module == module ? .isSelected : [])
-            }
+        VStack(spacing: 10) {
+            ForEach(Module.allCases.dropLast(), id: \.self, content: item)
             Spacer()
+            item(.guide)
         }
+        .padding(.top, 24).padding(.bottom, 14).frame(width: 66)
     }
 
-    private var apps: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Apps").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 4)) {
-                ForEach(Module.allCases.dropFirst(), id: \.self) { module in
-                    Button { home.module = module } label: {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 10) {
-                                Image(systemName: module.icon).font(.system(size: 15)).frame(width: 32, height: 32).background(Theme.control, in: .rect(cornerRadius: 7))
-                                Text("KALA \(module.rawValue)").font(.system(size: 14, weight: .semibold))
-                            }
-                            Text(module.about).foregroundStyle(Theme.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                            pill("Open").frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                        .padding(14).frame(height: 144)
-                        .background(Theme.header, in: .rect(cornerRadius: 8)).contentShape(.rect)
-                    }
-                    .buttonStyle(.pointing)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func pill(_ text: String) -> some View {
-        Text(text).font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).frame(height: 22).background(Theme.control, in: .capsule)
-    }
+    private func item(_ module: Module) -> some View { SideItem(module: module, current: home.module == module) { home.module = module } }
 
     private var createButton: some View {
-        Button(action: create) {
+        Button { app?.create() } label: {
             HStack(spacing: 14) {
                 Image(systemName: "plus").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
                     .frame(width: 26, height: 26).background(.white, in: .rect(cornerRadius: 6))
@@ -297,7 +270,7 @@ struct HomeView: View {
     private func tryOpen(_ card: ProjectCard) {
         do {
             _ = try home.store.read(card.file)
-            open(card.file)
+            app?.open(card.file)
         } catch {
             home.alert = "\"\(card.name)\" cannot be read, so it was not opened or changed. The file is at \(card.file.path)."
         }
@@ -396,4 +369,23 @@ private extension ProjectCard {
     }
     var dayText: String { edited.formatted(date: .abbreviated, time: .shortened) }
     var sizeText: String { bytes.formatted(.byteCount(style: .file)) }
+}
+
+private struct SideItem: View {
+    let module: Module
+    let current: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: module.icon).font(.system(size: 16)).foregroundStyle(current ? Theme.window : Theme.text)
+                    .frame(width: 38, height: 38).background(current ? Theme.text : hovering ? Theme.header : .clear, in: .rect(cornerRadius: 10))
+                Text(module.rawValue).font(.system(size: 11, weight: current ? .semibold : .regular)).frame(height: 14)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.pointing).onHover { hovering = $0 }.accessibilityAddTraits(current ? .isSelected : [])
+    }
 }

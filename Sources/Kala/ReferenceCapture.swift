@@ -506,7 +506,7 @@ final class ReferenceCapture: NSObject, SCContentSharingPickerObserver {
         panel.isReleasedWhenClosed = false
         panel.level = .floating
         panel.hidesOnDeactivate = false
-        panel.contentView = NSHostingView(rootView: CaptureView(capture: self).preferredColorScheme(.dark))
+        panel.contentView = NSHostingView(rootView: CaptureView(capture: self))
         if let area = NSScreen.main?.visibleFrame { panel.setFrameTopLeftPoint(CGPoint(x: area.maxX - 660, y: area.maxY - 20)) }
         panel.orderFrontRegardless()
         self.panel = panel

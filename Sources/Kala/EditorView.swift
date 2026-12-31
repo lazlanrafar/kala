@@ -1,18 +1,5 @@
 import SwiftUI
 
-enum Theme {
-    static let window = color(0x0C0C0D)
-    static let panel = color(0x1B1B1D)
-    static let header = color(0x262629)
-    static let control = color(0x2F2F33)
-    static let accent = color(0x00C1CD)
-    static let text = color(0xE6E6E8)
-    static let dim = color(0x9A9AA0)
-    static func color(_ hex: UInt32) -> Color {
-        Color(.sRGB, red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
-    }
-}
-
 /// The CapCut arrangement: library, player and inspector on top, timeline below. The agent is a column on the right.
 struct EditorView: View {
     let editor: Editor
@@ -20,6 +7,8 @@ struct EditorView: View {
     let session: AgentSession
     /// Leaves the project for the list of projects. The button is hidden without it.
     var home: (() -> Void)?
+    /// Where `home` leads: the page the project was opened from.
+    var origin = Module.home
     @AppStorage("libraryWidth") private var library = 600.0
     @AppStorage("inspectorWidth") private var inspector = 390.0
     @AppStorage("timelineHeight") private var timeline = 390.0
@@ -33,7 +22,7 @@ struct EditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(editor: editor, exporter: exporter, home: home, agentOpen: $agentOpen)
+            TopBar(editor: editor, exporter: exporter, home: home, origin: origin, agentOpen: $agentOpen)
             GeometryReader { area in
                 let width = min(max(agent, 270), 480, max(270, area.size.width - 6 - Self.columns))
                 HStack(spacing: 0) {
@@ -184,6 +173,7 @@ private struct TopBar: View {
     let editor: Editor
     let exporter: Exporter
     let home: (() -> Void)?
+    let origin: Module
     @Binding var agentOpen: Bool
     @State private var showVersions = false
     @State private var showShortcuts = false
@@ -195,8 +185,7 @@ private struct TopBar: View {
             Text(editor.project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).padding(.horizontal, exporter.target == nil ? 300 : 500).allowsHitTesting(false)
             HStack(spacing: 8) {
                 if let home {
-                    Button(action: home) { Label("Projects", systemImage: "square.grid.2x2").padding(.horizontal, 10).frame(height: 24).contentShape(.rect) }
-                        .background(Theme.control, in: .rect(cornerRadius: 4))
+                    Button(action: home) { Label(origin.rawValue, systemImage: origin.icon) }.buttonStyle(KalaButtonStyle(kind: .plain, height: 26)).help("Save and go back to \(origin.rawValue)")
                 }
                 if let saved = editor.savedAt {
                     Button { showVersions = true } label: {
@@ -207,22 +196,16 @@ private struct TopBar: View {
                     .popover(isPresented: $showVersions, arrowEdge: .bottom) { VersionList(editor: editor) }
                 }
                 Spacer()
-                Button { agentOpen.toggle() } label: { Label("Agent", systemImage: "sparkles").padding(.horizontal, 10).frame(height: 24).contentShape(.rect) }
-                    .foregroundStyle(agentOpen ? Theme.accent : Theme.text)
-                    .background(Theme.control, in: .rect(cornerRadius: 4))
+                Button { agentOpen.toggle() } label: { Label("Agent", systemImage: "sparkles") }.buttonStyle(KalaButtonStyle(kind: agentOpen ? .quiet : .plain, height: 26))
                     .help(agentOpen ? "Close the agent" : "Open the agent").accessibilityAddTraits(agentOpen ? .isSelected : [])
-                Button { showShortcuts = true } label: { Label("Shortcuts", systemImage: "keyboard").padding(.horizontal, 10).frame(height: 24) }
-                    .background(Theme.control, in: .rect(cornerRadius: 4))
+                Button { showShortcuts = true } label: { Label("Shortcuts", systemImage: "keyboard") }.buttonStyle(KalaButtonStyle(kind: .plain, height: 26))
                     .popover(isPresented: $showShortcuts, arrowEdge: .bottom) {
                         ShortcutList()
                     }
                 ExportStatus(exporter: exporter)
-                Button { exporter.start(editor) } label: { Label("Export", systemImage: "square.and.arrow.up").fontWeight(.semibold).padding(.horizontal, 12).frame(height: 24) }
-                    .foregroundStyle(.black)
-                    .background(Theme.accent, in: .rect(cornerRadius: 4))
-                    .opacity(idle ? 1 : 0.4)
+                Button { exporter.start(editor) } label: { Text("Export") }.buttonStyle(KalaButtonStyle(kind: .main, height: 26))
                     .disabled(!idle)
-                    .help(exporter.target == nil ? "" : "One export at a time")
+                    .help(exporter.target != nil ? "One export at a time" : idle ? "Export the video" : "Add a clip to the timeline first")
             }
             .buttonStyle(.pointing)
             .padding(.leading, 76)

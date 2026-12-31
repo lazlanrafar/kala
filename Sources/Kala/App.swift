@@ -7,7 +7,6 @@ struct KalaApp: App {
     var body: some Scene {
         Window("Kala", id: "editor") {
             RootView(delegate: delegate)
-                .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1500, height: 940)
@@ -86,6 +85,8 @@ struct ViewMenu: View {
 
     var body: some View {
         Group {
+            ThemePicker()
+            Divider()
             Button("Zoom In") { editor.zoom(by: 1.4) }.keyboardShortcut("+")
             Button("Zoom Out") { editor.zoom(by: 1 / 1.4) }.keyboardShortcut("-")
             Button("Zoom to Fit") { editor.zoomToFit() }.disabled(editor.project.duration == 0)
@@ -158,10 +159,10 @@ private struct RootView: View {
 
     var body: some View {
         if delegate.editor.file == nil {
-            HomeView(home: delegate.home, exporter: delegate.exporter, open: delegate.editor.open, create: delegate.newProject)
+            HomeView(home: delegate.home, exporter: delegate.exporter).environment(\.app, delegate.actions)
                 .frame(minWidth: 1100, minHeight: 680)
         } else {
-            EditorView(editor: delegate.editor, exporter: delegate.exporter, session: delegate.session, home: delegate.goHome)
+            EditorView(editor: delegate.editor, exporter: delegate.exporter, session: delegate.session, home: delegate.goHome, origin: delegate.home.module)
         }
     }
 }
@@ -182,6 +183,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func goHome() { closeProject() }
 
+    private(set) lazy var actions = AppActions(open: { [unowned self] in editor.open($0) }, create: { [unowned self] in newProject() }, makeVideo: { [unowned self] in makeVideo($0, $1) }, use: { [unowned self] in use($0, in: $1) },
+                                               go: { [unowned self] in home.module = $0 }, search: { [unowned self] in home.searching = true }, show: { [unowned self] in home.shown = $0 })
+
+    /// A project with these files on its timeline. shortcut: `feature` is not opened in the editor yet
+    func makeVideo(_ files: [URL], _ feature: Feature? = nil) {
+        newProject()
+        guard let file = editor.file else { return }
+        Task {
+            let media = await editor.importFiles(files)
+            if editor.file == file, !media.isEmpty { editor.add(media) }
+        }
+    }
+
+    /// A found moment at the end of a project.
+    func use(_ hit: FootageHit, in project: URL?) {
+        if let project { guard closeProject() else { return }; editor.open(project) } else { newProject() }
+        guard let file = editor.file else { return }
+        Task { if editor.file == file { await Footage.shared.add(hit, to: editor) } }
+    }
+
     /// Saves and closes. When saving fails the project stays open, so nothing is lost.
     @discardableResult
     private func closeProject() -> Bool {
@@ -191,7 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor.finishTyping?()
         guard editor.saveNow() else { return false }
         editor.close()
-        home.module = .studio
         return true
     }
 
@@ -206,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Appearance.chosen.apply()
         // Before a project is open: undo could still bring a clip back.
         if ProcessInfo.processInfo.environment["KALA_PROJECT"] == nil {
             try? home.store.sweep(Reverser.shared.copies.folder)

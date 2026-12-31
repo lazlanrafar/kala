@@ -195,7 +195,7 @@ final class ProjectStoreTests {
 
     @Test func pagesRender() async throws {
         let folder = ProcessInfo.processInfo.environment["HOME_SHOTS"].map { URL(filePath: $0) } ?? root
-        for (name, count, module) in [("home", 0, Module.home), ("empty", 0, .studio), ("full", 9, .studio), ("photo", 0, .photo), ("archive", 0, .archive), ("ai", 0, .ai)] {
+        for (name, count, module) in [("home", 0, Module.home), ("empty", 0, .studio), ("full", 9, .studio), ("photo", 0, .photo), ("archive", 0, .archive), ("ai", 0, .ai), ("guide", 0, .guide)] {
             let home = Home(root: root.appending(path: name))
             home.module = module
             if count > 0 {
@@ -210,15 +210,17 @@ final class ProjectStoreTests {
             await home.reload()
             for _ in 0..<300 where home.cards!.contains(where: { $0.problem == nil && $0.coverDate == nil }) { try await Task.sleep(for: .milliseconds(20)) }
             #expect(home.cards?.count == count && home.alert == nil)
-            let view = NSHostingView(rootView: HomeView(home: home, open: { _ in }, create: {}).preferredColorScheme(.dark))
+            let view = NSHostingView(rootView: HomeView(home: home))
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 820), styleMask: .borderless, backing: .buffered, defer: false)
-            window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = view
-            view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(500))
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try #require(bitmap.representation(using: .png, properties: [:])).write(to: folder.appending(path: "home-\(name).png"))
+            for (theme, look) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+                window.appearance = NSAppearance(named: look)
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(400))
+                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try #require(bitmap.representation(using: .png, properties: [:])).write(to: folder.appending(path: "home-\(name)\(theme).png"))
+            }
         }
     }
 }
