@@ -446,6 +446,13 @@ struct CutToolsTests {
         #expect(!old.frozen && !old.adjustment && old.crop == nil && old.transition == nil)
     }
 
+    /// A WAV that was never closed says that it is empty, and its clip would be silent without a word.
+    @Test func aFileWithoutLengthIsRefused() async throws {
+        let url = folder.appending(path: "open.wav"), format: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2]
+        try { _ = try AVAudioFile(forWriting: url, settings: format) }()
+        #expect(await editor.importFiles([url]).isEmpty && editor.alert?.contains("open.wav") == true)
+    }
+
     @Test func peekingLeavesThePlayheadAlone() async throws {
         let red = try await plain("red")
         editor.edit { $0 = project([Clip(mediaID: red.id, duration: 100)]) }

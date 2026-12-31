@@ -398,7 +398,7 @@ final class Editor {
             return Media(url: url, kind: .image, width: image.extent.width, height: image.extent.height)
         }
         let asset = AVURLAsset(url: url)
-        guard let (duration, tracks) = try? await asset.load(.duration, .tracks), duration.seconds.isFinite else { return nil }
+        guard let (duration, tracks) = try? await asset.load(.duration, .tracks), duration.seconds.isFinite, duration.seconds > 0 else { return nil }
         let audio = tracks.contains { $0.mediaType == .audio }
         guard let video = tracks.first(where: { $0.mediaType == .video }) else {
             return audio ? Media(url: url, kind: .audio, seconds: duration.seconds, hasAudio: true) : nil
