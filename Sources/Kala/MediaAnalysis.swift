@@ -562,12 +562,20 @@ final class SoundMeter: NSObject, SNResultsObserving {
         guard best.raw > 0.45 else { return (nil, []) }
         // The exact period: the one whose beats land on the most energy.
         var fit: (sum: Float, period: Double, phase: Double) = (0, 0, 0)
+        func look(_ flux: [Float], _ period: Double, _ phase: Double) {
+            var sum: Float = 0, count: Float = 0, t = phase
+            while t < Double(flux.count - 1) { sum += flux[Int(t.rounded())]; count += 1; t += period }
+            if sum / count > fit.sum { fit = (sum / count, period, phase) }
+        }
         for period in stride(from: Double(best.lag) * 0.96, through: Double(best.lag) * 1.04, by: 0.02) {
-            for phase in stride(from: 0, to: period, by: 1) {
-                var sum: Float = 0, count: Float = 0, t = phase
-                while t < Double(part.count - 1) { sum += part[Int(t.rounded())]; count += 1; t += period }
-                if sum / count > fit.sum { fit = (sum / count, period, phase) }
-            }
+            for phase in stride(from: 0, to: period, by: 1) { look(part, period, phase) }
+        }
+        // Finer over the whole file, or the last beats of a long song are some frames off.
+        let rough = fit
+        fit.sum = 0
+        look(x, rough.period, rough.phase)
+        for period in stride(from: rough.period - 0.02, through: rough.period + 0.02, by: 0.001) {
+            for phase in stride(from: max(0, rough.phase - 1.5), through: rough.phase + 1.5, by: 0.5) { look(x, period, phase) }
         }
         let beats = stride(from: fit.phase, to: Double(flux.count), by: fit.period).map { $0 * 0.01 + Self.lead }
         return (6000 / fit.period, beats)
