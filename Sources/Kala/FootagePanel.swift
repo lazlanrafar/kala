@@ -11,6 +11,7 @@ struct FootagePanel<Side: View>: View {
     @State private var filtering = false
     @State private var deciding = false
     @State private var name = ""
+    @FocusState private var typing: Bool
 
     private var page: Bool { editor == nil }
     private var project: Project { editor?.project ?? Project() }
@@ -93,7 +94,7 @@ struct FootagePanel<Side: View>: View {
                         Button("Clear Similar Search", systemImage: "xmark.circle.fill") { footage.findSimilar(to: nil) }.labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim).help("Clear")
                     }
                 } else {
-                    TextField("Describe a moment: senang di pantai", text: $footage.filter.words).textFieldStyle(.plain)
+                    TextField("Describe a moment: senang di pantai", text: $footage.filter.words).textFieldStyle(.plain).focused($typing).task(id: footage.typing) { if footage.typing { (typing, footage.typing) = (true, false) } }
                 }
             }
             .padding(.horizontal, 10).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))

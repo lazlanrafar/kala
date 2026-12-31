@@ -141,7 +141,7 @@ final class ProjectStoreTests {
     @Test func coverFollowsTheProject() async throws {
         let file = try add("cover", "HELLO")
         #expect(try await store.refreshCover(store.card(file)))
-        #expect(NSImage(contentsOf: ProjectStore.cover(file))?.size.width == 480)
+        #expect(NSImage(contentsOf: ProjectStore.cover(file))?.size.width == 960)
         #expect(try await store.refreshCover(store.card(file)) == false, "up to date")
         try JSONEncoder().encode(Project(name: "cover")).write(to: file)
         try store.setDate(.now + 5, file)

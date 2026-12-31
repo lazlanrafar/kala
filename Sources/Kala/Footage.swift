@@ -48,6 +48,8 @@ final class Footage {
     @ObservationIgnored var exporting: () -> Bool = { false }
     @ObservationIgnored weak var preview: Preview?
 
+    /// The cursor goes into the search when its page is there.
+    var typing = false
     /// The sheet for moving files is open with this.
     var tidying: Tidying?
 
@@ -104,13 +106,18 @@ final class Footage {
     func rescan() { scan(places.compactMap(\.url)) }
 
     private var scanning: Task<Void, Never>?
+    /// Folders that wait for their turn, such as the others of several that were added together.
+    @ObservationIgnored private var queue: [URL] = []
     @discardableResult
     private func scan(_ folders: [URL]) -> Task<Void, Never>? {
-        guard scanning == nil, !halted else { return nil }
+        guard !halted else { return nil }
+        queue += folders.filter { !queue.contains($0) }
+        guard scanning == nil else { return scanning }
         job?.cancel()
         now = "Looking for files"
         scanning = Task {
-            for url in folders {
+            while !queue.isEmpty {
+                let url = queue.removeFirst()
                 do {
                     guard let place = Volume.of(url) else { throw EngineError("\(url.lastPathComponent) cannot be reached. Connect the drive and try again.") }
                     let indexer = FootageIndexer(store: try open(), listens: listens)
@@ -281,9 +288,21 @@ final class Footage {
             guard !Task.isCancelled else { return }
             do {
                 let found = try await find(filter, like: like, in: project)
-                if !Task.isCancelled { (hits, groups) = (found, nil) }
+                if !Task.isCancelled { (hits, groups) = (found, nil); noteCollection() }
             } catch { if !Task.isCancelled { problem = error.localizedDescription } }
         }
+    }
+
+    /// Home shows the collections that were looked at.
+    private func noteCollection() {
+        guard like == nil, let name = collections.first(where: { $0.filter == filter })?.name else { return }
+        attempt { try open().used(name, hits) }
+    }
+
+    /// Shows what fits `filter`, for a page that sends the user here.
+    func show(_ filter: FootageFilter) {
+        self.filter = filter
+        findSimilar(to: nil)
     }
 
     /// nil goes back to the words.
@@ -325,8 +344,8 @@ final class Footage {
         search()
         work()
     }
-    func save(_ name: String, _ filter: FootageFilter) throws { try open().save(name, filter); refresh() }
-    func remove(collection name: String) { attempt { try open().run("DELETE FROM collection WHERE name = ?", name) }; refresh() }
+    func save(_ name: String, _ filter: FootageFilter) throws { try open().save(name, filter); refresh(); if filter == self.filter { noteCollection() } }
+    func remove(collection name: String) { attempt { try open().run("DELETE FROM collection WHERE name = ?", name); try open().run("DELETE FROM setting WHERE name = ?", FootageStore.used(name)) }; refresh() }
 
     // MARK: Use
 

@@ -46,16 +46,19 @@ final class Exporter {
         panel.nameFieldStringValue = editor.project.name
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if Self.inApp { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
-        export(editor.project, editor.preview, choice, to: url)
+        export(editor.project, editor.preview, choice, to: url, of: editor.file)
     }
 
-    /// `project` is a value, so later edits, or closing it, change nothing in this export.
-    func export(_ project: Project, _ preview: Preview, _ choice: ExportChoice, to url: URL) {
+    /// `project` is a value, so later edits, or closing it, change nothing in this export. `file` is where it is saved, for the record of exports.
+    func export(_ project: Project, _ preview: Preview, _ choice: ExportChoice, to url: URL, of file: URL? = nil) {
         guard task == nil else { return }
+        let start = Date.now
         (target, progress, left, began, outcome) = (url, 0, nil, nil, nil)
         task = Task {
             do {
                 let result = try await preview.export(project, to: url, preset: choice.preset, format: choice.format, loudness: choice.loudness) { self.show($0) }
+                // The video is there also when it cannot be noted.
+                if let file { try? ExportLog.add(project, of: file, to: url, began: start) }
                 finish(.done(result))
             } catch where Task.isCancelled {
                 finish(nil)

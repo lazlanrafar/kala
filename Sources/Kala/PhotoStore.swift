@@ -111,14 +111,45 @@ struct PhotoStore {
 
     // MARK: Folders opened last
 
-    struct Recent: Codable, Hashable { var path: String; var bookmark: Data?; var url: URL { URL(filePath: path, directoryHint: .isDirectory) } }
+    struct Recent: Codable, Hashable {
+        var path: String
+        var bookmark: Data?
+        /// When it was last worked on. This and what follows is missing in entries from before Home showed them.
+        var opened: Date?
+        var count, picked, edited: Int?
+        /// Paths of up to three photos for its card.
+        var pictures: [String]?
+        var url: URL { URL(filePath: path, directoryHint: .isDirectory) }
+    }
     private var recentFile: URL { root.appending(path: "recent.json") }
 
     func recent() -> [Recent] { (try? JSONDecoder().decode([Recent].self, from: Data(contentsOf: recentFile))) ?? [] }
 
     func remember(_ folder: URL) {
-        let list = [Recent(path: folder.path, bookmark: try? folder.bookmarkData())] + recent().filter { $0.path != folder.path }
-        write(Array(list.prefix(8)))
+        let old = recent()
+        var entry = old.first { $0.path == folder.path } ?? Recent(path: folder.path)
+        entry.bookmark = try? folder.bookmarkData()
+        write(Array(([entry] + old.filter { $0.path != folder.path }).prefix(8)))
+    }
+
+    /// Writes down what Home shows of an open folder, so that Home never reads the folder. Returns the photos for its card: those edited or picked first.
+    @discardableResult
+    func note(_ folder: URL, _ photos: [Photo], _ records: [URL: PhotoRecord], now: Date = .now) -> [Photo] {
+        var list = recent()
+        guard let i = list.firstIndex(where: { $0.path == folder.path }) else { return [] }
+        func good(_ photo: Photo) -> Bool { records[photo.url].map { $0.flag != .reject && ($0.edit != PhotoEdit() || $0.flag == .pick) } ?? false }
+        let known = photos.compactMap { records[$0.url] }, cover = Array((photos.filter(good) + photos.filter { !good($0) && records[$0.url]?.flag != .reject }).prefix(3))
+        (list[i].opened, list[i].count, list[i].picked, list[i].edited) = (now, photos.count, known.count { $0.flag == .pick }, known.count { $0.edit != PhotoEdit() })
+        list[i].pictures = cover.map(\.url.path)
+        write(list)
+        return cover
+    }
+
+    /// The small picture of a photo for its card on Home. shortcut: old ones stay until macOS empties the caches, clean them when they get large
+    func small(_ path: String) -> URL {
+        // Next to the rest for a store that is not the user's, such as in tests.
+        let folder = root.path.hasPrefix(URL.applicationSupportDirectory.path) ? URL.cachesDirectory.appending(path: "Kala/home") : root.appending(path: "small")
+        return folder.appending(path: SHA256.hash(data: Data(path.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".jpg")
     }
 
     func forget(_ folder: Recent) { write(recent().filter { $0.path != folder.path }) }

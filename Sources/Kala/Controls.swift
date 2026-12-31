@@ -100,10 +100,10 @@ struct NeedsRow: View {
                 HStack(spacing: 10) {
                     Image(systemName: need.icon)
                     Text(need.text).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 0)
                     Button(need.action, action: need.run).buttonStyle(.textLink)
                 }
-                .padding(.horizontal, 16).frame(maxWidth: .infinity)
+                .padding(.horizontal, 14).frame(maxWidth: .infinity)
             }
         }
         .frame(height: 38).background(Theme.header, in: .rect(cornerRadius: Theme.rPanel))
