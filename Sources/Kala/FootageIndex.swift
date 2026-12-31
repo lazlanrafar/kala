@@ -61,7 +61,7 @@ struct FootageIndexer: Sendable {
 
     /// A file at a new place: moved here, a copy of a known one, or new.
     private func add(_ url: URL, _ volume: Volume, _ path: String, _ kind: MediaKind, _ bytes: Int, _ date: Double) throws {
-        let same = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE bytes = ? AND hash IS NOT NULL AND done = 1", [bytes]) { FootageStore.file($0) }
+        let same = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE bytes = ? AND hash IS NOT NULL AND \(FootageStore.known)", [bytes]) { FootageStore.file($0) }
         let hash = same.isEmpty ? nil : try? Self.hash(url), twins = same.filter { $0.hash == hash }
         let mounted = twins.isEmpty ? [:] : Volume.connected()
         if let moved = twins.first(where: { twin in mounted[twin.volume].map { !FileManager.default.fileExists(atPath: $0.root.appending(path: twin.path).path) } ?? false }) {
@@ -73,7 +73,7 @@ struct FootageIndexer: Sendable {
             guard let twin = twins.first?.id else { return }
             // What is known of a file holds for its copy.
             let id = store.lastID
-            try store.run("UPDATE file SET (seconds, fps, width, height, camera, profile, taken, speech, done) = (SELECT seconds, fps, width, height, camera, profile, taken, speech, 1 FROM file WHERE id = ?) WHERE id = ?", twin, id)
+            try store.run("UPDATE file SET (seconds, fps, width, height, camera, profile, taken, speech, done, model) = (SELECT seconds, fps, width, height, camera, profile, taken, speech, done, model FROM file WHERE id = ?) WHERE id = ?", twin, id)
             try store.run("INSERT INTO said SELECT ?, start, end, text FROM said WHERE file = ?", id, twin)
             for moment in try store.rows("SELECT id FROM moment WHERE file = ?", [twin], read: { $0.int(0) }) {
                 try store.run("INSERT INTO moment (file, start, end, at, smile, laugh, vector) SELECT ?, start, end, at, smile, laugh, vector FROM moment WHERE id = ?", id, moment)
@@ -126,20 +126,20 @@ struct FootageIndexer: Sendable {
                 let sound = try await Self.sounds(asset, track)
                 file.speech = sound.speech
                 for i in moments.indices { moments[i].laugh = sound.laughs.filter { $0.start < moments[i].end && $0.end > moments[i].start }.map(\.sure).max() ?? 0 }
-                if file.speech, let hear { said = try await hear(url, file.seconds) }
+                if file.speech, let hear, try store.rows("SELECT 1 FROM said WHERE file = ? LIMIT 1", [id], read: { _ in }).isEmpty { said = try await hear(url, file.seconds) }
             }
         }
         try Task.checkCancellation()
         try store.together {
+            // Words stay: they do not come from the model, and a changed file has lost them in `scan`.
             try store.run("DELETE FROM moment WHERE file = ?", id)
-            try store.run("DELETE FROM said WHERE file = ?", id)
             for m in moments {
                 try store.run("INSERT INTO moment (file, start, end, at, smile, laugh, vector) VALUES (?, ?, ?, ?, ?, ?, ?)", id, m.start, m.end, m.at, m.smile, m.laugh, m.vector)
                 if let jpeg = m.jpeg { try store.run("INSERT INTO picture VALUES (?, ?)", store.lastID, jpeg) }
             }
             for s in said { try store.run("INSERT INTO said VALUES (?, ?, ?, ?)", id, s.0, s.1, s.2) }
-            try store.run("UPDATE file SET hash = ?, seconds = ?, fps = ?, width = ?, height = ?, camera = ?, profile = ?, taken = ?, speech = ?, done = 1, problem = NULL WHERE id = ?",
-                          file.hash, file.seconds, file.fps, file.width, file.height, file.camera, file.profile, file.taken, file.speech, id)
+            try store.run("UPDATE file SET hash = ?, seconds = ?, fps = ?, width = ?, height = ?, camera = ?, profile = ?, taken = ?, speech = ?, done = 1, problem = NULL, model = ? WHERE id = ?",
+                          file.hash, file.seconds, file.fps, file.width, file.height, file.camera, file.profile, file.taken, file.speech, store.model, id)
         }
     }
 

@@ -234,7 +234,7 @@ extension Footage {
 
     func plan(_ request: Tidying, _ folders: TidyPlan.Folders, _ names: TidyPlan.Names) -> TidyPlan {
         if let plan = request.plan { return plan }
-        let tags = (try? open().rows("SELECT file, min(name) FROM tag GROUP BY file") { ($0.int(0), $0.text(1) ?? "") }) ?? [], read = (try? open().rows("SELECT id FROM file WHERE done = 1") { $0.int(0) }) ?? []
+        let tags = (try? open().rows("SELECT file, min(name) FROM tag GROUP BY file") { ($0.int(0), $0.text(1) ?? "") }) ?? [], read = (try? open().rows("SELECT id FROM file f WHERE \(FootageStore.known)") { $0.int(0) }) ?? []
         return TidyPlan(request.files, root: request.root, folders: folders, names: names, tags: Dictionary(tags, uniquingKeysWith: { a, _ in a }), read: Set(read), occupied: occupied(on: request.files.first?.volume ?? ""))
     }
 

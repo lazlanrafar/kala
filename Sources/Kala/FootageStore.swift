@@ -67,8 +67,11 @@ struct FootageHit: Identifiable, Hashable {
 final class FootageStore: @unchecked Sendable {
     private var db: OpaquePointer?
     private let lock = NSRecursiveLock()
+    /// The model that reads files now. Each file keeps the name of the one that read it: vectors of two models cannot be compared.
+    let model: String
 
     init(_ file: URL, model: String = FootageModel.version) throws {
+        self.model = model
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else { throw problem() }
         sqlite3_busy_timeout(db, 3000)
@@ -79,7 +82,7 @@ final class FootageStore: @unchecked Sendable {
             "setting (name TEXT PRIMARY KEY, value TEXT)",
             "volume (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
             "folder (volume TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (volume, path))",
-            "file (id INTEGER PRIMARY KEY, volume TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, date REAL NOT NULL, hash TEXT, kind TEXT NOT NULL, seconds REAL DEFAULT 0, fps REAL DEFAULT 0, width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, camera TEXT, profile TEXT, taken REAL DEFAULT 0, speech INTEGER DEFAULT 0, done INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, problem TEXT, UNIQUE (volume, path))",
+            "file (id INTEGER PRIMARY KEY, volume TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, date REAL NOT NULL, hash TEXT, kind TEXT NOT NULL, seconds REAL DEFAULT 0, fps REAL DEFAULT 0, width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, camera TEXT, profile TEXT, taken REAL DEFAULT 0, speech INTEGER DEFAULT 0, done INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, problem TEXT, model TEXT, UNIQUE (volume, path))",
             "moment (id INTEGER PRIMARY KEY, file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, at REAL, smile INTEGER DEFAULT 0, laugh REAL DEFAULT 0, vector BLOB)",
             "picture (moment INTEGER PRIMARY KEY REFERENCES moment ON DELETE CASCADE, jpeg BLOB)",
             "said (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, text TEXT)",
@@ -87,11 +90,12 @@ final class FootageStore: @unchecked Sendable {
             "collection (name TEXT PRIMARY KEY, filter TEXT NOT NULL)",
         ] { try run("CREATE TABLE IF NOT EXISTS " + table) }
         for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
-        // Vectors of another model mean something else, so those files are looked at again. Tags stay.
-        if try rows("SELECT value FROM setting WHERE name = 'model'", read: { $0.text(0) }).first != model {
-            try run("DELETE FROM moment")
-            try run("UPDATE file SET done = 0")
-            try run("INSERT OR REPLACE INTO setting VALUES ('model', ?)", model)
+        // Before 2027 one model was noted for the whole index.
+        if try rows("SELECT 1 FROM pragma_table_info('file') WHERE name = 'model'", read: { _ in }).isEmpty {
+            try together {
+                try run("ALTER TABLE file ADD COLUMN model TEXT")
+                try run("UPDATE file SET model = (SELECT value FROM setting WHERE name = 'model') WHERE done > 0")
+            }
         }
     }
 
@@ -153,6 +157,12 @@ final class FootageStore: @unchecked Sendable {
 
     // MARK: Files
 
+    /// `done` is 0 for a file that is new or changed, 1 when it was read, 2 when it could not be read, and 3 when it was read and is to be read once more.
+    /// What is known of a file can be searched until the new reading takes its place, also when its drive is away.
+    static let known = "f.done IN (1, 3)"
+    /// Takes the name of the model.
+    static let waiting = "(f.done IN (0, 3) OR f.model IS NOT ?)"
+
     static let fields = "f.id, f.volume, f.path, f.kind, f.seconds, f.fps, f.width, f.height, f.camera, f.profile, f.taken, f.speech, f.hash"
     static func file(_ r: Row, _ i: Int32 = 0) -> FootageFile {
         FootageFile(id: r.int(i), volume: r.text(i + 1)!, path: r.text(i + 2)!, kind: MediaKind(rawValue: r.text(i + 3)!) ?? .video, seconds: r.number(i + 4), fps: r.number(i + 5),
@@ -172,6 +182,14 @@ final class FootageStore: @unchecked Sendable {
             let left = try folders().filter { $0.volume == volume }
             for file in try rows("SELECT \(Self.fields) FROM file f WHERE \(Self.inside)", [volume, path, path, path], read: { Self.file($0) })
             where !left.contains(where: { $0.path.isEmpty || file.path.hasPrefix($0.path + "/") }) { try run("DELETE FROM file WHERE id = ?", file.id) }
+        }
+    }
+
+    /// A file that could not be read. What was known of it stays, without vectors of a model that is gone.
+    func failed(_ file: Int, _ problem: String) throws {
+        try together {
+            try run("UPDATE moment SET vector = NULL WHERE file = ? AND (SELECT model FROM file WHERE id = ?) IS NOT ?", file, file, model)
+            try run("UPDATE file AS f SET done = iif(\(Self.known), 1, 2), problem = ?, model = ? WHERE id = ?", problem, model, file)
         }
     }
 
@@ -196,7 +214,7 @@ final class FootageStore: @unchecked Sendable {
     private static let joy = #/\b(senang|bahagia|gembira|ceria|seru|tawa|(ke|ter)?tawa|ketawa|tertawa|tersenyum|senyum|riang|girang|happy|happi\w*|joy\w*|laugh\w*|smil\w*|cheer\w*|fun|excited|giggl\w*)\b/#.ignoresCase()
 
     private func condition(_ filter: FootageFilter) -> (sql: String, values: [Any?]) {
-        var parts = ["f.gone = 0", "f.done = 1"], values: [Any?] = []
+        var parts = ["f.gone = 0", Self.known], values: [Any?] = []
         func add(_ sql: String, _ v: Any?...) { parts.append(sql); values += v }
         if let kind = filter.kind { add("f.kind = ?", kind.rawValue) }
         if let folder = filter.folder, let split = folder.firstIndex(of: "|") {
@@ -233,7 +251,7 @@ final class FootageStore: @unchecked Sendable {
 
         // Every vector is read from disk for each search. That is fast enough for hundreds of hours and holds no memory.
         var seen: [Seen] = [], row = [Float](repeating: 0, count: FootageModel.size)
-        try rows("SELECT m.id, m.file, m.smile, m.laugh, m.start, m.end, m.vector FROM moment m") { r in
+        try rows("SELECT m.id, m.file, m.smile, m.laugh, m.start, m.end, iif(f.model IS ?, m.vector, NULL) FROM moment m JOIN file f ON f.id = m.file", [model]) { r in
             let file = r.int(1)
             guard files[file] != nil else { return }
             var s = Seen(id: r.int(0), file: file, picture: -1, bonus: 0, why: 0)
@@ -260,8 +278,8 @@ final class FootageStore: @unchecked Sendable {
             seen.sort { (files[$0.file]!.taken, $1.id) > (files[$1.file]!.taken, $0.id) }
         } else {
             for i in seen.indices { seen[i].bonus += seen[i].picture > -1 ? (seen[i].picture - mean) / spread : -1 }
-            // Without the model only names, tags and words that were said can be found.
-            if vectors.isEmpty { seen.removeAll { $0.bonus <= 0 } }
+            // Without a vector of this model only names, tags and words that were said can be found.
+            seen.removeAll { $0.picture == -1 && $0.bonus <= 0 }
             seen.sort { $0.bonus > $1.bonus }
         }
 
@@ -285,7 +303,7 @@ final class FootageStore: @unchecked Sendable {
     /// Files that hold the same or nearly the same. The first of a group is the oldest.
     /// shortcut: compares every pair, fine for some thousand files, group by date first when libraries get larger
     func duplicates() throws -> [(same: Bool, files: [FootageFile])] {
-        var files = try rows("SELECT \(Self.fields) FROM file f WHERE gone = 0 AND done = 1 ORDER BY taken, id") { Self.file($0) }
+        var files = try rows("SELECT \(Self.fields) FROM file f WHERE gone = 0 AND \(Self.known) ORDER BY taken, id") { Self.file($0) }
         var result: [(Bool, [FootageFile])] = []
         for group in Dictionary(grouping: files.filter { $0.hash != nil }, by: { $0.hash! }).values where group.count > 1 {
             result.append((true, group))
@@ -293,7 +311,7 @@ final class FootageStore: @unchecked Sendable {
             files.removeAll { extra.contains($0.id) }
         }
         var means: [Int: [Float]] = [:]
-        try rows("SELECT file, vector FROM moment WHERE vector IS NOT NULL") { r in
+        try rows("SELECT m.file, m.vector FROM moment m JOIN file f ON f.id = m.file WHERE m.vector IS NOT NULL AND f.model IS ?", [model]) { r in
             guard r.bytes(1).count == FootageModel.size * 2 else { return }
             means[r.int(0)] = vDSP.add(means[r.int(0)] ?? [Float](repeating: 0, count: FootageModel.size), r.bytes(1).bindMemory(to: Float16.self).map(Float.init))
         }

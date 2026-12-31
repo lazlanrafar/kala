@@ -47,7 +47,7 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Hanya satu salinan app yang bisa memakai satu folder project, lewat `ProjectStore.claim`.
 - Terminal (`TerminalLink`) memakai alat dan aturan yang sama dengan agent di panel, lewat server kedua dengan alamat dan kunci tetap. Mati sebagai bawaan. Kuncinya ada di file yang hanya bisa dibaca pengguna, dan Claude Code membacanya lewat `headersHelper`, jadi kunci tidak masuk ke perintah atau riwayat shell. Hanya satu agent yang bekerja dalam satu waktu. Giliran dari Terminal selesai setelah 20 detik tanpa panggilan.
 - Export (`Exporter`) berjalan di belakang dengan salinan project saat dimulai. Edit sesudahnya, atau menutup project, tidak mengubah hasilnya. Keluar dari app bertanya dulu. Hanya satu export dalam satu waktu.
-- Sampul di Home memakai gambar yang cukup terang di 10%, 25%, 50%, 75%, atau awal video (`ProjectStore.refreshCover`).
+- Sampul project memakai gambar yang cukup terang di 10%, 25%, 50%, 75%, atau awal video (`ProjectStore.refreshCover`).
 
 **Alat potong**
 
@@ -60,6 +60,8 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Keyframe warna (`Clip.colorKeys`) terpisah dari keyframe posisi, jadi warna pada clip yang bergerak tetap berlaku untuk seluruh clip. LUT tidak bisa dicampur, jadi semua keyframe satu clip memakai LUT yang sama.
 - Sudut membulat (`Clip.corners`) dihitung dari sisi pendek gambar setelah crop. Split screen hanya mengisi crop, ukuran, dan posisi, jadi hasilnya bisa diubah seperti clip biasa.
 - Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
+
+**Indeks footage** (`FootageStore.swift`) mencatat nama model pencarian di setiap file. Saat model berganti, momen, gambar kecil, ucapan, dan tag tetap ada, juga milik drive yang dilepas. File lama dibaca ulang setelah file baru. Sampai saat itu, file lama ditemukan lewat nama, tag, dan ucapan, tidak lewat isi gambarnya, karena vektor dari dua model tidak bisa dibandingkan. File yang gagal dibaca ulang tetap bisa dicari dengan cara yang sama.
 
 **Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
 

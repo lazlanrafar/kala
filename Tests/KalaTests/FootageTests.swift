@@ -45,7 +45,7 @@ struct FootageTests {
         var v = [Float16](repeating: 0.01, count: FootageModel.size)
         v[axis] = 1
         try store.run("INSERT INTO moment (file, start, end, at, smile, laugh, vector) VALUES (?, ?, ?, ?, ?, ?, ?)", id.id, at - 1, at + 1, at, smile, laugh, v.withUnsafeBytes { Data($0) })
-        try store.run("UPDATE file SET done = 1, seconds = 60, height = 1080, width = 1920, taken = ?, hash = ? WHERE id = ?", taken, try FootageIndexer.hash(url), id.id)
+        try store.run("UPDATE file SET done = 1, seconds = 60, height = 1080, width = 1920, taken = ?, hash = ?, model = ? WHERE id = ?", taken, try FootageIndexer.hash(url), store.model, id.id)
     }
     private func direction(_ axis: Int) -> [Float] { (0..<FootageModel.size).map { $0 == axis ? 1 : 0 } }
 
@@ -125,19 +125,61 @@ struct FootageTests {
         #expect(try store.collections().map(\.filter) == [wish])
     }
 
-    @Test func aNewModelReadsAgainAndKeepsTags() throws {
+    private func waiting(_ store: FootageStore) throws -> [String] {
+        try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) ORDER BY path", [store.model]) { FootageStore.file($0).name }
+    }
+
+    @Test func aNewModelReadsAgainAndLosesNothing() throws {
         defer { try? FileManager.default.removeItem(at: base) }
-        let file = base.appending(path: "home/index.sqlite")
-        _ = try write("a.mov", "one")
+        let file = base.appending(path: "home/index.sqlite"), raw = base.appending(path: "raw")
+        for name in ["a.mov", "b.mov", "c.mov"] { _ = try write(name, name) }
         do {
             let store = try FootageStore(file, model: "old")
-            try scan(store, base.appending(path: "raw"))
-            try finish(store, "a.mov", axis: 1)
-            try store.run("INSERT INTO tag SELECT id, 'x' FROM file")
+            try scan(store, raw)
+            for (i, name) in ["a.mov", "b.mov", "c.mov"].enumerated() { try finish(store, name, axis: i + 1) }
+            try store.run("INSERT INTO tag SELECT id, 'liburan' FROM file WHERE path LIKE '%a.mov'")
+            try store.run("INSERT INTO said SELECT id, 0, 2, 'aku pindah ke Bali' FROM file WHERE path LIKE '%b.mov'")
+            try store.run("INSERT INTO picture SELECT id, x'01' FROM moment")
         }
         let store = try FootageStore(file)
-        #expect(try files(store) == [Line(name: "a.mov", done: 0, gone: 0)] && store.choices("tag") == ["x"])
-        #expect(try store.rows("SELECT id FROM moment") { $0.int(0) }.isEmpty)
+        func found(_ words: String, _ axis: Int) throws -> [String] { try store.search(FootageFilter(words: words), vectors: [direction(axis)]).map(\.file.name) }
+        #expect(try waiting(store) == ["a.mov", "b.mov", "c.mov"])
+        #expect(try store.rows("SELECT count(*) FROM moment JOIN picture ON moment = id") { $0.int(0) } == [3])
+        #expect(try found("liburan", 3) == ["a.mov"] && found("pindah", 3) == ["b.mov"] && store.search(FootageFilter()).count == 3)
+        #expect(try found("ombak", 3).isEmpty, "a vector of the old model is not compared")
+
+        // Read again: found by its picture, and no longer waiting.
+        try store.run("DELETE FROM moment WHERE file = (SELECT id FROM file WHERE path LIKE '%c.mov')")
+        try finish(store, "c.mov", axis: 3)
+        #expect(try found("ombak", 3) == ["c.mov"] && waiting(store) == ["a.mov", "b.mov"])
+
+        // Could not be read again: still known, asked for once, and its old vector is gone.
+        let a = try store.rows("SELECT id FROM file WHERE path LIKE '%a.mov'") { $0.int(0) }[0]
+        try store.failed(a, "damaged")
+        #expect(try waiting(store) == ["b.mov"] && found("liburan", 1).first == "a.mov" && found("ombak", 1) == ["c.mov"])
+        // Never read before: not in the results.
+        _ = try write("d.mov", "d")
+        try scan(store, raw)
+        try store.failed(try store.rows("SELECT id FROM file WHERE path LIKE '%d.mov'") { $0.int(0) }[0], "damaged")
+        #expect(try waiting(store) == ["b.mov"] && store.search(FootageFilter()).count == 3)
+    }
+
+    @Test func anIndexFromBeforeKeepsWhatItKnows() throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let file = base.appending(path: "home/index.sqlite")
+        for name in ["a.mov", "b.mov"] { _ = try write(name, name) }
+        do {
+            let store = try FootageStore(file)
+            try scan(store, base.appending(path: "raw"))
+            try finish(store, "a.mov", axis: 1)
+            try store.run("ALTER TABLE file DROP COLUMN model")
+            try store.run("INSERT INTO setting VALUES ('model', ?)", FootageModel.version)
+        }
+        for _ in 0..<2 {
+            let store = try FootageStore(file)
+            #expect(try waiting(store) == ["b.mov"] && store.search(FootageFilter(words: "ombak"), vectors: [direction(1)]).map(\.file.name) == ["a.mov"])
+        }
+        #expect(try waiting(FootageStore(file, model: "new")) == ["a.mov", "b.mov"])
     }
 
     /// A small disk image stands in for an external drive.
@@ -244,5 +286,16 @@ struct FootageTests {
         #expect(try await FootageTools.call("view_footage", ["moments": [Double(red.id), Double(blue.id)]], editor, footage)?.jpeg != nil)
         let taken = try #require(try await FootageTools.call("import_footage", ["moments": [Double(red.id)]], editor, footage))
         #expect(taken.text.contains("source_out") && editor.project.media.count == 1, "the file is in the library once: \(taken.text)")
+
+        // Read once more, as for a new model: the words that were heard stay, and it can be found meanwhile.
+        let store = try footage.open()
+        try store.run("INSERT INTO said VALUES (?, 11, 15, 'today we go to the beach')", red.file.id)
+        try store.run("UPDATE file SET model = 'old'")
+        #expect(try await footage.find(FootageFilter(words: "beach"), in: editor.project).map(\.file.id) == [red.file.id])
+        footage.refresh()
+        #expect(footage.places.map(\.done) == [0])
+        footage.work()
+        for _ in 0..<1200 { if footage.places.first?.done == 1, footage.now == nil { break }; try await Task.sleep(for: .milliseconds(50)) }
+        #expect(try store.rows("SELECT model, (SELECT count(*) FROM said) FROM file") { "\($0.text(0)!) \($0.int(1))" } == [FootageModel.version + " 1"])
     }
 }

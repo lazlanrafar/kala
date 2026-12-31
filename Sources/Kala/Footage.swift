@@ -32,7 +32,7 @@ final class Footage {
     var listens = UserDefaults.standard.bool(forKey: "footageListens") { didSet {
         UserDefaults.standard.set(listens, forKey: "footageListens")
         // Files with speech that were read before are read once more.
-        if listens { attempt { try open().run("UPDATE file SET done = 0 WHERE speech = 1 AND done = 1 AND id NOT IN (SELECT file FROM said)") }; refresh(); work() }
+        if listens { attempt { try open().run("UPDATE file SET done = 3 WHERE speech = 1 AND done = 1 AND id NOT IN (SELECT file FROM said)") }; refresh(); work() }
     } }
     /// Reading waits during an export and while `preview` plays.
     @ObservationIgnored var exporting: () -> Bool = { false }
@@ -69,7 +69,7 @@ final class Footage {
             let store = try open(), mounted = Volume.connected()
             drives = try store.volumeNames()
             places = try store.folders().map { volume, path in
-                let count = try store.rows("SELECT count(*), sum(done = 1), sum(done = 2) FROM file f WHERE gone = 0 AND \(FootageStore.inside)", [volume, path, path, path]) { ($0.int(0), $0.int(1), $0.int(2)) }[0]
+                let count = try store.rows("SELECT count(*), sum(done = 1 AND model IS ?), sum(done = 2) FROM file f WHERE gone = 0 AND \(FootageStore.inside)", [store.model, volume, path, path, path]) { ($0.int(0), $0.int(1), $0.int(2)) }[0]
                 let url = mounted[volume].map { path.isEmpty ? $0.root : $0.root.appending(path: path) }
                 return Place(volume: volume, path: path, drive: drives[volume] ?? "Unknown drive", url: url, total: count.0, done: count.1, failed: count.2)
             }
@@ -155,7 +155,7 @@ final class Footage {
                 while !Task.isCancelled {
                     let mounted = Volume.connected()
                     let volumes = Array(mounted.keys), marks = volumes.map { _ in "?" }.joined(separator: ", ")
-                    guard let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE done = 0 AND gone = 0 AND volume IN (\(marks)) ORDER BY volume, path LIMIT \(skip.count + 1)", volumes, read: { FootageStore.file($0) })
+                    guard let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) AND gone = 0 AND volume IN (\(marks)) ORDER BY done > 0, volume, path LIMIT \(skip.count + 1)", [store.model] + volumes, read: { FootageStore.file($0) })
                         .first(where: { !skip.contains($0.id) }) else { break }
                     now = next.name
                     let model = try await loaded(), url = mounted[next.volume]!.root.appending(path: next.path), indexer = FootageIndexer(store: store, rest: { [weak self] in await self?.rest() })
@@ -163,7 +163,7 @@ final class Footage {
                     do { try await indexer.look(at: next.id, url, model: model, hear: hear) } catch {
                         if Task.isCancelled { break }
                         // A drive that was pulled out is no fault of the file.
-                        if FileManager.default.isReadableFile(atPath: url.path) { try store.run("UPDATE file SET done = 2, problem = ? WHERE id = ?", error.localizedDescription, next.id) } else { skip.insert(next.id) }
+                        if FileManager.default.isReadableFile(atPath: url.path) { try store.failed(next.id, error.localizedDescription) } else { skip.insert(next.id) }
                     }
                     refresh()
                 }
