@@ -45,6 +45,8 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Import membaca video, audio, dan gambar, lalu melaporkan file yang tidak bisa dibuka.
 - Autosave berjalan setengah detik setelah perubahan pertama yang belum tersimpan, jadi edit beruntun tidak menundanya. Versi lama disimpan di `.versions`. File yang tidak terbaca disimpan dengan nama lain, tidak ditimpa. Project yang hanya dilihat tidak ditulis ulang. Kalau simpan gagal saat app ditutup, app bertanya dulu.
 - Hanya satu salinan app yang bisa memakai satu folder project, lewat `ProjectStore.claim`.
+- Export (`Exporter`) berjalan di belakang dengan salinan project saat dimulai. Edit sesudahnya, atau menutup project, tidak mengubah hasilnya. Keluar dari app bertanya dulu. Hanya satu export dalam satu waktu.
+- Sampul di Home memakai gambar yang cukup terang di 10%, 25%, 50%, 75%, atau awal video (`ProjectStore.refreshCover`).
 
 **Alat potong**
 

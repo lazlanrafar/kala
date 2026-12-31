@@ -13,16 +13,16 @@ struct GoentingApp: App {
         .defaultSize(width: 1500, height: 940)
         .commands {
             let editor = delegate.editor
-            let home = editor.file == nil, exporting = delegate.exporter.progress != nil
+            let home = editor.file == nil, exporting = delegate.exporter.target != nil
             CommandGroup(replacing: .newItem) {
-                Button("New Project") { delegate.newProject() }.keyboardShortcut("n").disabled(exporting)
+                Button("New Project") { delegate.newProject() }.keyboardShortcut("n")
                 Divider()
                 Button("Import…") { importPanel(editor) }.keyboardShortcut("i").disabled(home)
-                Button("Export…") { delegate.exporter.start(editor) }.keyboardShortcut("e").disabled(editor.project.duration == 0)
+                Button("Export…") { delegate.exporter.start(editor) }.keyboardShortcut("e").disabled(editor.project.duration == 0 || exporting)
             }
             CommandGroup(replacing: .saveItem) {
                 Button(home ? "Close Window" : "Close Project") { home ? NSApp.keyWindow?.performClose(nil) : delegate.goHome() }
-                    .keyboardShortcut("w").disabled(exporting)
+                    .keyboardShortcut("w")
             }
             CommandGroup(replacing: .undoRedo) {
                 Button(editor.undoName.map { "Undo \($0)" } ?? "Undo") { typing?.undo() ?? editor.undo() }.keyboardShortcut("z")
@@ -151,7 +151,7 @@ private struct RootView: View {
 
     var body: some View {
         if delegate.editor.file == nil {
-            HomeView(home: delegate.home, open: delegate.editor.open, create: delegate.newProject)
+            HomeView(home: delegate.home, exporter: delegate.exporter, open: delegate.editor.open, create: delegate.newProject)
                 .frame(minWidth: 1100, minHeight: 680)
         } else {
             EditorView(editor: delegate.editor, exporter: delegate.exporter, session: delegate.session, home: delegate.goHome)
@@ -197,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before a project is open: undo could still bring a clip back.
         if ProcessInfo.processInfo.environment["GOENTING_PROJECT"] == nil { try? home.store.sweep(Reverser.shared.folder) }
-        Footage.shared.exporting = { [exporter] in exporter.progress != nil }
+        Footage.shared.exporting = { [exporter] in exporter.target != nil }
         if let path = ProcessInfo.processInfo.environment["GOENTING_PROJECT"] { editor.open(URL(filePath: path)) }
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [editor] event in
             MainActor.assumeIsolated {
@@ -210,7 +210,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !closeProject() else { return .terminateNow }
+        guard exporter.confirmQuit() else { return stay(sender) }
+        guard !closeProject() else {
+            guard exporter.target != nil else { return .terminateNow }
+            Task { await exporter.stop(); sender.reply(toApplicationShouldTerminate: true) }
+            return .terminateLater
+        }
         let alert = NSAlert()
         alert.messageText = "The project could not be saved"
         alert.informativeText = "\(editor.alert ?? "") If you quit now, your latest changes are lost."
@@ -218,7 +223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Go Back")
         alert.addButton(withTitle: "Quit Without Saving")
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateNow }
-        // Closing the window asks to quit too, so it may be gone.
+        return stay(sender)
+    }
+
+    /// Closing the window asks to quit too, so it may be gone.
+    private func stay(_ sender: NSApplication) -> NSApplication.TerminateReply {
         sender.windows.first { $0.identifier?.rawValue == "editor" }?.makeKeyAndOrderFront(nil)
         return .terminateCancel
     }
