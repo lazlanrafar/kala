@@ -1372,9 +1372,13 @@ final class TimelineCanvas: NSView {
             let landed = snapLine == nil ? nil : clip.flatMap { copying ? nil : project.clip($0.id) }.map { l.x($0.start) }
             let r = CGRect(origin: CGPoint(x: landed ?? place.minX + pointer.x - downAt.x, y: place.minY + pointer.y - downAt.y), size: place.size)
             context.saveGState()
+            // A blurred shadow or a layer over the whole view would cost several frames at every step.
+            for (out, dark) in [(5.0, 0.12), (3, 0.16), (1, 0.25)] {
+                NSColor.black.withAlphaComponent(dark).setFill()
+                NSBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 3).insetBy(dx: -out, dy: -out), xRadius: 4 + out, yRadius: 4 + out).fill()
+            }
             context.setAlpha(0.88)
-            context.setShadow(offset: CGSize(width: 0, height: 4), blur: 12, color: NSColor.black.withAlphaComponent(0.7).cgColor)
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            context.beginTransparencyLayer(in: r.intersection(bounds), auxiliaryInfo: nil)
             if let clip { draw(clip, in: r, track: t, l, context, hanging: true) } else {
                 Paint.video.setFill()
                 NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
