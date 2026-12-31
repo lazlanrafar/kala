@@ -17,14 +17,31 @@ struct AppActions {
     let search: () -> Void
     /// Shows what a feature does and how.
     let show: (Feature) -> Void
+    /// Leads to the place of a feature: its page, or the editor with the given project. Changes nothing in the project.
+    var lead: (Feature, URL?) -> Void = { _, _ in }
+    /// Looks for footage with these words.
+    var find: (String) -> Void = { _ in }
+    /// The project that is open, or else the one that was edited last.
+    var project: () -> Recent? = { nil }
+    /// Asks for clips. Empty after a cancel.
+    var pick = { askForClips("Make Video") }
+
+    typealias Recent = (name: String, file: URL, open: Bool)
 
     /// Asks for clips first and makes the project after, so that a cancel leaves nothing behind.
     func chooseClips(_ feature: Feature? = nil) {
-        let panel = NSOpenPanel()
-        (panel.allowsMultipleSelection, panel.canChooseDirectories, panel.prompt) = (true, false, "Make Video")
-        panel.allowedContentTypes = [.movie, .audio, .image]
-        panel.message = "Choose your clips. They go on the timeline in this order."
-        if panel.runModal() == .OK { makeVideo(panel.urls, feature) }
+        let files = pick()
+        if !files.isEmpty { makeVideo(files, feature) }
     }
 }
+
+@MainActor
+func askForClips(_ button: String, _ message: String? = "Choose your clips. They go on the timeline in this order.") -> [URL] {
+    let panel = NSOpenPanel()
+    (panel.allowsMultipleSelection, panel.canChooseDirectories, panel.prompt) = (true, false, button)
+    panel.allowedContentTypes = [.movie, .audio, .image]
+    if let message { panel.message = message }
+    return panel.runModal() == .OK ? panel.urls : []
+}
+
 extension EnvironmentValues { @Entry var app: AppActions? }

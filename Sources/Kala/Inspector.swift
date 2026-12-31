@@ -5,6 +5,10 @@ struct Inspector: View {
     @State var tab = "Video"
 
     var body: some View {
+        Group { content }.onChange(of: editor.place, initial: true) { if case .inspector(let asked) = editor.place { (tab, editor.place) = (asked, nil) } }
+    }
+
+    @ViewBuilder private var content: some View {
         let clips = editor.chosen, tabs = tabs(for: clips)
         if let first = tabs.first {
             let shown = tabs.contains(tab) ? tab : first, locked = editor.free.isEmpty
@@ -40,7 +44,7 @@ struct Inspector: View {
             VStack(spacing: 0) {
                 Text("Details").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).frame(height: 46).background(Theme.header)
-                if editor.selection.isEmpty { details } else {
+                if editor.selection.isEmpty { ScrollView { details; FeatureHints() } } else {
                     Text("\(editor.selection.count) clips selected").foregroundStyle(Theme.dim).frame(maxHeight: .infinity)
                 }
             }
@@ -196,11 +200,42 @@ struct Inspector: View {
             row("Import material:", "Keep in original place")
         }
         .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func row(_ name: String, _ value: String) -> some View {
         GridRow { Text(name).foregroundStyle(Theme.dim); Text(value) }
+    }
+}
+
+/// What one can do with a clip, for when none is selected.
+private struct FeatureHints: View {
+    @Environment(\.app) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("With a clip you can").fontWeight(.semibold).padding(.horizontal, 8).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+            ForEach(["voice", "slow", "noise", "color", "split"].map(Feature.named)) { feature in FeatureRow(feature: feature) { app?.show(feature) } }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 12).overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 16) }
+    }
+}
+
+private struct FeatureRow: View {
+    let feature: Feature
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                FeatureDemo(id: feature.id).frame(width: 58, height: 34).clipShape(.rect(cornerRadius: 4))
+                Text(feature.name).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4).background(hovering ? Theme.control : .clear, in: .rect(cornerRadius: Theme.rControl)).contentShape(.rect)
+        }
+        .buttonStyle(.pointing).onHover { hovering = $0 }.help(feature.does)
     }
 }
 

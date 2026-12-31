@@ -67,6 +67,14 @@ struct LibraryPanel: View {
             case .adjustment: AdjustmentPanel(editor: editor)
             }
         }
+        .onChange(of: editor.place, initial: true) {
+            switch editor.place {
+            case .library(let asked): tab = asked
+            case .footage: (tab, footage) = (.media, true)
+            default: return
+            }
+            editor.place = nil
+        }
     }
 
     @ViewBuilder private var mediaSides: some View {

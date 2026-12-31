@@ -5,7 +5,7 @@ let package = Package(
     name: "Kala",
     platforms: [.macOS(.v26)],
     targets: [
-        .executableTarget(name: "Kala", resources: [.copy("Fonts")], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Kala", resources: [.copy("Fonts"), .copy("Pictures")], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "KalaTests", dependencies: ["Kala"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
