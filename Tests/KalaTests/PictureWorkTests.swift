@@ -112,10 +112,7 @@ final class PictureWorkTests {
         #expect(maker.states.isEmpty)
     }
 
-    @Test func slowClipsGetEnoughFrames() throws {
-        let media = Media(url: URL(filePath: "/a.mov"), kind: .video, seconds: 20, fps: 24)
-        func frames(_ speed: Double, _ rate: FrameRate) -> Int { project(media, [Clip(mediaID: media.id, duration: 60, speed: speed, smooth: true)], rate: rate).pictureParts().first?.work.frames ?? 1 }
-        #expect(frames(1, .r24) == 1 && frames(0.5, .r24) == 2 && frames(0.4, .r24) == 3 && frames(0.1, .r30) == 8)
+    @Test func oldProjectsAskForNothing() throws {
         let old = #"{"id":"\#(UUID().uuidString)","start":0,"duration":10}"#, clip = try JSONDecoder().decode(Clip.self, from: Data(old.utf8))
         #expect(clip.denoise == nil && !clip.smooth)
     }

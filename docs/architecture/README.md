@@ -81,6 +81,8 @@ Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu d
 
 **Gambar yang diolah** (`PictureWork.swift`) menggantikan gambar asli sebuah clip, misalnya untuk peredam noise dan slow motion halus. Yang diolah hanya bagian yang dipakai clip, dibulatkan ke detik penuh, jadi trim kecil dan split tidak perlu diolah ulang. Setiap frame tetap di waktu yang sama dengan aslinya. Hasilnya disimpan di `Caches/Kala/picture`. Sampai selesai, gambar asli yang tampil, dan export menunggu. Setiap langkah adalah satu `PictureStep`, dan mulai baru di setiap pergantian shot.
 
+**Slow motion halus** (`SlowMotion.swift`, `Clip.smooth`) membuat frame baru dengan `VTFrameProcessor` saat clip punya lebih sedikit frame asli daripada yang dibutuhkan project. Ini juga berlaku pada kecepatan normal, misalnya 24 fps di project 30. Frame baru hanya dibuat di waktu yang benar-benar tampil (`Moments`), paling banyak sekitar 11 per frame asli, supaya memori terbatas dan 4K tetap bisa diputar. Pada kecepatan seperti 0,3x atau 0,9x waktu itu bergantung pada awal clip, jadi trim di awal bisa meminta file baru. Tidak ada frame baru di pergantian shot, di antara dua frame yang sama, atau di jeda lebih dari 0,15 detik. Warna dikonversi dengan Metal sendiri, karena konversi VideoToolbox memotong nilai di atas putih dan menggeser warna di tepi. Untuk ukuran gambar baru, macOS menyiapkan modelnya dulu selama beberapa detik.
+
 File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka, setelah 30 hari atau lebih cepat kalau foldernya di atas 10 GB (`ProjectStore.sweep`). Hasil Clean Voice yang 30 hari tidak dipakai, atau yang tertua di atas 10 GB, langsung dihapus karena bisa dibuat lagi.
 
 ## Aturan antar bagian
