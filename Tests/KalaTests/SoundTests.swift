@@ -232,6 +232,18 @@ struct SoundTests {
         #expect(abs(tone(off, start + 1, start + 2) - tone(off, 1, 3)) < 1)
     }
 
+    @Test func whatWasHeardIsKeptOnDisk() async throws {
+        let cache = f.folder.appending(path: "heard"), heard = try await Hearing.file(f.voice.url, cache: cache)
+        let stored = try #require(try FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil).first)
+        #expect(try JSONDecoder().decode(Heard.self, from: Data(contentsOf: stored)) == heard && heard.isVoice)
+        try JSONEncoder().encode(Heard(loudness: -1)).write(to: stored)
+        #expect(try await Hearing.file(f.voice.url, cache: cache) == Heard(loudness: -1), "it does not listen again")
+        try Data("broken".utf8).write(to: stored)
+        let again = try await Hearing.file(f.voice.url, cache: cache)
+        // Two readings of a file differ by a rounding error.
+        #expect(again.speech == heard.speech && again.isVoice && abs(again.loudness! - heard.loudness!) < 0.001)
+    }
+
     @Test func oneLineInALongQuietShotIsAVoice() async throws {
         let long = f.folder.appending(path: "long.wav")
         try tool("ffmpeg", ["-v", "error", "-y", "-i", f.voice.url.path, "-af", "atrim=4:7,adelay=15000:all=1,apad=whole_dur=120", long.path])

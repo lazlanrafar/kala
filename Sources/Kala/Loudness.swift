@@ -319,15 +319,14 @@ extension Project {
 }
 
 /// What a file sounds like: where it speaks, and how loud it is.
-struct Heard: Sendable {
+struct Heard: Codable, Equatable, Sendable {
     /// Source seconds.
     var speech: [ClosedRange<Double>] = []
     var isVoice = false
     var loudness: Double?
 }
 
-/// Listens to files once with Apple's sound classifier.
-/// shortcut: results live until the app quits, store them next to MediaAnalysis when long footage makes this slow
+/// Listens to files once with Apple's sound classifier, and keeps the result on disk.
 actor Hearing {
     static let shared = Hearing()
     private static let store = OSAllocatedUnfairLock(initialState: [URL: Heard]())
@@ -339,11 +338,21 @@ actor Hearing {
     func of(_ url: URL) async -> Heard? {
         if let known = Self.known(url) { return known }
         // A damaged file counts as silent, so that not every edit listens to it again. A missing one can come back.
-        let task = running[url] ?? Task { do { return try await Self.listen(url) } catch { return FileManager.default.isReadableFile(atPath: url.path) ? Heard() : nil } }
+        let task = running[url] ?? Task { do { return try await Self.file(url) } catch { return FileManager.default.isReadableFile(atPath: url.path) ? Heard() : nil } }
         running[url] = task
         let heard = await task.value
         running[url] = nil
         if let heard { Self.store.withLock { $0[url] = heard } }
+        return heard
+    }
+
+    /// The stored result while the file has not changed, or a new one.
+    static func file(_ url: URL, cache: URL = URL.cachesDirectory.appending(path: "Kala/heard-1")) async throws -> Heard {
+        let place = cache.appending(path: try MediaAnalysis.key(url) + ".json")
+        if let known = (try? Data(contentsOf: place)).flatMap({ try? JSONDecoder().decode(Heard.self, from: $0) }) { return known }
+        let heard = try await listen(url)
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(heard).write(to: place, options: .atomic)
         return heard
     }
 
