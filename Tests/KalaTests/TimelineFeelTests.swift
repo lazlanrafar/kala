@@ -228,6 +228,60 @@ struct TimelineFeelTests {
         #expect(editor.project.clip(id)!.start == 70 && !view.isDragging)
     }
 
+    /// A song under the main track with a beat every 24 frames, first at 4.
+    func addSong(_ editor: Editor, start: Int = 0, times: [Double] = (0..<100).map { (4 + Double($0) * 24) / 30 }) throws -> UUID {
+        let url = editor.file!.deletingLastPathComponent().appending(path: "song.wav")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url)
+        let song = Media(url: url, kind: .audio, seconds: 80, hasAudio: true)
+        editor.beats.states[url] = .found(times)
+        editor.edit { $0.media.append(song); $0.place(Clip(mediaID: song.id, start: start, duration: 600), on: nil) }
+        let id = editor.project.tracks.last!.clips[0].id
+        editor.selection = [id]
+        editor.showBeats(true)
+        return id
+    }
+
+    @Test func edgesSnapToBeats() throws {
+        let (editor, view, ids) = setUp(), song = try addSong(editor)
+        #expect(editor.undoName == "Change Beats" && editor.showsBeats == true)
+        let l = layout(editor, view), over = editor.project.tracks[0].clips[0].id
+        // Where the rows really are: they do not move when a track is added below.
+        let (y, main, low) = (view.top(of: editor.project.tracks[0].id)! + 30, view.top(of: editor.project.tracks[1].id)! + 37, view.top(of: editor.project.tracks[2].id)! + 23)
+        func moved(_ frames: Int) -> (start: Int, line: Int?) {
+            view.mouseDown(with: mouse(.leftMouseDown, view, CGPoint(x: l.x(60), y: y)))
+            view.mouseDragged(with: mouse(.leftMouseDragged, view, CGPoint(x: l.x(60 + frames), y: y)))
+            let seen = (view.shown.clip(over)!.start, view.snapLine)
+            view.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+            view.mouseUp(with: mouse(.leftMouseUp, view, CGPoint(x: l.x(60), y: y)))
+            return seen
+        }
+        // From 20 to 100. Beats at 28, 52, 76, 100, 124, 148, 172.
+        #expect(moved(30) == (52, 52) && moved(26) == (44, 124), "either edge")
+        #expect(moved(38) == (58, nil))
+        editor.snapping = false
+        #expect(moved(30) == (50, nil), "with the setting of all snapping")
+        editor.snapping = true
+        editor.selection = [song]
+        editor.showBeats(false)
+        #expect(moved(30) == (50, nil) && editor.project.clip(song)?.beats != nil)
+        editor.undo()
+        editor.fold(.audio)
+        // One sound track alone does not fold.
+        #expect(moved(30) == (52, 52))
+        editor.edit { $0.tracks.append(Track(kind: .audio, clips: [Clip(mediaID: $0.clip(song)!.mediaID, start: 900, duration: 10)])) }
+        #expect(moved(30) == (50, nil), "a folded track shows no beats")
+        editor.fold(.audio)
+        // A cut of the main track, and the edge of the song itself.
+        drag(view, CGPoint(x: l.x(400) - 2, y: main), CGPoint(x: l.x(390) - 2, y: main)) { #expect(view.snapLine == 388) }
+        #expect(editor.project.clip(ids[3])?.end == 388)
+        drag(view, CGPoint(x: l.x(0) + 2, y: low), CGPoint(x: l.x(54) + 2, y: low))
+        #expect(editor.project.clip(song)?.start == 52)
+        // The song takes its beats along, so they do not hold it.
+        drag(view, CGPoint(x: l.x(150), y: low), CGPoint(x: l.x(170), y: low)) { #expect(view.snapLine == nil) }
+        #expect(editor.project.clip(song)?.start == 72)
+    }
+
     @Test func thePlayheadHoldsAtACut() {
         let (editor, view, _) = setUp()
         let l = layout(editor, view)

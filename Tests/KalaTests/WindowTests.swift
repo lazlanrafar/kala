@@ -116,6 +116,8 @@ struct WindowTests {
             }
         }
         editor.edit { p in for t in p.tracks.indices { p.tracks[t].locked = false } }
+        editor.beats.states[p.media(p.clip(sound)!.mediaID)!.url] = .found([])
+        editor.edit { $0.update(sound) { $0.beats = Beats(shift: 0.1) } }
         for (kind, id, tabs) in [("video", main, ["Video", "Audio", "Speed", "Animation", "Color"]), ("text", text, ["Text", "Animation"]), ("sound", sound, ["Audio", "Speed"])] {
             editor.selection = [id]
             if kind == "video" { editor.edit { $0.update(id) { $0.volume = 2; MotionPreset.driftIn.apply(to: &$0, size: CGSize(width: 1920, height: 1080), canvas: CGSize(width: 1920, height: 1080), rate: .r30) } } }

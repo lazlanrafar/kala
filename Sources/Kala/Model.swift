@@ -207,6 +207,15 @@ struct Crop: Codable, Hashable {
     }
 }
 
+/// The beats of a sound shown on its clip, with corrections. The beats themselves come from `BeatFinder`.
+struct Beats: Codable, Hashable {
+    enum Tempo: String, Codable, CaseIterable { case half, normal, double }
+    var shown = true
+    var tempo = Tempo.normal
+    /// Seconds of the file.
+    var shift = 0.0
+}
+
 struct Marker: Codable, Identifiable, Hashable {
     var id = UUID()
     var frame: Int
@@ -243,6 +252,7 @@ struct Clip: Codable, Identifiable, Hashable {
     var fadeOut = 0
     /// Only the sound of a video file, on an audio track.
     var audioOnly = false
+    var beats: Beats?
     var motion: Motion?
     /// In order of time. While there are any, they place the clip instead of its own values and `motion`.
     var keys: [Key] = []
@@ -622,6 +632,7 @@ extension Clip {
         fadeIn = try c.read(.fadeIn, fadeIn)
         fadeOut = try c.read(.fadeOut, fadeOut)
         audioOnly = try c.read(.audioOnly, audioOnly)
+        beats = try c.decodeIfPresent(Beats.self, forKey: .beats)
         motion = try c.decodeIfPresent(Motion.self, forKey: .motion)
         keys = try c.read(.keys, keys)
         colorKeys = try c.read(.colorKeys, colorKeys)

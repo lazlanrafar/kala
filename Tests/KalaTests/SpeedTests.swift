@@ -54,8 +54,17 @@ struct SpeedTests {
     }
 
     @Test func timeline() async throws {
-        for count in [500, 2000] {
-            let editor = Editor(file: folder.appending(path: "\(count).json")), p = project(count)
+        for (count, beats) in [(500, false), (500, true), (2000, false)] {
+            let editor = Editor(file: folder.appending(path: "\(count).json"))
+            var p = project(count)
+            if beats {
+                // The long voice shows 128 beats a minute, two hours of them.
+                print("TIMING with beats:")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data().write(to: p.media[10].url)
+                p.tracks[p.tracks.count - 1].clips[0].beats = Beats()
+                editor.beats.states[p.media[10].url] = .found((0..<15360).map { Double($0) * 60 / 128 })
+            }
             editor.edit { $0 = p }
             let view = TimelineCanvas(editor: editor), window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1488, height: 380), styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false

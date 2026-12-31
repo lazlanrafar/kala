@@ -264,20 +264,21 @@ struct TimelineLayout {
         Set(project.tracks.indices.filter { !isFolded($0) }.flatMap { t in project.tracks[t].clips.filter { rect($0, track: t).intersects(area) }.map(\.id) })
     }
 
-    /// Moves `edges` onto the nearest point within 8 points on screen. `held` is the edge and point of the last time:
+    /// Moves `edges` onto the nearest point within 8 points on screen. A beat has to be nearer than any other point. `held` is the edge and point of the last time:
     /// it lets go only after 12, so a clip does not flicker at the border.
-    static func snap(_ edges: [Int], to points: Set<Int>, zoom: Double, held: (edge: Int, point: Int)? = nil) -> (shift: Int, line: Int?) {
-        if let held, edges.indices.contains(held.edge), points.contains(held.point), Double(abs(held.point - edges[held.edge])) <= 12 / zoom {
+    static func snap(_ edges: [Int], to points: Set<Int>, beats: Set<Int> = [], zoom: Double, held: (edge: Int, point: Int)? = nil) -> (shift: Int, line: Int?) {
+        if let held, edges.indices.contains(held.edge), case let away = abs(held.point - edges[held.edge]), Double(away) <= 12 / zoom,
+           points.contains(held.point) || beats.contains(held.point) && !edges.contains(where: { edge in points.contains { abs($0 - edge) <= away } }) {
             return (held.point - edges[held.edge], held.point)
         }
         var best: (shift: Int, line: Int?) = (0, nil), distance = 8 / zoom
-        for edge in edges {
-            for point in points where Double(abs(point - edge)) <= distance {
+        for targets in [points, beats] { for edge in edges {
+            for point in targets where Double(abs(point - edge)) <= distance {
                 if best.line != nil, Double(abs(point - edge)) == distance { continue }
                 distance = Double(abs(point - edge))
                 best = (point - edge, point)
             }
-        }
+        } }
         return best
     }
 
@@ -540,7 +541,7 @@ final class TimelineCanvas: NSView {
 
     private func observeProject() {
         withObservationTracking {
-            _ = (editor.project, editor.selection, editor.zoom, editor.trackSize, editor.blade, editor.folded)
+            _ = (editor.project, editor.selection, editor.zoom, editor.trackSize, editor.blade, editor.folded, editor.beats.states)
         } onChange: { [weak self] in
             Task { @MainActor in self?.projectChanged() }
         }
@@ -778,6 +779,7 @@ final class TimelineCanvas: NSView {
         let media = editor.project.media
         checkedMedia = media
         visuals.retry()
+        editor.beats.retry()
         // Off the main thread: a sleeping external drive can take seconds to answer.
         Task {
             let gone = await Task.detached { Set(media.filter { !FileManager.default.fileExists(atPath: $0.url.path) }.map(\.id)) }.value
@@ -1020,15 +1022,15 @@ final class TimelineCanvas: NSView {
 
     /// Snaps edges to points, holds on a little, and taps when something new is caught.
     /// `moved` is how far the pointer has the edges from where they were.
-    private func snap(_ edges: [Int], to points: Set<Int>, moved: Int) -> Int {
+    private func snap(_ edges: [Int], to points: (edges: Set<Int>, beats: Set<Int>), moved: Int) -> Int {
         guard editor.snapping, !loose else {
             latch = nil
             return 0
         }
         // What the clip already touched would hold it back at the start, so that counts only once it has left.
         left = left || Double(abs(moved)) * editor.zoom > 12
-        let points = left ? points : points.subtracting(edges.map { $0 - moved })
-        let found = TimelineLayout.snap(edges, to: points, zoom: editor.zoom, held: latch)
+        let touched = left ? [] : edges.map { $0 - moved }
+        let found = TimelineLayout.snap(edges, to: points.edges.subtracting(touched), beats: points.beats.subtracting(touched), zoom: editor.zoom, held: latch)
         snapLine = found.line
         let new = found.line.flatMap { point in edges.firstIndex { $0 + found.shift == point }.map { (edge: $0, point: point) } }
         if let new, new.point != latch?.point { tap() }
@@ -1036,8 +1038,30 @@ final class TimelineCanvas: NSView {
         return found.shift
     }
 
-    private func snapPoints(without ids: Set<UUID> = []) -> Set<Int> {
-        Set(editor.project.tracks.flatMap(\.clips).filter { !ids.contains($0.id) }.flatMap { [$0.start, $0.end] } + editor.project.markers.map(\.frame) + [0, editor.preview.frame])
+    private func snapPoints(without ids: Set<UUID> = []) -> (edges: Set<Int>, beats: Set<Int>) {
+        (Set(editor.project.tracks.flatMap(\.clips).filter { !ids.contains($0.id) }.flatMap { [$0.start, $0.end] } + editor.project.markers.map(\.frame) + [0, editor.preview.frame]), beats(without: ids))
+    }
+
+    /// The beats on screen, in frames of the timeline.
+    private func beats(without ids: Set<UUID>) -> Set<Int> {
+        let project = editor.project, l = layout(project)
+        // A clip that is moved takes its beats along. Those of a trimmed clip stay, so it can start on one.
+        let moving = if case .move = drag { ids } else { Set<UUID>() }
+        var found: Set<Int> = []
+        for t in project.tracks.indices where project.tracks[t].kind == .audio && !l.isFolded(t) && l.trackRect(t).maxY > TimelineLayout.ruler && l.trackRect(t).minY < bounds.height {
+            for c in project.tracks[t].clips.indices where project.tracks[t].clips[c].beats != nil && !moving.contains(project.tracks[t].clips[c].id) {
+                let clip = project.tracks[t].clips[c]
+                found.formUnion(beats(on: clip, project.media(clip.mediaID), in: l.rect(clip, track: t)).map { clip.start + $0 })
+            }
+        }
+        return found
+    }
+
+    /// The beats that a clip drawn at `r` shows, in frames since its start.
+    private func beats(on clip: Clip, _ media: Media?, in r: CGRect) -> [Int] {
+        guard clip.beats?.shown == true, let media, !missing.contains(media.id) else { return [] }
+        let from = max(0, Int((TimelineLayout.header - r.minX) / editor.zoom)), to = min(clip.duration, Int((bounds.width - r.minX) / editor.zoom) + 1)
+        return clip.beatFrames(editor.beats.times(media), editor.project.rate, zoom: editor.zoom, in: from..<max(from, to))
     }
 
     /// Turns the pointer position into a change of the current project.
@@ -1288,6 +1312,7 @@ final class TimelineCanvas: NSView {
             ("Join With Next Clip", !editor.project.joinable.isDisjoint(with: editor.selection), { [editor] in let ids = editor.selection; editor.edit { p in ids.intersection(p.joinable).forEach { p.join($0) } } }),
             ("Freeze Frame", editor.freezable != nil, editor.freeze), ("Reverse", free.contains { editor.project.reversal(of: $0) != nil }, { [editor] in Reverser.shared.start(editor) }),
             ("Crop…", editor.croppable != nil, { [editor] in editor.cropping = editor.croppable?.id }), ("Split Screen", editor.project.sharers(editor.selection) != nil, editor.splitScreen), nil,
+            (editor.showsBeats == true ? "Hide Beats" : "Show Beats", editor.showsBeats != nil, { [editor] in editor.showBeats(editor.showsBeats != true) }),
             ("Detach Audio", editor.project.canDetach(editor.selection), editor.detachSound), ("Reattach Audio", editor.project.canAttach(editor.selection), editor.attachSound), nil,
             ("Select All to the Right", true, editor.selectToTheRight),
         ])
@@ -1437,7 +1462,7 @@ final class TimelineCanvas: NSView {
             NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         }
         static let back = hex(0x1B1B1D), band = hex(0x222225), main = hex(0x29292D), line = hex(0x343438), dim = hex(0x8A8A90)
-        static let adjustment = hex(0x5A3D86), video = hex(0x0F5257), videoWave = hex(0x2E8C91), text = hex(0x9A4B3A), audio = hex(0x1D4478), audioWave = hex(0x5B95DA)
+        static let adjustment = hex(0x5A3D86), video = hex(0x0F5257), videoWave = hex(0x2E8C91), text = hex(0x9A4B3A), audio = hex(0x1D4478), audioWave = hex(0x5B95DA), beat = hex(0xFFD60A)
         static let missing = hex(0x8E2430), accent = hex(0x00C1CD)
         static let label: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white]
         static let quiet: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: hex(0xA8A8AE)]
@@ -1654,6 +1679,11 @@ final class TimelineCanvas: NSView {
                 }
             }
         }
+        let beats = beats(on: clip, media, in: full)
+        if !beats.isEmpty {
+            Paint.beat.setFill()
+            context.fill(beats.map { CGRect(x: full.minX + CGFloat(Double($0) * editor.zoom) - 1, y: r.maxY - (thin ? 5 : 10), width: 2, height: 10) })
+        }
         // What a fade takes away is darkened.
         let shade = CGMutablePath()
         for (edge, frames) in [(r.minX, clip.fadeIn), (r.maxX, -clip.fadeOut)] where frames != 0 {
@@ -1675,8 +1705,8 @@ final class TimelineCanvas: NSView {
         // The name stays readable while the clip's start is scrolled out of view.
         if seen.width > 20 {
             let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? (clip.adjustment ? "Adjustment" : clip.frozen ? "Freeze  " + (media?.name ?? "") : media?.name ?? "")
-            let known = again && !gone && clip.text == nil && !clip.adjustment
-            let text = clip.text != nil ? (seen.width > 90 ? "T  " : "") + name : known ? (seen.width > 44 ? seconds(clip.duration) : "") : seen.width > 150 && !gone ? name + "   " + seconds(clip.duration) : name
+            let known = again && !gone && clip.text == nil && !clip.adjustment, note = clip.beats?.shown == true && !gone ? media.flatMap { editor.beats.states[$0.url]?.note } : nil
+            let text = if let note { name + "   " + note } else { clip.text != nil ? (seen.width > 90 ? "T  " : "") + name : known ? (seen.width > 44 ? seconds(clip.duration) : "") : seen.width > 150 && !gone ? name + "   " + seconds(clip.duration) : name }
             let y = clip.text != nil || thin ? r.midY - 7 : r.minY + 2
             // Room for the fade dot of a selected clip.
             let inset: CGFloat = selected && !hanging && l.fadeHandle(clip, track: t, .leading) != nil ? 20 : 5

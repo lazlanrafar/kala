@@ -80,6 +80,10 @@ struct Inspector: View {
             row("Volume", \.volume, clips, 0...4, reset: 1)
             Text("100% is the original level. " + (clips.differ(\.volume) ? "These clips have different levels." : "Now " + (volume > 0 ? String(format: "%+.1f dB.", 20 * log10(volume)) : "silent."))).foregroundStyle(Theme.dim)
             FadeRows(editor: editor, clips: clips)
+            if editor.showsBeats != nil {
+                Divider()
+                BeatSection(editor: editor, clips: clips)
+            }
         case "Speed":
             SpeedSection(editor: editor, clips: clips)
         case "Animation": AnimationSection(editor: editor, clips: clips)

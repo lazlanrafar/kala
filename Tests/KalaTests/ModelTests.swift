@@ -104,6 +104,59 @@ struct ModelTests {
         #expect(main(p)[0].fadeIn == 15 && main(p)[0].fadeOut == 30, "fades last as long as before")
     }
 
+    /// Beats half a second apart, 15 frames.
+    @Test func beatsStayOnTheSoundTheyCameFrom() throws {
+        let times = (0..<200).map { Double($0) / 2 }, song = Media(url: URL(filePath: "/s.wav"), kind: .audio, seconds: 100, hasAudio: true)
+        var p = Project(media: [song])
+        p.place(Clip(mediaID: song.id, start: 50, duration: 100, sourceIn: 10, beats: Beats()), on: nil)
+        let id = p.tracks[1].clips[0].id
+        /// On the timeline.
+        func beats(_ id: UUID, zoom: Double = 2, in seen: Range<Int>? = nil) -> [Int] { p.clip(id).map { c in c.beatFrames(times, p.rate, zoom: zoom, in: seen ?? 0..<c.duration).map { c.start + $0 } } ?? [] }
+        #expect(beats(id) == [55, 70, 85, 100, 115, 130, 145])
+        #expect(beats(id, in: 20..<51) == [70, 85, 100], "only what is asked for")
+        p.trim(id, .leading, by: 7)
+        #expect(beats(id) == [70, 85, 100, 115, 130, 145])
+        p.trim(id, .leading, by: -7)
+        p.update(id) { $0.beats?.tempo = .half }
+        #expect(beats(id) == [70, 100, 130])
+        p.update(id) { $0.beats?.tempo = .double }
+        #expect(beats(id).prefix(5) == [55, 63, 70, 78, 85])
+        p.update(id) { $0.beats = Beats(shift: 0.1) }
+        #expect(beats(id).prefix(3) == [58, 73, 88])
+        // The parts of a split keep the setting and the beats they had, also when only every second beat counts.
+        for tempo in Beats.Tempo.allCases {
+            p.update(id) { $0.beats = Beats(tempo: tempo, shift: 0.1) }
+            let whole = beats(id), before = p, parts = p.split(at: 95, ids: [id])
+            #expect(p.clip(parts[0].right)?.beats == Beats(tempo: tempo, shift: 0.1) && beats(id) + beats(parts[0].right) == whole)
+            p = before
+        }
+        p.update(id) { $0.beats = Beats() }
+        p.setSpeed(id, 2)
+        #expect(beats(id) == [53, 60, 68, 75, 83, 90, 98])
+        p.setSpeed(id, 1)
+        p.setRate(.r24)
+        #expect(beats(id).prefix(3) == [44, 56, 68])
+        p.update(id) { $0.beats?.shown = false }
+        #expect(beats(id).isEmpty)
+    }
+
+    @Test func crowdedBeatsAreThinned() {
+        let times = (0..<20000).map { 0.2 + Double($0) / 2 }, clip = Clip(duration: 300_000, beats: Beats())
+        for zoom in [40, 2, 0.5, 0.1, 0.003] {
+            let all = clip.beatFrames(times, .r30, zoom: zoom, in: 0..<clip.duration)
+            #expect(zip(all, all.dropFirst()).allSatisfy { Double($1 - $0) * zoom >= 7.9 } && Double(all[1] - all[0]) * zoom < max(16.1, 15 * zoom + 0.1))
+            #expect(all[0] == 6 && clip.beatFrames(times, .r30, zoom: zoom, in: 100_000..<200_000) == all.filter { 100_000..<200_000 ~= $0 }, "scrolling does not change which")
+        }
+    }
+
+    @Test func beatsAreSavedWithTheClip() throws {
+        let clip = Clip(beats: Beats(tempo: .half, shift: -0.25)), data = try JSONEncoder().encode(clip)
+        #expect(try JSONDecoder().decode(Clip.self, from: data) == clip)
+        var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["beats"] = nil
+        #expect(try JSONDecoder().decode(Clip.self, from: JSONSerialization.data(withJSONObject: old)).beats == nil)
+    }
+
     @Test func opensFilesFromTheFirstVersion() throws {
         let id = UUID(), media = UUID()
         let old = """
