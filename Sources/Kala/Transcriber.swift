@@ -194,7 +194,7 @@ struct CaptionStyle: Identifiable {
     var id: String { name }
 
     static let all = [
-        CaptionStyle(name: "TechJoyce style", text: TextStyle(string: "so much fun", font: "Dosis-Bold", size: 88, outline: 0.07)),
+        CaptionStyle(name: "Bold outline", text: TextStyle(string: "so much fun", font: "Dosis-Bold", size: 88, outline: 0.07)),
         CaptionStyle(name: "Second speaker", text: TextStyle(string: "wait, what?", font: "Dosis-Bold", size: 88, color: "#4FC3F7", outline: 0.07)),
         CaptionStyle(name: "Small subtitle", text: TextStyle(string: "but how?", font: "Helvetica", size: 36)),
         CaptionStyle(name: "Handwritten", text: TextStyle(string: "tapi... gimana?", font: "ReenieBeanie", size: 92, color: "#F2D64B")),

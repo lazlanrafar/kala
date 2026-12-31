@@ -23,7 +23,7 @@ You switch modules in the sidebar. Home shows all modules, and the list of video
 
 1. Edit one complete video, from import to export, with a way of working already known from CapCut.
 2. See the agent work: its cursor moves in the timeline, and its result can be undone.
-3. Produce a style like that of the channel it's Dzee without switching apps.
+3. Produce a handwritten vlog style, with scribbled text and warm color, without switching apps.
 4. Find footage with an ordinary sentence, for example "senang di pantai" (happy at the beach).
 
 ## Users

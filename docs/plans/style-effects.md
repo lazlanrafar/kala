@@ -2,7 +2,7 @@
 
 The typical effects of the reference channel, starting with a test on real footage.
 
-**Ticket title:** `[Style Effects] : The style of it's Dzee`
+**Ticket title:** `[Style Effects] : Handwritten vlog style`
 
 | Type | Priority | Status | Start (estimate) | End (estimate) |
 | --- | --- | --- | --- | --- |

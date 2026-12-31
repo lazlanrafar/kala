@@ -217,7 +217,7 @@ struct CaptionTests {
             let image = try await generator.image(at: CMTime(value: 1, timescale: 2)).image
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: folder.appending(path: "style\(i).png"))
         }
-        e.edit { try? $0.replaceCaptions(with: [style.clip(["TechJoyce"], on: $0.ratio.size)]) }
+        e.edit { try? $0.replaceCaptions(with: [style.clip(["Senang"], on: $0.ratio.size)]) }
         for (name, view) in [("captions", AnyView(LibraryPanel(editor: e, tab: .captions))), ("text", AnyView(LibraryPanel(editor: e, tab: .text)))] {
             let host = NSHostingView(rootView: view.frame(width: 600, height: 500).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 500), styleMask: .borderless, backing: .buffered, defer: false)

@@ -253,7 +253,7 @@ struct ReferenceTests {
             ("https://www.tiktok.com/@some.one/video/7123456789012345678?is_from_webapp=1", "https://www.tiktok.com/@some.one/video/7123456789012345678"),
             ("https://vm.tiktok.com/ZMabc123/", "https://vm.tiktok.com/ZMabc123/"), ("https://www.tiktok.com/t/ZTabc123/", "https://www.tiktok.com/t/ZTabc123/"),
         ] { #expect(ReferenceLink.link(in: text)?.absoluteString == wanted, "\(text)") }
-        for text in ["https://www.youtube.com/@TechJoyce/videos", "https://www.youtube.com/watch?v=short", "https://evil.example/watch?v=\(id)", "https://youtube.com.evil.example/watch?v=\(id)",
+        for text in ["https://www.youtube.com/@some.one/videos", "https://www.youtube.com/watch?v=short", "https://evil.example/watch?v=\(id)", "https://youtube.com.evil.example/watch?v=\(id)",
                      "javascript:alert(1)", "file:///etc/passwd", "https://www.tiktok.com/@some.one", "no link here"] { #expect(ReferenceLink.link(in: text) == nil, "\(text)") }
     }
 
