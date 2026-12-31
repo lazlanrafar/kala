@@ -109,7 +109,8 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     /// `frame` is the timeline frame. Only effects, moves, fades and text that appears word by word depend on it.
     static func draw(_ layer: Layer, _ source: CIImage, on canvas: CGRect, at frame: Int, _ rate: FrameRate, primaries: String? = nil, transfer: String? = nil) -> CIImage {
         let into = frame - layer.clip.start, clip = layer.clip.moved(at: into, rate), box = source.extent
-        let source = clip.words(at: into, rate).flatMap { clip.text?.image(words: $0) } ?? source
+        let words = clip.words(at: into, rate), lit = clip.spoken(at: into, rate)
+        let source = words == nil && lit == nil ? source : clip.text?.image(words: words, lit: lit) ?? source
         let effects = clip.text == nil && !clip.effects.isEmpty ? EffectMoment(clip, frame: into, rate: rate) : nil
         // Effects and faces keep their places on the whole picture, so with them the cut comes after.
         let kept = clip.crop?.kept(of: box) ?? box, place = clip.place(of: kept, on: canvas, shrink: effects?.shrink ?? 1)

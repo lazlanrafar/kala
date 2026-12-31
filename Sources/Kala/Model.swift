@@ -61,6 +61,8 @@ struct TextStyle: Codable, Hashable {
     /// Outline width as a share of the font size. 0 draws none.
     var outline = 0.0
     var outlineColor = "#000000"
+    /// Colour of the word whose turn it is. nil gives every word the same colour.
+    var highlight: String?
 }
 
 /// A visual effect on one clip, for the whole clip. Split the clip to use it on a part.
@@ -249,7 +251,11 @@ struct Clip: Codable, Identifiable, Hashable {
     /// In order of time. While there are any, they grade the clip instead of `grade`.
     var colorKeys: [ColorKey] = []
     /// Words of a text clip appear one by one, evenly over this many seconds. 0 shows all at once.
+    /// With `wordTimes` they appear when they are spoken, and any number above 0 turns that on.
     var wordsOver = 0.0
+    /// When each word of the text is spoken, in seconds since the start of the clip like `Key.t`, and then the end of the last one.
+    /// Below 0 after the beginning was cut off. Empty when nobody speaks it.
+    var wordTimes: [Double] = []
     /// Shows the frame at `sourceIn` for its whole length, without sound.
     var frozen = false
     var crop: Crop?
@@ -502,6 +508,7 @@ struct Project: Codable, Hashable {
         let change = clip.speed / tracks[t].clips[c].speed
         for k in tracks[t].clips[c].keys.indices { tracks[t].clips[c].keys[k].t *= change }
         for k in tracks[t].clips[c].colorKeys.indices { tracks[t].clips[c].colorKeys[k].t *= change }
+        for w in tracks[t].clips[c].wordTimes.indices { tracks[t].clips[c].wordTimes[w] *= change }
         tracks[t].clips[c].duration = max(1, Int((Double(source) / tracks[t].clips[c].speed).rounded()))
         normalize()
     }
@@ -544,6 +551,7 @@ extension TextStyle {
         color = try c.read(.color, color)
         outline = try c.read(.outline, outline)
         outlineColor = try c.read(.outlineColor, outlineColor)
+        highlight = try c.decodeIfPresent(String.self, forKey: .highlight)
     }
 }
 
@@ -634,6 +642,7 @@ extension Clip {
         keys = try c.read(.keys, keys)
         colorKeys = try c.read(.colorKeys, colorKeys)
         wordsOver = try c.read(.wordsOver, wordsOver)
+        wordTimes = try c.read(.wordTimes, wordTimes)
         frozen = try c.read(.frozen, frozen)
         crop = try c.decodeIfPresent(Crop.self, forKey: .crop)
         corners = try c.read(.corners, corners)

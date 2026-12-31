@@ -154,10 +154,9 @@ enum Captions {
         "and", "or", "but", "because", "so", "if", "when", "which", "who", "that", "then", "while"]
 
     static func clips(_ phrases: [[Word]], pieces: [Piece], style: CaptionStyle, in project: Project) -> [Clip] {
-        func frame(_ t: Double, _ p: Piece) -> Int {
-            let played = (t - p.at) / p.speed
-            return p.start + min(max(Int((played * project.rate.fps).rounded()), 0), p.duration)
-        }
+        /// In timeline frames, not rounded.
+        func place(_ t: Double, _ p: Piece) -> Double { Double(p.start) + min(max((t - p.at) / p.speed * project.rate.fps, 0), Double(p.duration)) }
+        func frame(_ t: Double, _ p: Piece) -> Int { Int(place(t, p).rounded()) }
         var result: [Clip] = [], lastPiece = 0
         for phrase in phrases {
             let first = phrase[0], last = phrase[phrase.count - 1]
@@ -166,6 +165,11 @@ enum Captions {
             var clip = style.clip(text, on: project.ratio.size)
             clip.start = max(frame(first.start, pieces[first.piece]), result.last?.end ?? 0)
             clip.duration = max(1, frame(last.end, pieces[last.piece]) - clip.start)
+            clip.wordTimes = (zip(phrase, text).flatMap { word, text in
+                // A loose dash or number can hang on a word.
+                let parts = text.split(whereSeparator: \.isWhitespace).count
+                return (0..<parts).map { place(word.start + (word.end - word.start) * Double($0) / Double(parts), pieces[word.piece]) }
+            } + [place(last.end, pieces[last.piece])]).map { ($0 - Double(clip.start)) / project.rate.fps }
             // A short gap only flickers, except at a cut, and a caption needs 0.8 s to be read.
             if let before = result.last, clip.start > before.end {
                 let free = lastPiece == first.piece ? clip.start : min(clip.start, pieces[lastPiece].start + pieces[lastPiece].duration)
@@ -186,7 +190,7 @@ enum Captions {
 struct CaptionStyle: Identifiable {
     let name: String
     /// Sizes are for a canvas whose short side is 1080.
-    let text: TextStyle
+    var text: TextStyle
     var id: String { name }
 
     static let all = [

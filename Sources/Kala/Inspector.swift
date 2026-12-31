@@ -433,8 +433,20 @@ private struct AnimationSection: View {
         Divider()
         FadeRows(editor: editor, clips: clips)
         if clip.text != nil {
-            ValueRow("Words over", Binding(get: { clip.wordsOver }, set: { v in editor.updateSelection("words") { $0.wordsOver = v } }), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s", mixed: clips.differ(\.wordsOver))
-            Text("Words appear one by one over this time. 0 shows all at once.").foregroundStyle(Theme.dim)
+            let highlight = clips.allSatisfy { $0.text?.highlight != nil }
+            if clips.allSatisfy({ !$0.wordTimes.isEmpty }) {
+                Toggle("Show words as they are spoken", isOn: Binding(get: { clips.allSatisfy { $0.wordsOver > 0 } }, set: { on in editor.updateSelection("words") { $0.wordsOver = on ? 1 : 0 } }))
+            } else {
+                ValueRow("Words over", Binding(get: { clip.wordsOver }, set: { v in editor.updateSelection("words") { $0.wordsOver = v } }), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s", mixed: clips.differ(\.wordsOver))
+                Text("Words appear one by one over this time. 0 shows all at once.").foregroundStyle(Theme.dim)
+            }
+            HStack {
+                Toggle("Highlight the current word", isOn: Binding(get: { highlight }, set: { on in editor.updateSelection("highlight") { if on != ($0.text?.highlight != nil) { $0.text?.highlight = on ? TextStyle.highlighted : nil } } }))
+                if highlight {
+                    ColorPicker("Highlight color", selection: Binding(get: { Color(textHex: clip.text?.highlight ?? TextStyle.highlighted) }, set: { new in editor.updateSelection("highlight-color") { $0.text?.highlight = new.textHex } }), supportsOpacity: false).labelsHidden()
+                    if clips.differ(\.text?.highlight) { Text("–").foregroundStyle(Theme.dim).accessibilityLabel("Different colors") }
+                }
+            }
         }
     }
 

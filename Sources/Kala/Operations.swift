@@ -31,7 +31,7 @@ extension Project {
 
     // MARK: After every edit
 
-    /// Restores what belongs together after an edit: linkage, detached sound and fade lengths.
+    /// Restores what belongs together after an edit: linkage, detached sound, word times and fade lengths.
     mutating func settle(from before: Project) {
         struct Place: Equatable { var id: UUID; var start, duration, sourceIn: Int; var speed: Double }
         func places(_ clips: [Clip]) -> [Place] { clips.map { Place(id: $0.id, start: $0.start, duration: $0.duration, sourceIn: $0.sourceIn, speed: $0.speed) } }
@@ -54,6 +54,14 @@ extension Project {
             // Splitting and deleting the left part in one edit leaves a picture with a new id.
             let fresh = videoClips.filter { !known.contains($0.id) }
             put(sounds.map { (follow($0.clip, $0.pictures, now, fresh), rows[$0.track].id) })
+        }
+        if tracks.contains(where: { $0.clips.contains { !$0.wordTimes.isEmpty } }) {
+            let texts = Dictionary(before.tracks.filter { $0.kind == .text }.flatMap(\.clips).map { ($0.id, $0.text?.string) }, uniquingKeysWith: { a, _ in a })
+            for t in tracks.indices {
+                for c in tracks[t].clips.indices where !tracks[t].clips[c].wordTimes.isEmpty {
+                    if let old = texts[tracks[t].clips[c].id] ?? nil, old != tracks[t].clips[c].text?.string { tracks[t].clips[c].retime(from: old) }
+                }
+            }
         }
         for t in tracks.indices {
             for c in tracks[t].clips.indices where tracks[t].clips[c].fadeIn + tracks[t].clips[c].fadeOut > tracks[t].clips[c].duration {

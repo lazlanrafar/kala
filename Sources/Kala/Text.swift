@@ -32,27 +32,35 @@ enum Fonts {
 }
 
 extension TextStyle {
-    private static let cache = NSCache<CacheKey, CIImage>()
+    /// Captions with a picture for each word would otherwise fill the memory of a long talk.
+    private static let cache = { let cache = NSCache<CacheKey, CIImage>(); cache.totalCostLimit = 256 << 20; return cache }()
+    /// The first highlight colour. No caption style has it as its own.
+    static let highlighted = "#4ADE80"
+
+    var words: [Substring] { string.split(whereSeparator: \.isWhitespace) }
 
     /// The text as a transparent image, centred per line. nil when there is nothing to draw.
     var image: CIImage? { image(words: nil) }
 
-    /// With `words`, only that many are visible. They stay where they are in the whole text.
-    func image(words: Int?) -> CIImage? {
-        struct Look: Hashable { let style: TextStyle, words: Int? }
-        let key = CacheKey(Look(style: self, words: words))
+    /// With `words`, only that many are visible. They stay where they are in the whole text. Word `lit` has the highlight colour.
+    func image(words: Int?, lit: Int? = nil) -> CIImage? {
+        struct Look: Hashable { let style: TextStyle, words, lit: Int? }
+        let key = CacheKey(Look(style: self, words: words, lit: lit)), all = self.words
         if let hit = Self.cache.object(forKey: key) { return hit }
         Fonts.register
         let plain = plain
-        func framesetter(_ paint: [CFString: Any]) -> CTFramesetter {
+        func framesetter(_ paint: [CFString: Any], lit: Int? = nil) -> CTFramesetter {
             let text = NSMutableAttributedString(attributedString: CFAttributedStringCreate(nil, string as CFString, plain.merging(paint) { $1 } as CFDictionary))
-            if let words, let next = string.split(whereSeparator: \.isWhitespace).dropFirst(words).first {
+            if let lit, let highlight, all.indices.contains(lit) {
+                text.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: Self.cgColor(highlight), range: NSRange(all[lit].startIndex..<all[lit].endIndex, in: string))
+            }
+            if let words, let next = all.dropFirst(words).first {
                 let hidden = NSRange(next.startIndex..., in: string), clear = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)
                 text.addAttributes([kCTForegroundColorAttributeName, kCTStrokeColorAttributeName].reduce(into: [:]) { $0[NSAttributedString.Key($1 as String)] = clear }, range: hidden)
             }
             return CTFramesetterCreateWithAttributedString(text)
         }
-        let setter = framesetter([kCTForegroundColorAttributeName: Self.cgColor(color)])
+        let setter = framesetter([kCTForegroundColorAttributeName: Self.cgColor(color)], lit: lit)
         let (fit, pad) = measure(setter)
         let width = Int((fit.width + pad * 2).rounded(.up)), height = Int((fit.height + pad * 2).rounded(.up))
         guard fit.width > 0, let context = CGContext(
@@ -70,7 +78,7 @@ extension TextStyle {
         }
         draw(setter)
         guard let image = context.makeImage().map({ CIImage(cgImage: $0) }) else { return nil }
-        Self.cache.setObject(image, forKey: key)
+        Self.cache.setObject(image, forKey: key, cost: width * height * 4)
         return image
     }
 

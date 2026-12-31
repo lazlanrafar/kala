@@ -7,6 +7,8 @@ struct CaptionsPanel: View {
     @AppStorage("captionLanguage") private var language = "id"
     @AppStorage("captionStyle") private var style = CaptionStyle.all[0].name
     @AppStorage("captionWords") private var limit = 5
+    @AppStorage("captionHighlight") private var highlight = false
+    @AppStorage("captionHighlightColor") private var highlightColor = TextStyle.highlighted
     @State private var selected = false
     @State private var confirm = false
     @State private var plan: SpeechPlan?
@@ -14,7 +16,11 @@ struct CaptionsPanel: View {
     /// Language and style, instead of the list of captions.
     @State private var setup = false
 
-    private var chosen: CaptionStyle { CaptionStyle.all.first { $0.name == style } ?? CaptionStyle.all[0] }
+    private var chosen: CaptionStyle {
+        var chosen = CaptionStyle.all.first { $0.name == style } ?? CaptionStyle.all[0]
+        if highlight { chosen.text.highlight = highlightColor }
+        return chosen
+    }
 
     var body: some View {
         let sources = Captioner.sources(editor, selected: selected), captions = editor.project.captions
@@ -72,6 +78,12 @@ struct CaptionsPanel: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
                     ForEach(CaptionStyle.all) { item in
                         Card(name: item.name, active: item.name == chosen.name, action: { style = item.name }) { TextSample(style: item.text) }
+                    }
+                }
+                HStack {
+                    Toggle("Highlight the current word", isOn: $highlight)
+                    if highlight {
+                        ColorPicker("Highlight color", selection: Binding(get: { Color(textHex: highlightColor) }, set: { highlightColor = $0.textHex }), supportsOpacity: false).labelsHidden()
                     }
                 }
             }
