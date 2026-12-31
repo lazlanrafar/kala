@@ -3,6 +3,10 @@ import SwiftUI
 import Testing
 @testable import Goenting
 
+/// Tests that type. They run one after the other, because the app has one keyboard focus.
+@Suite(.serialized) enum TypingTests {}
+
+extension TypingTests {
 /// Types into the real message field. The window only claims to be key, so the user's front app keeps the keyboard.
 @MainActor
 struct AgentPanelTests {
@@ -39,4 +43,5 @@ struct AgentPanelTests {
         try await type("\r", 36)
         #expect(input.stringValue == "", "Return sends and empties the field")
     }
+}
 }

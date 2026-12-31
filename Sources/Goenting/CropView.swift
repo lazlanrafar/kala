@@ -71,9 +71,8 @@ struct CropView: View {
     private func edge(_ name: String, _ path: WritableKeyPath<Crop, Double>, _ other: WritableKeyPath<Crop, Double>) -> some View {
         HStack(spacing: 4) {
             Text(name)
-            TextField(name, value: Binding(get: { crop[keyPath: path] * 100 }, set: { crop[keyPath: path] = min(max($0 / 100, 0), 1 - Self.least - crop[keyPath: other]); shape = nil }).finite,
-                      format: .number.precision(.fractionLength(0...1))).frame(width: 48).multilineTextAlignment(.trailing)
-            Text("%").foregroundStyle(Theme.dim)
+            NumberBox(label: "%", value: Binding(get: { crop[keyPath: path] * 100 }, set: { crop[keyPath: path] = min(max($0 / 100, 0), 1 - Self.least - crop[keyPath: other]); shape = nil }))
+                .frame(width: 60).accessibilityLabel(name)
         }
     }
 
