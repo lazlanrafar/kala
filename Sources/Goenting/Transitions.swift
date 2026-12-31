@@ -71,14 +71,17 @@ extension Transition.Kind {
 extension Editor {
     /// The starts of the selected clips that touch a clip before them. Without a selection the cut nearest to the playhead on the main track.
     func transitionPlaces(near frame: Int) -> Set<UUID> {
-        func open(_ track: Track, _ c: Int) -> Bool {
-            track.kind == .video && !track.locked && c > 0 && track.clips[c - 1].end == track.clips[c].start && !track.clips[c].adjustment && !track.clips[c - 1].adjustment
+        guard selection.isEmpty else {
+            return Set(project.tracks.flatMap { track in track.clips.indices.filter { selection.contains(track.clips[$0].id) && track.opens($0) }.map { track.clips[$0].id } })
         }
-        if !selection.isEmpty {
-            return Set(project.tracks.flatMap { track in track.clips.indices.filter { selection.contains(track.clips[$0].id) && open(track, $0) }.map { track.clips[$0].id } })
-        }
-        let main = project.tracks[project.mainIndex]
-        return Set([main.clips.indices.filter { open(main, $0) }.min { abs(main.clips[$0].start - frame) < abs(main.clips[$1].start - frame) }.map { main.clips[$0].id }].compactMap { $0 })
+        return Set([project.tracks[project.mainIndex].cut(near: frame)].compactMap { $0 })
+    }
+
+    /// Keeps the length and the sound that the first of these cuts has now.
+    func setTransition(_ kind: Transition.Kind, on ids: Set<UUID>) {
+        var transition = project.tracks.lazy.flatMap(\.clips).first { ids.contains($0.id) }?.transition ?? Transition(kind: kind)
+        transition.kind = kind
+        setTransition(transition, on: ids)
     }
 
     func setTransition(_ transition: Transition?, on ids: Set<UUID>, key: String? = nil) {
@@ -112,7 +115,7 @@ struct TransitionsPanel: View {
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
                     ForEach(Transition.Kind.allCases, id: \.self) { kind in
-                        Button { editor.setTransition(Transition(kind: kind, seconds: current?.seconds ?? 0.5, sound: current?.sound ?? false), on: places.isEmpty ? editor.transitionPlaces(near: editor.preview.frame) : places) } label: {
+                        Button { editor.setTransition(kind, on: places.isEmpty ? editor.transitionPlaces(near: editor.preview.frame) : places) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Theme.control.aspectRatio(16 / 9, contentMode: .fit)
                                     .overlay { if let image = TransitionSample.images[kind] { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
@@ -123,9 +126,10 @@ struct TransitionsPanel: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain).accessibilityLabel(kind.name).accessibilityAddTraits(current?.kind == kind ? .isSelected : [])
+                        .disabled(clips.isEmpty && !editor.preview.isPlaying)
+                        .onDrag { LibraryCard.transition(kind).provider }
                     }
                 }
-                .disabled(clips.isEmpty && !editor.preview.isPlaying).opacity(clips.isEmpty && !editor.preview.isPlaying ? 0.5 : 1)
                 Text("A transition covers half its time before the cut and half after it, and at most half of each clip. Clips keep their place. Where a file has no more frames, its first or last frame is held.")
                     .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }

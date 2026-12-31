@@ -223,13 +223,7 @@ final class Editor {
         edit { $0.splitScreen(ids) }
     }
 
-    func addAdjustment() {
-        let frame = preview.frame
-        var made: UUID?
-        edit { made = $0.adjust(from: frame, for: $0.rate.nominal * 5) }
-        guard let made else { return alert = "Put the playhead over the video first. An adjustment layer changes the pictures under it." }
-        selection = [made]
-    }
+    func addAdjustment() { addAdjustment(at: preview.frame) }
 
     func deleteSelection() {
         let ids = selection
@@ -371,11 +365,7 @@ final class Editor {
         selection = [clip.id]
     }
 
-    func addText(_ style: TextStyle) {
-        let clip = Clip(text: style, start: preview.frame, duration: project.rate.nominal * 3)
-        edit { $0.place(clip, on: nil) }
-        selection = [clip.id]
-    }
+    func addText(_ style: TextStyle) { addText(style, at: preview.frame) }
 
     // MARK: Import
 
