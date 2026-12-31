@@ -253,7 +253,8 @@ extension Footage {
     func chooseFolders() {
         let panel = NSOpenPanel()
         (panel.canChooseFiles, panel.canChooseDirectories, panel.allowsMultipleSelection, panel.prompt) = (false, true, true, "Add")
-        panel.message = "Kala reads the videos, photos and sounds in this folder and does not change them. What it finds, small pictures and your tags are also written into hidden folders named .kala beside them, so that another Mac need not read them again. Files are renamed or moved only when you choose Tidy Files and confirm the list."
+        // The panel gets as wide as this line, so it has to be short.
+        panel.message = "Your files stay as they are. Kala keeps its notes in a hidden .kala folder beside them."
         if panel.runModal() == .OK { panel.urls.forEach(add(folder:)) }
     }
 }
