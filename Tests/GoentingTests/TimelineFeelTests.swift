@@ -327,6 +327,25 @@ struct TimelineFeelTests {
         #expect(editor.project.tracks[1].clips.map(\.id)[2] == ids[1] && editor.project.tracks[1].clips.count == 5 && !view.isDragging)
     }
 
+    @Test func cardsShowWhereTheyGo() throws {
+        let (editor, view, ids) = setUp()
+        let l = layout(editor, view), hand = Hand(NSPasteboard(name: .init("goenting-test-\(UUID())")), view), y = l.trackRect(1).midY
+        defer { hand.board.releaseGlobally() }
+        func carry(_ card: LibraryCard, to p: CGPoint) throws -> NSDragOperation {
+            hand.board.clearContents()
+            hand.board.setData(try JSONEncoder().encode(card), forType: LibraryCard.type)
+            hand.at = p
+            return view.draggingUpdated(hand)
+        }
+        #expect(try carry(.transition(.dissolve), to: CGPoint(x: l.x(215), y: y)) == .copy && view.snapLine == 200)
+        #expect(view.performDragOperation(hand) && editor.project.clip(ids[2])?.transition?.kind == .dissolve && view.snapLine == nil)
+        #expect(try carry(.effect(.shake), to: CGPoint(x: l.x(150), y: y)) == .copy)
+        #expect(view.performDragOperation(hand) && editor.project.clip(ids[1])?.effects.map(\.kind) == [.shake] && editor.selection == [ids[1]])
+        #expect(try carry(.effect(.shake), to: CGPoint(x: l.x(700), y: y)) == [], "nothing there to take it")
+        #expect(try carry(.text(TextStyle(string: "a")), to: CGPoint(x: l.x(203), y: y)) == .copy && view.snapLine == 200)
+        #expect(view.performDragOperation(hand) && editor.selected?.text?.string == "a" && editor.selected?.start == 200)
+    }
+
     @Test func playbackLeavesTheViewToTheUser() async throws {
         let films = WindowTests()
         defer { try? FileManager.default.removeItem(at: films.folder) }

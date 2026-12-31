@@ -1249,7 +1249,9 @@ final class TimelineCanvas: NSView {
         guard pointer.x >= TimelineLayout.header, editor.accepts(card, on: clip?.id, at: frame) else { return [] }
         switch card {
         case .effect, .filter: aim = clip?.id
-        case .transition: snapLine = clip.map { frame - $0.start < $0.end - frame ? $0.start : $0.end }
+        case .transition:
+            let project = editor.project, t = clip.flatMap { project.locate($0.id) }?.track ?? project.mainIndex
+            snapLine = project.tracks[t].cut(near: frame).flatMap(project.clip)?.start
         case .text, .adjustment:
             if case .text = card { snapLine = snapLine ?? frame }
             lifted = [(nil, 0, CGRect(x: l.x(frame), y: pointer.y - 13, width: CGFloat(Double(editor.project.rate.nominal * 3) * editor.zoom), height: 26))]
