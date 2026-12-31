@@ -701,7 +701,7 @@ struct FootageSupportTests {
         #expect(footage.places.first { $0.name == "Kartu" }?.support?.text == "Camera card, no support files")
         let hit = try #require(footage.hits.first { $0.file.name == "C1003.MP4" })
         try await shot(MomentView(editor: nil, footage: footage, hit: hit), "archive-moment", 832, 640)
-        try await shot(FootagePanel(editor: nil, footage: footage) { EmptyView() }.filters, "archive-filters", 320, 440)
+        try await shot(FootageFilters(footage: footage, inProject: false), "archive-filters", 360, 480)
         // The page searches when it opens.
         try await shot(ArchiveHome(footage: footage), "archive-duplicates") { footage.findDuplicates() }
         try Data("x".utf8).write(to: raw.appending(path: "Bali 2026/.kala/C1002.MP4.kala"))
