@@ -11,6 +11,7 @@
   <img alt="macOS 26" src="https://img.shields.io/badge/macOS-26-black">
   <img alt="Swift 6.2" src="https://img.shields.io/badge/Swift-6.2-orange">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-brightgreen">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="Status: early" src="https://img.shields.io/badge/status-early-yellow">
 </p>
 
@@ -92,3 +93,7 @@ Ideas, bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 ## Credits
 
 Search uses [EmbeddingGemma](https://huggingface.co/Ray00000/EmbeddingGemma-2-CoreML-ANE) by Google in a Core ML conversion, speech uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The fonts are under the SIL Open Font License, with their license files beside them in `Sources/Kala/Fonts`. Example pictures are CC0 or public domain, listed in [CREDITS.md](designs/kala/CREDITS.md).
+
+## License
+
+[MIT](LICENSE). Models, fonts and other tools keep their own licenses.

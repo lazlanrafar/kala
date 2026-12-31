@@ -32,3 +32,5 @@ swift test --skip-build --filter KalaTests.EngineTests
 ## Style
 
 Look at the file you change and write like it: small types, few comments, and those say why. Words in the app read like a finished product: nouns for labels, short verbs for buttons. The design system is in [`designs/kala`](designs/kala) and `Sources/Kala/Theme.swift`.
+
+By contributing you agree that your work is under the [MIT license](LICENSE) of this project.
