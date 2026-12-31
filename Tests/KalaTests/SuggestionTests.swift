@@ -17,6 +17,8 @@ struct SuggestionTests {
         try Data("hello".utf8).write(to: base.appending(path: "model/part.bin"))
         let file = FootageDownload.File(path: "part.bin", name: "part.bin", bytes: 5, sha256: "")
         footage = Footage(base.appending(path: "home"), download: FootageDownload(folder: base.appending(path: "model"), files: [file]))
+        // The work of the app waits, for these tests do it step by step.
+        footage.exporting = { true }
         store = try footage.open()
         try store.run("INSERT INTO volume VALUES ('A', 'Drive')")
         try store.run("INSERT INTO folder VALUES ('A', 'raw')")
