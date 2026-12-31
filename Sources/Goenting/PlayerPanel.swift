@@ -12,6 +12,7 @@ struct PlayerPanel: View {
             ZStack {
                 Color.black
                 PlayerLayer(player: editor.preview.player)
+                if let edge = editor.preview.edge { PlayerLayer(player: edge).id(ObjectIdentifier(edge)) }
                 TransformBox(editor: editor)
             }
             .aspectRatio(editor.project.ratio.size, contentMode: .fit)

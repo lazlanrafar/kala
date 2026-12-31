@@ -170,6 +170,13 @@ extension Project {
         }
     }
 
+    // MARK: Needless cuts
+
+    /// Clips whose end is a cut where nothing was taken out: the next clip goes on with the same file, frame and look.
+    var joinable: Set<UUID> { [] }
+    /// Makes one clip again of `id` and the one after it.
+    mutating func join(_ id: UUID) {}
+
     // MARK: Roll and slip
 
     /// The clip that starts where `id` ends, on the same track.

@@ -209,6 +209,22 @@ struct TimelineLayout {
     }
 }
 
+// MARK: Commands for menus and keys
+
+extension Editor {
+    func zoom(by factor: Double) { zoom = min(max(zoom * factor, TimelineView.zoomRange.lowerBound), TimelineView.zoomRange.upperBound) }
+    /// The whole project in view. A second time goes back to the zoom before.
+    func zoomToFit() {}
+    /// The selected clips in view.
+    func zoomToSelection() {}
+    /// The zoom and place before the latest jump.
+    func zoomBack() {}
+    /// Brings the playhead to the pointer, without a click.
+    func playheadToPointer() {}
+    /// Scrolls to clips, only when none of them can be seen.
+    func reveal(_ ids: Set<UUID>) {}
+}
+
 // MARK: View
 
 final class TimelineCanvas: NSView {

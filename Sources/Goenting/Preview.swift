@@ -13,6 +13,8 @@ final class Preview {
     /// Why part of the preview is missing, for example a file that is gone. nil when all is well.
     private(set) var problem: String?
     @ObservationIgnored let player = AVPlayer()
+    /// Shows the edge of a clip while it is trimmed, over the normal picture. nil at all other times.
+    private(set) var edge: AVPlayer?
 
     @ObservationIgnored private var project = Project()
     @ObservationIgnored private var sources: [URL: Source] = [:]

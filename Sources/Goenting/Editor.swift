@@ -3,6 +3,9 @@ import CoreImage
 import Observation
 import UniformTypeIdentifiers
 
+enum Stick: String, CaseIterable { case off = "Off", light = "Light", strong = "Strong" }
+enum TrackSize: String, CaseIterable { case small = "Small", medium = "Medium", large = "Large" }
+
 /// The one command layer. Mouse, menus and later the agent all change the project through here.
 @MainActor @Observable
 final class Editor {
@@ -11,6 +14,15 @@ final class Editor {
     var snapping = true
     /// The player shows the frame under the pointer in the timeline.
     var skimming = false
+    /// The split tool: a click cuts the clip under the pointer.
+    var blade = false
+    /// How much the dragged playhead holds at cuts.
+    var stick = UserDefaults.standard.string(forKey: "stick").flatMap(Stick.init) ?? .light { didSet { UserDefaults.standard.set(stick.rawValue, forKey: "stick") } }
+    /// The trackpad taps when something snaps or reaches its end.
+    var haptics = UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true { didSet { UserDefaults.standard.set(haptics, forKey: "haptics") } }
+    var trackSize = UserDefaults.standard.string(forKey: "trackSize").flatMap(TrackSize.init) ?? .medium { didSet { UserDefaults.standard.set(trackSize.rawValue, forKey: "trackSize") } }
+    /// The timeline on screen. Commands that need to know where things are go through it.
+    @ObservationIgnored weak var canvas: TimelineCanvas?
     /// The clip in the crop window.
     var cropping: UUID?
     /// Timeline zoom in points per frame.

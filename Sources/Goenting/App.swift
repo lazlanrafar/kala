@@ -146,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = NSApp.keyWindow
         guard editor.file != nil, event.modifierFlags.isDisjoint(with: [.command, .option, .control]),
               !(window?.firstResponder is NSText), window?.attachedSheet == nil, !(window is NSPanel) else { return false }
+        if let key = event.charactersIgnoringModifiers?.lowercased(), editor.libraryKey(key) { return true }
         let preview = editor.preview, step = event.modifierFlags.contains(.shift) ? 10 : 1
         switch (event.keyCode, event.charactersIgnoringModifiers?.lowercased()) {
         case (49, _): preview.togglePlay()
