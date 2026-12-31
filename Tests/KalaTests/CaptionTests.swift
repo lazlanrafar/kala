@@ -247,3 +247,203 @@ struct CaptionTests {
         #expect(texts.count == 200 && texts.filter { $0.font == "ReenieBeanie" }.count == 199 && editor.project.clip(first)?.text?.string == "mine")
     }
 }
+
+/// The times of the words in captions.
+@MainActor struct CaptionWordTests {
+    let rate = FrameRate.r30
+
+    /// "one two three four", spoken at 0, 0.5, 1.5 and 2 s, until 2.5 s.
+    private func caption(_ start: Int = 0, over: Double = 1, highlight: String? = "#00FF00") -> Clip {
+        Clip(text: TextStyle(string: "one two\nthree four", highlight: highlight), start: start, duration: 90, caption: true, wordsOver: over, wordTimes: [0, 0.5, 1.5, 2, 2.5])
+    }
+    private func editor(_ clips: Clip...) -> Editor {
+        let editor = Editor()
+        editor.edit { $0.tracks.insert(Track(kind: .text, clips: clips), at: 0) }
+        return editor
+    }
+    private func close(_ a: [Double], _ b: [Double]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 } }
+
+    @Test func timesComeFromTheSpeech() {
+        let talk = Media(url: URL(filePath: "/talk.mov"), kind: .video, seconds: 60, hasAudio: true)
+        for rate in [FrameRate.r30, .r23976] {
+            var p = Project(media: [talk], tracks: [Track(kind: .video, isMain: true, clips: [Clip(mediaID: talk.id, duration: 200, sourceIn: 48), Clip(mediaID: talk.id, start: 200, duration: 100, sourceIn: 900, speed: 2)])])
+            p.rate = rate
+            let pieces = Captions.pieces(p.tracks[0].clips, in: p), at = pieces[1].at
+            let words = [Word(text: "Halo", start: 1.01, end: 1.3), Word(text: "semua -", start: 1.4, end: 2), Word(text: "ini,", start: 2.1, end: 2.4), Word(text: "cepat", start: at + 1, end: at + 1.4, piece: 1), Word(text: "ya", start: at + 1.6, end: at + 2, piece: 1)]
+            let clips = Captions.clips(Captions.phrases(words, pieces: pieces, limit: 5), pieces: pieces, style: CaptionStyle.all[0], in: p)
+            #expect(clips.map(\.text?.string) == ["Halo semua - ini", "cepat ya"])
+            // Each time leads back to the moment of the word on the timeline, and a loose dash is a word of the text too.
+            func moments(_ c: Clip) -> [Double] { c.wordTimes.map { Double(c.start) / rate.fps + $0 } }
+            #expect(close(moments(clips[0]), [1.01, 1.4, 1.7, 2.1, 2.4]))
+            let second = 200 / rate.fps
+            #expect(close(moments(clips[1]), [second + 0.5, second + 0.8, second + 1]), "speed 2 halves the time")
+            #expect(clips.allSatisfy { var c = $0; c.wordsOver = 1; return c.words(at: 0, rate) == 1 }, "the first word is there from the first frame")
+        }
+    }
+
+    @Test func wordsAppearAndLightUpWhenSpoken() {
+        let clip = caption()
+        #expect([0, 14, 15, 44, 45, 60, 89].map { clip.words(at: $0, rate) } == [1, 1, 2, 2, 3, nil, nil])
+        #expect([0, 14, 15, 44, 45, 60, 89].map { clip.spoken(at: $0, rate) } == [0, 0, 1, 1, 2, 3, 3])
+        #expect(caption(over: 0).words(at: 0, rate) == nil && caption(over: 0).spoken(at: 45, rate) == 2, "all words are there")
+        #expect(caption(highlight: nil).spoken(at: 45, rate) == nil)
+        // Without times both go evenly, over the whole clip when nothing else is set.
+        var title = caption()
+        (title.wordTimes, title.wordsOver) = ([], 2)
+        #expect([0, 15, 30, 45].map { title.words(at: $0, rate) } == [1, 2, 3, nil] && [0, 15, 30, 45, 89].map { title.spoken(at: $0, rate) } == [0, 1, 2, 3, 3])
+        title.wordsOver = 0
+        #expect([0, 22, 23, 45, 68, 89].map { title.spoken(at: $0, rate) } == [0, 0, 1, 2, 3, 3])
+    }
+
+    @Test func everyCutKeepsWordsAtTheirMoment() throws {
+        /// The word at each frame of the timeline.
+        func row(_ p: Project) -> [Int: Int] {
+            Dictionary(p.tracks[0].clips.flatMap { c in (0..<c.duration).compactMap { i in c.spoken(at: i, p.rate).map { (c.start + i, $0) } } }, uniquingKeysWith: { a, _ in a })
+        }
+        let e = editor(caption(30)), id = e.project.tracks[0].clips[0].id, whole = row(e.project)
+        func same(_ change: (inout Project) -> Void) -> Bool {
+            var p = e.project
+            change(&p)
+            let now = row(p)
+            return !now.isEmpty && now.allSatisfy { whole[$0.key] == nil || whole[$0.key] == $0.value }
+        }
+        #expect(same { $0.trim(id, .leading, by: 20) } && same { $0.trim(id, .trailing, by: -20) } && same { $0.split(at: 80, ids: [id]) })
+        #expect(same { $0.split(at: 80, ids: [id]); let left = $0.tracks[0].clips[0].id; $0.roll(left, by: -13) })
+        var p = e.project
+        p.trim(id, .leading, by: -10)
+        #expect(p.clip(id)?.spoken(at: 9, rate) == nil && p.clip(id)?.words(at: 9, rate) == 0 && p.clip(id)?.spoken(at: 10, rate) == 0, "nobody speaks yet")
+        p.trim(id, .leading, by: 10)
+        p.move(id, to: p.tracks[0].id, start: 300)
+        #expect(close(p.clip(id)!.wordTimes, caption().wordTimes))
+        p.setSpeed(id, 2)
+        #expect(p.clip(id)?.duration == 45 && close(p.clip(id)!.wordTimes, [0, 0.25, 0.75, 1, 1.25]))
+    }
+
+    @Test func captionsFollowASpeedChangeOfTheSpeech() throws {
+        let talk = Media(url: URL(filePath: "/talk.mov"), kind: .video, seconds: 60, hasAudio: true), e = Editor()
+        e.edit { p in
+            p.media = [talk]
+            p.tracks = [Track(kind: .text, clips: [caption(30), caption(120), Clip(text: TextStyle(string: "title"), start: 210, duration: 40)]), Track(kind: .video, isMain: true, clips: [Clip(mediaID: talk.id, duration: 300)])]
+        }
+        e.edit { p in p.setSpeed(p.tracks[1].clips[0].id, 2) }
+        let clips = e.project.tracks[0].clips
+        #expect(clips.map(\.start) == [15, 60, 105] && clips.map(\.duration) == [45, 45, 40])
+        #expect(close(clips[1].wordTimes, [0, 0.25, 0.75, 1, 1.25]))
+    }
+
+    @Test func editedTextKeepsTheTimesOfItsWords() {
+        for (text, times) in [
+            ("one two three four", [0, 0.5, 1.5, 2, 2.5]), // only the line break went
+            ("one too three four", [0, 0.5, 1.5, 2, 2.5]),
+            ("one tw o three four", [0, 0.5, 1, 1.5, 2, 2.5]), // two share the time of one
+            ("one two and three four", [0, 0.5, 1, 1.5, 2, 2.5]),
+            ("one three four", [0, 1.5, 2, 2.5]),
+            ("two three four", [0.5, 1.5, 2, 2.5]),
+            ("so one two three four", [0, 0.25, 0.5, 1.5, 2, 2.5]),
+            ("one two three four five", [0, 0.5, 1.5, 2, 2.25, 2.5]),
+            ("one two three", [0, 0.5, 1.5, 2.5]),
+            ("a b", [0, 1.25, 2.5]),
+            ("", [0, 2.5]),
+        ] as [(String, [Double])] {
+            let e = editor(caption()), id = e.project.tracks[0].clips[0].id
+            e.edit { $0.update(id) { $0.text?.string = text } }
+            #expect(close(e.project.clip(id)!.wordTimes, times), "\(text): \(e.project.clip(id)!.wordTimes)")
+        }
+        // Typed anew after everything was deleted. Then undo.
+        let e = editor(caption()), id = e.project.tracks[0].clips[0].id
+        for text in ["", "new", "new words"] { e.edit { $0.update(id) { $0.text?.string = text } } }
+        #expect(close(e.project.clip(id)!.wordTimes, [0, 1.25, 2.5]))
+        for _ in 0..<3 { e.undo() }
+        #expect(e.project.clip(id)?.wordTimes == caption().wordTimes)
+    }
+
+    @Test func anotherStyleKeepsTheTimes() async throws {
+        let e = editor(caption(), caption(100)), captioner = Captioner(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        var style = CaptionStyle.all[3]
+        style.text.highlight = "#FF0000"
+        await captioner.restyle(e, style)?.value
+        #expect(e.project.captions.allSatisfy { $0.wordTimes == caption().wordTimes && $0.text?.font == "ReenieBeanie" && $0.text?.highlight == "#FF0000" })
+        let subtitles = try SRT.clips("1\n00:00:01,000 --> 00:00:02,000\nhalo semua\n", style: style, in: e.project)
+        #expect(subtitles[0].wordTimes.isEmpty && subtitles[0].spoken(at: 15, rate) == 1)
+    }
+
+    @Test func olderFilesStayTheSame() throws {
+        var old = caption(highlight: nil)
+        old.wordTimes = []
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        json["wordTimes"] = nil
+        #expect((json["text"] as? [String: Any])?["highlight"] == nil)
+        #expect(try JSONDecoder().decode(Clip.self, from: JSONSerialization.data(withJSONObject: json)) == old)
+        let new = caption()
+        #expect(try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(new)) == new)
+        #expect([0, 7, 8, 15, 23].map { old.words(at: $0, rate) } == [1, 1, 2, 3, nil])
+    }
+
+    /// Set KALA_RENDER to a folder to look at the pictures.
+    @Test func theHighlightChangesAtTheRightFrame() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(srgbRed: 0.35, green: 0.3, blue: 0.4, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        try NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!.write(to: folder.appending(path: "back.png"))
+        let back = Media(url: folder.appending(path: "back.png"), kind: .image, width: 64, height: 64)
+        var style = CaptionStyle.all[0]
+        style.text.highlight = "#00FF00"
+        for ratio in [Ratio.wide, .vertical] {
+            for over in [0.0, 1] {
+                var clip = style.clip("because everyone was already talking about pemandangan itu".split(separator: " ").map(String.init), on: ratio.size)
+                #expect(clip.text!.string.contains("\n"))
+                (clip.duration, clip.wordsOver, clip.wordTimes) = (60, over, [0, 0.3, 0.6, 0.7, 1, 1.2, 1.4, 1.6, 1.8])
+                var p = Project(media: [back], tracks: [Track(kind: .text, clips: [clip]), Track(kind: .video, isMain: true, clips: [Clip(mediaID: back.id, duration: 60, scale: 4)])])
+                p.ratio = ratio
+                let cut = try await Cut(Timing(p), known: [:]), generator = AVAssetImageGenerator(asset: cut.composition)
+                (generator.videoComposition, generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (cut.visuals(p).0, .zero, .zero)
+                func picture(_ frame: Int) async throws -> NSBitmapImageRep { NSBitmapImageRep(cgImage: try await generator.image(at: rate.time(frame)).image) }
+                func columns(_ image: NSBitmapImageRep, _ test: (NSColor) -> Bool) -> [Int] {
+                    stride(from: 0, to: image.pixelsWide, by: 3).filter { x in stride(from: 0, to: image.pixelsHigh, by: 3).contains { test(image.colorAt(x: x, y: $0)!) } }
+                }
+                func green(_ c: NSColor) -> Bool { c.greenComponent > 0.7 && c.redComponent < 0.4 && c.blueComponent < 0.4 }
+                // "everyone" is spoken from frame 9 to 17.
+                let before = columns(try await picture(8), green), first = columns(try await picture(9), green), last = columns(try await picture(17), green), next = columns(try await picture(18), green)
+                #expect(!before.isEmpty && !first.isEmpty && first == last && before.last! < first[0] && first.last! < next[0], "\(ratio) \(over)")
+                let image = try await picture(24)
+                #expect(columns(image) { $0.redComponent > 0.9 && $0.greenComponent > 0.9 && $0.blueComponent > 0.9 }.isEmpty == false)
+                if let out = ProcessInfo.processInfo.environment["KALA_RENDER"] {
+                    try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: out).appending(path: "highlight-\(ratio == .wide ? "wide" : "vertical")-\(over > 0 ? "spoken" : "all").png"))
+                }
+                if over > 0, ratio == .wide {
+                    let target = folder.appending(path: "out.mp4")
+                    try await Preview().export(p, to: target) { _ in }
+                    let file = AVAssetImageGenerator(asset: AVURLAsset(url: target))
+                    (file.requestedTimeToleranceBefore, file.requestedTimeToleranceAfter) = (.zero, .zero)
+                    for (frame, wanted) in [(8, before), (9, first), (17, last), (18, next)] {
+                        let found = columns(NSBitmapImageRep(cgImage: try await file.image(at: rate.time(frame)).image), green)
+                        #expect(!found.isEmpty && abs(found[0] - wanted[0]) <= 6 && abs(found.last! - wanted.last!) <= 6, "export, frame \(frame)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws the settings when KALA_RENDER names a folder.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func renderSettings() async throws {
+        let e = editor(caption(), caption(100)), suite = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "captionHighlight")
+        var title = caption(200, highlight: nil)
+        title.wordTimes = []
+        e.edit { $0.tracks[0].clips.append(title) }
+        let ids = e.project.tracks[0].clips.map(\.id)
+        for (name, selection, view) in [("inspector-spoken", Set(ids.prefix(2)), AnyView(Inspector(editor: e, tab: "Animation"))), ("inspector-title", [ids[2]], AnyView(Inspector(editor: e, tab: "Animation"))),
+                                        ("panel", [], AnyView(CaptionsPanel(editor: Editor()).background(Theme.panel).defaultAppStorage(defaults)))] {
+            e.selection = selection
+            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: name == "panel" ? 420 : 300, height: 560), styleMask: [.borderless], backing: .buffered, defer: true)
+            (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, host)
+            try await Task.sleep(for: .milliseconds(500))
+            try WindowTests().save(host, "highlight-" + name)
+        }
+    }
+}

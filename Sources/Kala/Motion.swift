@@ -105,6 +105,7 @@ extension Clip {
     mutating func shiftKeys(_ frames: Int, _ rate: FrameRate) {
         keys.shift(frames, rate)
         colorKeys.shift(frames, rate)
+        for w in wordTimes.indices { wordTimes[w] += Double(frames) / rate.fps }
     }
 
     mutating func moveKey(_ row: KeyRow, from: Int, to: Int, _ rate: FrameRate) {
@@ -245,9 +246,51 @@ extension Clip {
 
     /// How many words of the text are visible at one frame since the start. nil when all are.
     func words(at frame: Int, _ rate: FrameRate) -> Int? {
-        guard wordsOver > 0, let count = text?.string.split(whereSeparator: \.isWhitespace).count, count > 1 else { return nil }
-        let shown = 1 + Int(Double(frame) / rate.fps / wordsOver * Double(count) + 0.001)
+        guard wordsOver > 0, let text else { return nil }
+        let count = text.words.count, shown = begun(count, at: frame, rate)
         return shown < count ? shown : nil
+    }
+
+    /// The word to highlight at one frame since the start. It keeps the colour until the next one begins, so short breaths do not flicker.
+    func spoken(at frame: Int, _ rate: FrameRate) -> Int? {
+        guard let text, text.highlight != nil else { return nil }
+        let begun = begun(text.words.count, at: frame, rate)
+        return begun > 0 ? begun - 1 : nil
+    }
+
+    /// How many of its `count` words have begun: by their own times, else evenly over `wordsOver`, or over the whole clip without that.
+    private func begun(_ count: Int, at frame: Int, _ rate: FrameRate) -> Int {
+        // Half a frame, because the start of a clip is a word time rounded to the nearest frame.
+        if wordTimes.count == count + 1 { return wordTimes.dropLast().count { $0 * rate.fps < Double(frame) + 0.5 } }
+        return min(count, 1 + Int(Double(frame) / rate.fps / (wordsOver > 0 ? wordsOver : Double(duration) / rate.fps) * Double(count) + 0.001))
+    }
+
+    /// Keeps the times of the words that are still there after the text has changed. New ones share the time between their neighbours.
+    mutating func retime(from old: String) {
+        guard let text else { return }
+        let old = TextStyle(string: old).words, new = text.words, times = wordTimes
+        // An emptied text keeps the whole span for what is typed next.
+        guard times.count == max(old.count, 1) + 1 else { return wordTimes = [] }
+        guard !new.isEmpty else { return wordTimes = [times[0], times[times.count - 1]] }
+        var gone: Set<Int> = [], added: Set<Int> = []
+        for change in new.difference(from: old) {
+            switch change {
+            case .remove(let at, _, _): gone.insert(at)
+            case .insert(let at, _, _): added.insert(at)
+            }
+        }
+        var kept = Array(zip(old.indices.filter { !gone.contains($0) }, new.indices.filter { !added.contains($0) }))
+        // Nothing comes before the first word, so new words there take a share of its time.
+        if let first = kept.first, first.0 == 0, first.1 > 0 { kept.removeFirst() }
+        var last = (-1, -1)
+        wordTimes = []
+        for next in kept + [(times.count - 1, new.count)] {
+            // New words take the place of those that went, or else the last part of the word before.
+            let free = next.0 - last.0 > 1, from = times[max(free ? last.0 + 1 : last.0, 0)], fresh = next.1 - last.1 - 1
+            for k in 0..<fresh { wordTimes.append(from + (times[next.0] - from) * Double(free ? k : k + 1) / Double(free ? fresh : fresh + 1)) }
+            wordTimes.append(times[next.0])
+            last = next
+        }
     }
 }
 

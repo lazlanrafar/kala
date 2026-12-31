@@ -268,7 +268,8 @@ extension Project {
             var still = c.moved(at: min(max(into, 0), c.duration - 1), rate)
             still.grade = c.graded(at: into, rate)
             (still.keys, still.colorKeys, still.motion, still.transition, still.fadeIn, still.fadeOut) = ([], [], nil, nil, 0, 0)
-            (still.start, still.duration) = (0, length)
+            (still.start, still.duration, still.wordsOver) = (0, length, 0)
+            still.text?.highlight = nil
             return still
         }
         var p = self

@@ -11,15 +11,20 @@ extension Project {
         func byID(_ clips: [Clip]) -> [UUID: Clip] { Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
         let now = byID(new), earlier = byID(before.tracks.filter { !$0.isMain }.flatMap(\.clips))
 
-        /// Where the picture shown at `frame` before the edit is now. nil when nothing was there or it is gone.
-        func moved(_ frame: Int) -> Int? {
+        /// The picture at `frame` before the edit.
+        func anchor(_ frame: Int) -> Clip? {
             // Halving, since every title and overlay asks this on every step of a drag.
             var low = 0, high = old.count
             while low < high {
                 let middle = (low + high) / 2
                 if old[middle].start <= frame { low = middle + 1 } else { high = middle }
             }
-            guard low > 0, case let anchor = old[low - 1], frame < anchor.end else { return nil }
+            return low > 0 && frame < old[low - 1].end ? old[low - 1] : nil
+        }
+
+        /// Where the picture shown at `frame` before the edit is now. nil when nothing was there or it is gone.
+        func moved(_ frame: Int) -> Int? {
+            guard let anchor = anchor(frame) else { return nil }
             // A held frame has no moments of its own to look for.
             if anchor.frozen {
                 let parts = [now[anchor.id]].compactMap { $0 } + fresh.filter { $0.frozen && $0.mediaID == anchor.mediaID && $0.sourceIn == anchor.sourceIn }
@@ -47,6 +52,12 @@ extension Project {
                 if tracks[t].kind == .audio, clip.duration > rate.nominal * 5 { continue }
                 guard earlier[clip.id]?.start == clip.start, let start = moved(clip.start) else { continue }
                 tracks[t].clips[c].start = start
+                // Captions follow speech that now plays faster or slower.
+                if !clip.wordTimes.isEmpty, let was = anchor(clip.start), let here = now[was.id], here.speed != was.speed {
+                    let end = Double(was.sourceIn - here.sourceIn) + Double(clip.end - was.start) * was.speed
+                    tracks[t].clips[c].duration = max(1, here.start + Int((end / here.speed).rounded()) - start)
+                    tracks[t].clips[c].wordTimes = clip.wordTimes.map { $0 * was.speed / here.speed }
+                }
             }
         }
         normalize()

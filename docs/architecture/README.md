@@ -58,6 +58,8 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - Adjustment layer adalah clip tanpa gambar. Warna, filter, dan efeknya mengenai semua gambar di bawahnya, bukan teks.
 - Keyframe (`Clip.keys`) menggantikan nilai clip dan `motion` selama ada. Waktunya dihitung dari awal clip dalam detik, dan ikut bergeser saat clip dipotong. Mengubah clip di player atau inspector menulis ke keyframe di playhead (`Clip.change`).
 - Keyframe warna (`Clip.colorKeys`) terpisah dari keyframe posisi, jadi warna pada clip yang bergerak tetap berlaku untuk seluruh clip. LUT tidak bisa dicampur, jadi semua keyframe satu clip memakai LUT yang sama.
+- Waktu kata caption (`Clip.wordTimes`) berasal dari Whisper: detik mulai tiap kata sejak awal clip, lalu akhir kata terakhir. Bentuknya sama dengan keyframe, jadi ikut bergeser saat trim dan split, dan berubah bersama kecepatan. Setelah teks diedit, `Project.settle` mempertahankan waktu kata yang tetap ada dan membagi sisanya untuk kata baru. Judul dan SRT impor tidak punya waktu kata, jadi dibagi rata.
+- Warna kata yang sedang diucapkan (`TextStyle.highlight`) mati sebagai bawaan. Warnanya bertahan sampai kata berikutnya mulai, supaya jeda pendek tidak berkedip. Tiap keadaan digambar sekali dan disimpan di cache.
 - Sudut membulat (`Clip.corners`) dihitung dari sisi pendek gambar setelah crop. Split screen hanya mengisi crop, ukuran, dan posisi, jadi hasilnya bisa diubah seperti clip biasa.
 - Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
 
