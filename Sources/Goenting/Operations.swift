@@ -173,9 +173,43 @@ extension Project {
     // MARK: Needless cuts
 
     /// Clips whose end is a cut where nothing was taken out: the next clip goes on with the same file, frame and look.
-    var joinable: Set<UUID> { [] }
+    /// The timeline reads this on every redraw.
+    var joinable: Set<UUID> {
+        var ids: Set<UUID> = []
+        for t in tracks.indices where !tracks[t].locked {
+            for c in tracks[t].clips.indices.dropLast() where joins(t, c) { ids.insert(tracks[t].clips[c].id) }
+        }
+        return ids
+    }
+
+    func joins(_ id: UUID) -> Bool { locate(id).map { !tracks[$0.track].locked && $0.clip + 1 < tracks[$0.track].clips.count && joins($0.track, $0.clip) } ?? false }
+
+    private func joins(_ t: Int, _ c: Int) -> Bool {
+        // By index, and the numbers first: they rule out nearly every cut without copying a clip.
+        guard tracks[t].clips[c].mediaID != nil, tracks[t].clips[c].mediaID == tracks[t].clips[c + 1].mediaID, tracks[t].clips[c].end == tracks[t].clips[c + 1].start,
+              tracks[t].clips[c].source(at: tracks[t].clips[c].duration) == tracks[t].clips[c + 1].sourceIn else { return false }
+        let left = tracks[t].clips[c]
+        var right = tracks[t].clips[c + 1]
+        guard left.fadeOut == 0, right.fadeIn == 0, right.transition == nil, left.motion == left.motion(from: 0, rate), right.motion == left.motion(from: left.duration, rate) else { return false }
+        // These begin again with each clip, so the cut shows.
+        guard left.effects.allSatisfy({ [.pixelate, .chromaKey, .cutout].contains($0.kind) || $0.held != nil }) else { return false }
+        right.shiftKeys(left.duration, rate)
+        // Rolling and trimming leave tiny differences in the times.
+        for k in right.keys.indices where k < left.keys.count && abs(right.keys[k].t - left.keys[k].t) < 1e-6 { right.keys[k].t = left.keys[k].t }
+        for k in right.colorKeys.indices where k < left.colorKeys.count && abs(right.colorKeys[k].t - left.colorKeys[k].t) < 1e-6 { right.colorKeys[k].t = left.colorKeys[k].t }
+        for e in right.effects.indices where e < left.effects.count { right.effects[e].id = left.effects[e].id }
+        (right.id, right.start, right.duration, right.sourceIn, right.motion) = (left.id, left.start, left.duration, left.sourceIn, left.motion)
+        (right.fadeIn, right.fadeOut, right.transition) = (left.fadeIn, left.fadeOut, left.transition)
+        return left == right
+    }
+
     /// Makes one clip again of `id` and the one after it.
-    mutating func join(_ id: UUID) {}
+    mutating func join(_ id: UUID) {
+        guard joins(id), let (t, c) = locate(id) else { return }
+        let right = tracks[t].clips.remove(at: c + 1)
+        tracks[t].clips[c].duration += right.duration
+        tracks[t].clips[c].fadeOut = right.fadeOut
+    }
 
     // MARK: Roll and slip
 
@@ -257,13 +291,37 @@ extension Project {
     /// Moves clips together. `lead` is the one under the pointer: clips from its track go where it goes, the others keep their tracks
     /// and their distance. Clips that the magnet holds stay, unless the lead is one of them.
     mutating func move(_ ids: Set<UUID>, lead: UUID, to trackID: UUID?, start: Int, newTrackAt: Int? = nil) {
-        guard let at = locate(lead), !tracks[at.track].locked else { return }
+        carry(ids, lead: lead, to: trackID, start: start, newTrackAt: newTrackAt, copies: false)
+    }
+
+    /// The same with copies, while the clips stay where they are. Returns the ids of the copies.
+    mutating func duplicate(_ ids: Set<UUID>, lead: UUID, to trackID: UUID?, start: Int, newTrackAt: Int? = nil) -> Set<UUID> {
+        carry(ids, lead: lead, to: trackID, start: start, newTrackAt: newTrackAt, copies: true)
+    }
+
+    @discardableResult
+    private mutating func carry(_ ids: Set<UUID>, lead: UUID, to trackID: UUID?, start: Int, newTrackAt: Int?, copies: Bool) -> Set<UUID> {
+        guard let at = locate(lead), !tracks[at.track].locked else { return [] }
         let before = tracks[at.track].clips[at.clip]
-        let all = free(ids.union([lead])).filter { $0.track == at.track || !packs($0.track) }
-        if all.count == 1 { return move(lead, to: trackID, start: start, newTrackAt: newTrackAt) }
-        let rows = tracks.map(\.id), moving = Set(all.map(\.clip.id))
-        let group = all.filter { $0.track == at.track }.map(\.clip), rest = all.filter { $0.track != at.track }
-        for t in tracks.indices { tracks[t].clips.removeAll { moving.contains($0.id) } }
+        var all = free(ids.union([lead])).filter { $0.track == at.track || !packs($0.track) }
+        let moving = Set(all.map(\.clip.id))
+        if copies {
+            let plain = Dictionary(uniqueKeysWithValues: copy(moving)!.clips.map { ($0.id, $0) })
+            all = all.map { t, clip in
+                var clip = plain[clip.id]!
+                clip.id = UUID()
+                return (t, clip)
+            }
+        } else {
+            for t in tracks.indices { tracks[t].clips.removeAll { moving.contains($0.id) } }
+        }
+        let made = Set(all.map(\.clip.id))
+        if all.count == 1 {
+            all[0].clip.start = start
+            place(all[0].clip, on: trackID, newTrackAt: newTrackAt)
+            return made
+        }
+        let rows = tracks.map(\.id), group = all.filter { $0.track == at.track }.map(\.clip), rest = all.filter { $0.track != at.track }
         var home = trackID, list: [(clip: Clip, track: UUID?)] = [], delta: Int
         if newTrackAt == nil, let trackID, trackID == tracks[mainIndex].id, magnet, !tracks[mainIndex].locked {
             let first = group[0].start
@@ -284,6 +342,17 @@ extension Project {
             clip.start += delta
             return (clip, item.track)
         })
+        return made
+    }
+
+    /// Lets clips of the packed main track change places with the clip beside them.
+    mutating func swap(_ ids: Set<UUID>, right: Bool) {
+        let m = mainIndex, row = tracks[m].clips.indices
+        for c in right ? Array(row.reversed()) : Array(row) where ids.contains(tracks[m].clips[c].id) {
+            let next = right ? c + 1 : c - 1
+            if row.contains(next), !ids.contains(tracks[m].clips[next].id) { tracks[m].clips.swapAt(c, next) }
+        }
+        normalize()
     }
 
     /// Shifts clips by a few frames on their own tracks. Does nothing when one of them would hit a neighbour or is held by the magnet.
@@ -298,6 +367,8 @@ extension Project {
 
     /// Every clip on an unlocked track that starts at `frame` or later.
     func clips(from frame: Int) -> Set<UUID> { Set(tracks.filter { !$0.locked }.flatMap(\.clips).filter { $0.start >= frame }.map(\.id)) }
+    /// Every clip on an unlocked track that ends at `frame` or earlier.
+    func clips(to frame: Int) -> Set<UUID> { Set(tracks.filter { !$0.locked }.flatMap(\.clips).filter { $0.end <= frame }.map(\.id)) }
 
     // MARK: Copy and paste
 
@@ -471,6 +542,30 @@ extension Project {
 
     // MARK: Moments
 
+    /// Where the picture at the playhead went when an edit shifted the packed main track. nil to stay: it did not move, or it was taken out.
+    func playhead(_ frame: Int, from before: Project) -> Int? {
+        if rate != before.rate { return Int((Double(frame) * rate.fps / before.rate.fps).rounded()) }
+        guard magnet || before.magnet else { return nil }
+        let old = before.tracks[before.mainIndex].clips, new = tracks[mainIndex].clips
+        func under(_ clips: [Clip]) -> Int? { clips.indices.first { clips[$0].start <= frame && frame < clips[$0].end } }
+        guard let was = under(old).map({ old[$0] }) else { return nil }
+        func moment(_ c: Clip) -> Double { Double(c.sourceIn) + (c.frozen ? 0 : Double(frame - c.start) * c.speed) }
+        let now = moment(was), here = under(new).map { new[$0] }, home = new.indices.first { new[$0].id == was.id }.map { new[$0] }
+        // The same picture is still here, as after a split or a freeze.
+        if let here, here.mediaID == was.mediaID, abs(moment(here) - now) < 1 { return nil }
+        func shows(_ c: Clip) -> Bool { c.mediaID == was.mediaID && Double(c.sourceIn) <= now && now < Double(c.sourceIn + max(c.sourceLength, 1)) }
+        if let home {
+            // A slip shows another part in the same place, and a reversed clip plays another file.
+            if home.mediaID != was.mediaID || (home.start, home.duration, home.speed) == (was.start, was.duration, was.speed) { return nil }
+            // Something was put in right at the playhead, or the clip before it got longer, and that is what one wants to see.
+            if frame == was.start, let here, old.first(where: { $0.id == here.id }).map({ $0.end == frame && $0.start == here.start }) ?? (here.start == frame) { return nil }
+            if was.frozen { return frame - was.start < home.duration ? home.start + frame - was.start : nil }
+        }
+        // The other part of a split, or the clip that this one became part of again. Not another use of the same footage.
+        guard let part = home.flatMap({ shows($0) ? $0 : nil }) ?? new.first(where: { c in shows(c) && !old.contains { $0.id == c.id && shows($0) } }) else { return nil }
+        return part.start + (part.frozen ? 0 : Int(((now - Double(part.sourceIn)) / part.speed).rounded()))
+    }
+
     /// Cuts of the main track, or of everything while it is empty.
     var cuts: [Int] {
         let clips = tracks[mainIndex].clips.isEmpty ? tracks.flatMap(\.clips) : tracks[mainIndex].clips
@@ -486,12 +581,73 @@ extension Project {
         markers.sort { $0.frame < $1.frame }
         return marker
     }
-}
 
-// TEMP until the keys branch is merged
-extension Project {
-    mutating func duplicate(_ ids: Set<UUID>, lead: UUID, to track: UUID?, start: Int, newTrackAt: Int?) -> Set<UUID> {
-        guard let copy = copy(ids), let first = clip(lead) else { return [] }
-        return paste(copy, at: copy.clips.map(\.start).min()! + start - first.start)
+    // MARK: Names for undo
+
+    /// What made `next` out of this project, for "Undo ..." in the menu.
+    func changeName(to next: Project) -> String {
+        func byID(_ p: Project) -> [UUID: Clip] { Dictionary(p.tracks.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+        func named(_ verb: String, _ clips: [Clip]) -> String {
+            let noun = clips.allSatisfy(\.caption) ? "Caption" : clips.allSatisfy { $0.text != nil } ? "Text" : clips.allSatisfy(\.adjustment) ? "Adjustment Layer" : "Clip"
+            return clips.count == 1 || noun == "Text" ? "\(verb) \(noun)" : "\(verb) \(clips.count) \(noun)s"
+        }
+        let old = byID(self), new = byID(next)
+        let added = new.values.filter { old[$0.id] == nil }, removed = old.values.filter { new[$0.id] == nil }
+        let pairs = old.values.compactMap { a in new[a.id].flatMap { a == $0 ? nil : (a, $0) } }
+        func any(_ differ: (Clip, Clip) -> Bool) -> Bool { pairs.contains { differ($0.0, $0.1) } }
+        func contains(_ whole: Clip, _ part: Clip) -> Bool {
+            whole.mediaID == part.mediaID && whole.text == part.text && whole.sourceIn <= part.sourceIn && part.sourceIn < whole.sourceIn + max(whole.sourceLength, 1)
+        }
+
+        if !added.isEmpty {
+            if added.contains(where: { still in still.frozen && !old.values.contains { $0.frozen && $0.mediaID == still.mediaID } }) { return "Freeze Frame" }
+            if added.allSatisfy(\.audioOnly), any({ $0.volume > 0 && $1.volume == 0 }) { return "Detach Audio" }
+            let cut = removed + pairs.filter { $0.0.duration != $0.1.duration }.map(\.0)
+            if added.allSatisfy({ part in cut.contains { contains($0, part) } }) {
+                if cut.map(\.duration).reduce(0, +) == (added + cut.compactMap { new[$0.id] }).map(\.duration).reduce(0, +) { return "Split" }
+                return added.count == 1 && removed.count == 1 ? "Delete Left" : "Cut Out Parts"
+            }
+            return named("Add", added)
+        }
+        if !removed.isEmpty {
+            if removed.allSatisfy(\.audioOnly), any({ $0.volume == 0 && $1.volume > 0 }) { return "Reattach Audio" }
+            if removed.allSatisfy({ gone in pairs.contains { !contains($0.0, gone) && contains($0.1, gone) } }) { return "Join Clips" }
+            return named("Delete", removed)
+        }
+
+        if rate != next.rate { return "Change Frame Rate" }
+        if ratio != next.ratio { return "Change Ratio" }
+        if magnet != next.magnet { return next.magnet ? "Turn On Magnet" : "Turn Off Magnet" }
+        if linked != next.linked { return next.linked ? "Turn On Linkage" : "Turn Off Linkage" }
+        if ducking != next.ducking { return next.ducking ? "Turn On Ducking" : "Turn Off Ducking" }
+
+        if any({ $0.mediaID != $1.mediaID }) { return "Reverse" }
+        if any({ $0.speed != $1.speed }) { return "Change Speed" }
+        let trimmed = pairs.filter { $0.0.duration != $0.1.duration || $0.0.sourceIn != $0.1.sourceIn }
+        if !trimmed.isEmpty {
+            if trimmed.allSatisfy({ $0.0.duration == $0.1.duration }) { return "Slip" }
+            return trimmed.count == 2 && trimmed.map(\.0.duration).reduce(0, +) == trimmed.map(\.1.duration).reduce(0, +) ? "Roll" : "Trim"
+        }
+        let kinds: [(name: String, differ: (Clip, Clip) -> Bool)] = [
+            ("Change Text", { $0.text != $1.text }), ("Change Transition", { $0.transition != $1.transition }), ("Change Effects", { $0.effects != $1.effects }),
+            ("Change Color", { $0.look != $1.look || $0.grade != $1.grade || $0.colorKeys != $1.colorKeys }), ("Change Volume", { $0.volume != $1.volume }),
+            ("Change Fade", { ($0.fadeIn, $0.fadeOut) != ($1.fadeIn, $1.fadeOut) }), ("Crop", { ($0.crop, $0.corners) != ($1.crop, $1.corners) }), ("Mirror", { $0.mirrored != $1.mirrored }),
+            ("Change Opacity", { $0.opacity != $1.opacity }), ("Change Animation", { $0.motion != $1.motion || $0.wordsOver != $1.wordsOver }), ("Change Keyframes", { $0.keys != $1.keys }),
+            ("Rotate", { $0.rotation != $1.rotation }), ("Change Size", { $0.scale != $1.scale }), ("Change Position", { ($0.x, $0.y) != ($1.x, $1.y) }),
+        ]
+        let found = kinds.filter { any($0.differ) }.map(\.name)
+        if found.count == 1 { return found[0] }
+        if !found.isEmpty { return Set(found).isSubset(of: ["Rotate", "Change Size", "Change Position"]) ? "Transform" : pairs.count == 1 ? "Change Clip" : "Change Clips" }
+        if !pairs.isEmpty || tracks.map({ $0.clips.map(\.id) }) != next.tracks.map({ $0.clips.map(\.id) }) { return "Move" }
+
+        for (a, b) in zip(tracks, next.tracks) {
+            if a.locked != b.locked { return b.locked ? "Lock Track" : "Unlock Track" }
+            if a.hidden != b.hidden { return b.hidden ? "Hide Track" : "Show Track" }
+            if a.muted != b.muted { return b.muted ? "Mute Track" : "Unmute Track" }
+        }
+        if markers != next.markers { return next.markers.count > markers.count ? "Add Marker" : next.markers.count < markers.count ? "Delete Marker" : "Change Marker" }
+        if media != next.media { return next.media.count > media.count ? "Import" : next.media.count < media.count ? "Remove Media" : "Change Media" }
+        if reference != next.reference { return next.reference == nil ? "Remove Reference" : "Add Reference" }
+        return name != next.name ? "Rename Project" : "Change"
     }
 }

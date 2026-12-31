@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CoreImage
 import Observation
@@ -36,8 +37,8 @@ final class Editor {
     /// Stays when another project is opened, so clips can go from one to the other.
     private(set) var copied: Copied?
 
-    /// One undoable step: the project before it, and the agent turn that made it. nil is the user.
-    private typealias Step = (before: Project, turn: Int?)
+    /// One undoable step: the project before it, the agent turn that made it (nil is the user), and what it did.
+    private typealias Step = (before: Project, turn: Int?, name: String)
     @ObservationIgnored private var undoStack: [Step] = []
     @ObservationIgnored private var redoStack: [Step] = []
     /// The latest agent turn. The session raises it for every message.
@@ -46,7 +47,11 @@ final class Editor {
     @ObservationIgnored var onClose: (() -> Void)?
     /// True while the project still holds edits from the latest agent turn.
     private(set) var canUndoTurn = false
-    @ObservationIgnored private var lastEdit: (key: String, at: Date)?
+    @ObservationIgnored private var lastEdit: (key: String, at: Date, press: Int)?
+    /// Counts the mouse presses in the app: each one starts its own undo step.
+    @ObservationIgnored var press = 0
+    /// Whether the mouse is down. Asked, not followed: a slider keeps the release to itself.
+    @ObservationIgnored var pressed = { NSEvent.pressedMouseButtons & 1 == 1 }
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The project as it is on disk. nil when there is no file yet.
     @ObservationIgnored private var saved: Project?
@@ -64,16 +69,16 @@ final class Editor {
 
     // MARK: Commands
 
-    /// Runs one undoable edit. Edits with the same `key` within a second share one undo step, for sliders.
-    /// Keys that start with "drag:" are unique per drag and merge however long it takes.
+    /// Runs one undoable edit. Edits with the same `key` during one mouse press share one undo step, for sliders.
+    /// Without the mouse they do within a second. Keys that start with "drag:" are unique per drag and always merge.
     func edit(_ key: String? = nil, _ change: (inout Project) -> Void) {
         var next = project
         change(&next)
         next.settle(from: project)
         guard next != project else { return }
-        let merges = key != nil && lastEdit?.key == key && (key!.hasPrefix("drag:") || Date.now.timeIntervalSince(lastEdit!.at) < 1)
-        if !merges { undoStack.append((project, nil)) }
-        lastEdit = key.map { ($0, .now) }
+        let merges = lastEdit.map { last in last.key == key && (last.key.hasPrefix("drag:") || last.press == press && (pressed() || Date.now.timeIntervalSince(last.at) < 1)) } ?? false
+        if !merges { undoStack.append((project, nil, project.changeName(to: next))) }
+        lastEdit = key.map { ($0, .now, press) }
         redoStack = []
         apply(next)
     }
@@ -92,7 +97,7 @@ final class Editor {
         }
         // A copy from before the request, that outlives the undo list.
         if let file, !undoStack.contains(where: { $0.turn == turn }) { try? Version.keep(JSONEncoder().encode(project), of: file, agent: true) }
-        undoStack.append((project, turn))
+        undoStack.append((project, turn, "Agent: " + project.changeName(to: next)))
         lastEdit = nil
         redoStack = []
         apply(next)
@@ -104,7 +109,7 @@ final class Editor {
             let old = try JSONDecoder().decode(Project.self, from: Data(contentsOf: version.url))
             try Version.keep(JSONEncoder().encode(project), of: file)
             guard old != project else { return }
-            undoStack.append((project, nil))
+            undoStack.append((project, nil, "Restore Version"))
             (lastEdit, redoStack) = (nil, [])
             apply(old)
         } catch {
@@ -126,18 +131,64 @@ final class Editor {
         saveNow()
     }
 
+    /// What Undo would take back. nil when there is nothing.
+    var undoName: String? {
+        // The stack is not observed, but no step comes or goes without the project.
+        _ = project
+        guard let last = undoStack.last else { return nil }
+        let count = undoesTurn ? undoStack.count { $0.turn == last.turn } : 1
+        return count > 1 ? "Agent: \(count) Changes" : last.name
+    }
+    var redoName: String? {
+        _ = project
+        return redoStack.last?.name
+    }
+
+    /// Whether the latest step belongs to a finished agent turn. While the turn runs, undo takes back its steps one by one.
+    private var undoesTurn: Bool { undoStack.last?.turn.map { $0 != turn || agent.status == .idle } ?? false }
+
+    /// Takes back the latest step, or the whole agent turn when that came last, and selects what came back.
     func undo() {
-        guard let step = undoStack.popLast() else { return }
-        redoStack.append((project, step.turn))
-        lastEdit = nil
-        apply(step.before)
+        let before = project
+        if !(undoesTurn && undoWholeTurn()) { undoStep() }
+        show(from: before)
     }
 
     func redo() {
         guard let step = redoStack.popLast() else { return }
-        undoStack.append((project, step.turn))
+        let before = project
+        undoStack.append((project, step.turn, step.name))
         lastEdit = nil
         apply(step.before)
+        show(from: before)
+    }
+
+    private func undoStep() {
+        guard let step = undoStack.popLast() else { return }
+        redoStack.append((project, step.turn, step.name))
+        lastEdit = nil
+        apply(step.before)
+    }
+
+    /// Leaves the history as if the turn had come last: what the user did during it becomes the step before, and one redo brings the turn back.
+    /// False when it is a single step, or when the user has changed all of it since.
+    private func undoWholeTurn() -> Bool {
+        guard let name = undoName, let turn = undoStack.last?.turn, let first = undoStack.firstIndex(where: { $0.turn == turn }), first < undoStack.count - 1 else { return false }
+        let start = undoStack[first].before, next = without(turn).project
+        guard next != project else { return false }
+        redoStack.append((project, turn, name))
+        undoStack.removeSubrange(first...)
+        if next != start { undoStack.append((start, nil, start.changeName(to: next))) }
+        lastEdit = nil
+        apply(next)
+        return true
+    }
+
+    private func show(from before: Project) {
+        let ids = before.touched(by: project)
+        guard !ids.isEmpty else { return }
+        selection = ids
+        reveal(ids)
     }
 
     /// Undoes the latest step only when this agent turn made it.
@@ -145,35 +196,39 @@ final class Editor {
         guard let last = undoStack.last else { throw AgentError("There is nothing to undo.") }
         guard last.turn == turn else { throw AgentError("The latest change is not yours from this turn, so it was left alone.") }
         guard held.isEmpty else { throw AgentError("The user is moving a clip right now. Try again in a moment.") }
-        undo()
+        undoStep()
     }
 
     /// Takes back every edit of the latest agent turn and keeps what the user did meanwhile.
     /// Returns the clips that stay as they are because the user changed them after the agent.
     @discardableResult
     func undoTurn() -> [Clip] {
-        guard canUndoTurn, let first = undoStack.firstIndex(where: { $0.turn == turn }) else { return [] }
-        let states = undoStack.map(\.before) + [project]
-        let steps = undoStack.indices.filter { undoStack[$0].turn == turn }.map { (before: states[$0], after: states[$0 + 1]) }
-        var next = undoStack[first].before, kept: [Clip] = []
-        if steps.count < undoStack.count - first { (next, kept) = project.reverting(steps) }
-        let changed = next != project
+        guard canUndoTurn else { return [] }
+        let (next, kept) = without(turn), changed = next != project
         // The steps stay in the history as plain steps, so the turn cannot be undone twice.
         for i in undoStack.indices where undoStack[i].turn == turn { undoStack[i].turn = nil }
-        if changed { undoStack.append((project, nil)) }
+        if changed { undoStack.append((project, nil, "Take Back Agent Changes")) }
         lastEdit = nil
         redoStack = []
         apply(next)
         return kept
     }
 
+    /// The project without the edits of an agent turn, and the clips that stay because the user changed them after it.
+    private func without(_ turn: Int) -> (project: Project, kept: [Clip]) {
+        let states = undoStack.map(\.before) + [project], mine = undoStack.indices.filter { undoStack[$0].turn == turn }
+        guard mine.count < undoStack.count - mine[0] else { return (states[mine[0]], []) }
+        return project.reverting(mine.map { (before: states[$0], after: states[$0 + 1]) })
+    }
+
     private func apply(_ next: Project) {
+        let head = preview.isPlaying ? nil : next.playhead(preview.frame, from: project)
         project = next
         canUndo = !undoStack.isEmpty
         canRedo = !redoStack.isEmpty
         canUndoTurn = undoStack.contains { $0.turn == turn }
         selection = selection.filter { next.clip($0) != nil }
-        preview.sync(next)
+        preview.sync(next, at: head)
         save()
     }
 
@@ -266,6 +321,14 @@ final class Editor {
 
     /// From the first selected clip, or from the playhead.
     func selectToTheRight() { selection = project.clips(from: selection.compactMap(project.clip).map(\.start).min() ?? preview.frame) }
+    /// Up to the last selected clip, or to the playhead.
+    func selectToTheLeft() { selection = project.clips(to: selection.compactMap(project.clip).map(\.end).max() ?? preview.frame) }
+
+    var canJoin: Bool { selected.map { project.joins($0.id) } ?? false }
+    func join() { if let selected { edit { $0.join(selected.id) } } }
+
+    func toggleMagnet() { edit { $0.magnet.toggle(); $0.normalize() } }
+    func toggleLinkage() { edit { $0.linked.toggle() } }
 
     func detachSound() {
         let ids = selection
@@ -279,9 +342,12 @@ final class Editor {
         edit { $0.attachSound(ids) }
     }
 
+    /// Whether the magnet holds all selected clips. A nudge then swaps them with their neighbour.
+    var nudgeSwaps: Bool { !free.isEmpty && project.packs(project.mainIndex) && selection.isDisjoint(with: project.tracks.filter { !$0.isMain && !$0.locked }.flatMap(\.clips).map(\.id)) }
+
     func nudge(_ frames: Int) {
-        let ids = selection
-        edit("nudge") { $0.nudge(ids, by: frames) }
+        let ids = selection, swaps = nudgeSwaps
+        edit(swaps ? nil : "nudge") { swaps ? $0.swap(ids, right: frames > 0) : $0.nudge(ids, by: frames) }
     }
 
     // MARK: Moments
@@ -302,7 +368,13 @@ final class Editor {
     enum Stop { case cut, marker }
     func jump(_ stop: Stop, forward: Bool) {
         let frames = stop == .cut ? project.cuts : project.markers.map(\.frame), now = preview.frame
-        if let next = forward ? frames.first(where: { $0 > now }) : frames.last(where: { $0 < now }) { preview.seek(next) }
+        if let next = forward ? frames.first(where: { $0 > now }) : frames.last(where: { $0 < now }) { go(to: next) }
+    }
+
+    /// Moves the playhead by a key or a menu, and brings it into view.
+    func go(to frame: Int) {
+        preview.seek(frame)
+        canvas?.showPlayhead()
     }
 
     /// Moves and sizes of a clip with keyframes go into the one at the playhead.
@@ -426,7 +498,8 @@ final class Editor {
         if preview.isPlaying { preview.togglePlay() }
         onClose?()
         saveNow()
-        (project, file, selection, held, saved, savedAt, lastEdit, cropping) = (Project(), nil, [], [], nil, nil, nil, nil)
+        leave()
+        (project, file, selection, held, saved, savedAt, lastEdit, cropping, blade) = (Project(), nil, [], [], nil, nil, nil, nil, false)
         (undoStack, redoStack, canUndo, canRedo, canUndoTurn) = ([], [], false, false, false)
         preview.sync(project)
         preview.seek(0)
@@ -437,6 +510,7 @@ final class Editor {
             project = try JSONDecoder().decode(Project.self, from: Data(contentsOf: file))
             saved = project
             preview.sync(project)
+            comeBack()
         } catch {
             // Keep the unreadable file: the next autosave would overwrite it.
             let aside = file.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date.now.timeIntervalSince1970)).json")
@@ -449,6 +523,23 @@ final class Editor {
                 alert = "The saved project could not be read. It was left as it is: \(file.path)"
             }
         }
+    }
+
+    /// Where projects were left, the latest first. Outside the project file: only looking at a project does not change it.
+    private var places: [[String: Any]] {
+        get { UserDefaults.standard.array(forKey: "places") as? [[String: Any]] ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.prefix(100)), forKey: "places") }
+    }
+
+    private func leave() {
+        guard let file else { return }
+        places = [["file": file.path, "frame": preview.frame, "zoom": zoom]] + places.filter { $0["file"] as? String != file.path }
+    }
+
+    private func comeBack() {
+        guard let file, let place = places.first(where: { $0["file"] as? String == file.path }), let frame = place["frame"] as? Int, let old = place["zoom"] as? Double else { return }
+        preview.seek(frame)
+        zoom = min(max(old, TimelineView.zoomRange.lowerBound), TimelineView.zoomRange.upperBound)
     }
 
     private func save() {
@@ -512,6 +603,16 @@ extension Project {
         }
         let old = contents(self), new = contents(other)
         return Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }
+    }
+
+    /// What to look at after an undo: the clips of `next` that came back, else those that changed.
+    /// A clip that only followed others counts when there is nothing else.
+    func touched(by next: Project) -> Set<UUID> {
+        func byID(_ p: Project) -> [UUID: Clip] { Dictionary(p.tracks.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+        let old = byID(self), new = byID(next), all = moves(to: next).filter { new[$0] != nil }
+        let main = Set(next.tracks[next.mainIndex].clips.map(\.id))
+        let own = all.filter { id in old[id].map { var c = $0; c.start = new[id]!.start; return c != new[id] } ?? false }
+        return [all.filter { old[$0] == nil }, own, all.intersection(main), all].first { !$0.isEmpty } ?? []
     }
 
     /// The same, plus clips that changed places on the packed main track.

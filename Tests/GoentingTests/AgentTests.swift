@@ -40,6 +40,8 @@ struct AgentToolTests {
     @Test func buildsAndCutsATimeline() async throws {
         await fill()
         #expect(main.map(\.duration) == [300, 90] && main[1].sourceIn == 60 && editor.agent.touched.clips.count == 2)
+        // While the turn runs, undo goes step by step.
+        editor.agent.status = .working
         let steps = editor.canUndo
         let cuts = (1...40).map { Double($0) * 0.2 }
         let text = await ok("split_clips", ["clips": [["clip": main[0].id.short, "at": cuts]]])

@@ -495,7 +495,8 @@ final class TimelineCanvas: NSView {
     private func projectChanged() {
         observeProject()
         drawn = nil
-        if editor.file != openFile || editor.trackSize != lastRows ?? editor.trackSize {
+        let opened = editor.file != openFile
+        if opened || editor.trackSize != lastRows ?? editor.trackSize {
             (openFile, mainTop, slides, rise, views) = (editor.file, nil, [:], nil, [])
             lastProject = nil
         }
@@ -516,6 +517,8 @@ final class TimelineCanvas: NSView {
         if let id = drag?.clip { if editor.project.clip(id) == nil { cancelDrag() } else if dragging { updateDrag() } }
         refresh()
         settleRows()
+        // A project opens where it was left.
+        if opened { showPlayhead() }
     }
 
     private func observeAgent() {
@@ -653,6 +656,8 @@ final class TimelineCanvas: NSView {
     }
 
     override func setFrameSize(_ size: NSSize) {
+        let first = bounds.width == 0 && size.width > 0
+        defer { if first { showPlayhead() } }
         if size.height != bounds.height { mainTop = nil }
         super.setFrameSize(size)
         let path = CGMutablePath()

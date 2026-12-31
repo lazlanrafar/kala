@@ -405,6 +405,7 @@ struct OperationCanvasTests {
         drag(view, CGPoint(x: l.x(100) + 2, y: y), CGPoint(x: l.x(90) + 2, y: y), .command)
         #expect(editor.project.tracks[0].clips.map(\.duration) == [90, 110, 100], "from the other side of the cut")
         editor.undo()
+        editor.selection = []
         drag(view, CGPoint(x: l.x(100) - 2, y: y), CGPoint(x: l.x(100) - 2, y: y), .command)
         #expect(editor.selection == [ids[0]] && editor.project == before, "a click with command still selects")
         drag(view, CGPoint(x: l.x(150), y: y), CGPoint(x: l.x(140), y: y), .option)

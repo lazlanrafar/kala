@@ -60,9 +60,11 @@ final class Preview {
     /// Opened files are known by their path, and another file may be there now.
     func forget() { (sources, built) = ([:], nil) }
 
-    func sync(_ project: Project) {
+    /// `frame` is where the picture at the playhead went. The old picture stays until the new cut is ready.
+    func sync(_ project: Project, at frame: Int? = nil) {
         self.project = project
-        if frame > project.duration { frame = project.duration }
+        if let frame { self.frame = min(max(frame, 0), project.duration) }
+        if self.frame > project.duration { self.frame = project.duration }
         let timing = Timing(project)
         if timing.duration == 0 {
             building?.task.cancel()
