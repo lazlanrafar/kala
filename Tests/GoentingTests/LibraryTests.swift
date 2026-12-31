@@ -328,7 +328,7 @@ struct LibraryTests {
         #expect(skimmer.image != nil && skimmer.reads <= 2 && skimmer.seconds == 19.9)
     }
 
-    @Test func everyCardCanBeDragged() async throws {
+    func everyCardCanBeDragged() async throws {
         let e = Editor(), memes = MemeStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) { _ in throw MemeError("offline") }
         defer { try? FileManager.default.removeItem(at: memes.folder) }
         for (tab, emoji, at, want) in [(.text, false, CGPoint(x: 70, y: 100), "text"), (.stickers, true, CGPoint(x: 170, y: 130), "text"), (.effects, false, CGPoint(x: 70, y: 130), "effect"), (.transitions, false, CGPoint(x: 70, y: 130), "transition"),
@@ -378,5 +378,12 @@ struct LibraryTests {
         #expect(middle.values.allSatisfy { $0 < .milliseconds(250) }, "\(middle)")
         if ProcessInfo.processInfo.environment["GOENTING_RENDER"] != nil { print("LIBRARY", middle) }
         cards[0].hover(nil)
+    }
+}
+
+/// It puts windows in front, which takes the keyboard focus from tests that type.
+extension TypingTests {
+    @MainActor struct CardDragTests {
+        @Test func everyCardCanBeDragged() async throws { try await LibraryTests().everyCardCanBeDragged() }
     }
 }

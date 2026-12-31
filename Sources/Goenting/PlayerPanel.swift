@@ -59,7 +59,7 @@ struct PlayerPanel: View {
             .disabled(editor.project.duration == 0)
             .accessibilityLabel(editor.preview.isPlaying ? "Pause" : "Play")
             HStack(spacing: 10) {
-                Timecode(preview: editor.preview, duration: editor.project.duration, rate: editor.project.rate)
+                Timecode(preview: editor.preview, duration: editor.project.duration, rate: editor.project.rate) { editor.canvas?.showPlayhead() }
                 Spacer()
                 Menu {
                     Picker("View size", selection: $zoom) {
@@ -101,6 +101,7 @@ struct Timecode: View {
     let duration: Int
     let rate: FrameRate
     @State var typed: String?
+    var jumped: () -> Void = {}
     @State private var wrong = false
     @FocusState private var focused: Bool
 
@@ -112,7 +113,10 @@ struct Timecode: View {
                     .padding(.horizontal, 4).frame(width: 84, height: 22).background(Theme.control, in: .rect(cornerRadius: 4))
                     .onSubmit(go).onExitCommand { typed = nil }
                     .onAppear { focused = true }
-                    .onChange(of: focused) { if !focused { typed = nil } }
+                    .onChange(of: focused) {
+                        // Return lets go of the keyboard for a moment, and after a wrong time the field takes it back.
+                        if !focused { Task { try? await Task.sleep(for: .milliseconds(100)); if !focused { typed = nil } } }
+                    }
             } else {
                 Button { (typed, wrong) = (timecode(preview.frame, rate), false) } label: { Text(timecode(preview.frame, rate)).frame(height: 22).contentShape(.rect) }
                     .buttonStyle(.plain).foregroundStyle(Theme.accent)
@@ -126,9 +130,10 @@ struct Timecode: View {
     }
 
     private func go() {
-        guard let typed, let frame = rate.frame(typed: typed, from: preview.frame) else { return wrong = true }
+        guard let typed, let frame = rate.frame(typed: typed, from: preview.frame) else { return (wrong, focused) = (true, true) }
         self.typed = nil
         preview.seek(frame)
+        jumped()
     }
 }
 

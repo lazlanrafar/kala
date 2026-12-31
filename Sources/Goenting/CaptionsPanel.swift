@@ -252,7 +252,7 @@ private struct CaptionRow: View {
         NSApp.keyWindow?.makeFirstResponder(nil)
         editing = nil
         editor.selection = [clip.id]
-        editor.preview.seek(clip.start)
+        editor.go(to: clip.start)
     }
 
     private func edit() {
@@ -281,13 +281,21 @@ private struct CaptionField: View {
             .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.accent) }
             .onSubmit(done)
             .onExitCommand { cancelled = true; done() }
-            .onAppear { typing = true }
+            .onAppear {
+                typing = true
+                editor.finishTyping = keep
+            }
             .onChange(of: typing) { if !typing { done() } }
             .onDisappear {
-                // A caption without text would stay behind unseen. Delete is for that.
-                guard !cancelled, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                editor.edit { [draft] in $0.update(clip.id) { $0.text?.string = draft } }
+                editor.finishTyping = nil
+                keep()
             }
+    }
+
+    private func keep() {
+        // A caption without text would stay behind unseen. Delete is for that.
+        guard !cancelled, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        editor.edit { [draft] in $0.update(clip.id) { $0.text?.string = draft } }
     }
 }
 

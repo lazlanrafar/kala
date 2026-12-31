@@ -213,7 +213,7 @@ struct KeyframeButtons: View {
     }
 
     private func step(_ name: String, _ icon: String, _ frame: Int?) -> some View {
-        Button(name, systemImage: icon) { if let frame { editor.preview.seek(clip.start + frame) } }.disabled(frame == nil).opacity(frame == nil ? 0.3 : 1)
+        Button(name, systemImage: icon) { if let frame { editor.go(to: clip.start + frame) } }.disabled(frame == nil).opacity(frame == nil ? 0.3 : 1)
     }
 }
 

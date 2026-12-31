@@ -26,6 +26,8 @@ struct InspectorTests {
         window.orderBack(nil)
         try await Task.sleep(for: .milliseconds(300))
         if blur { window.makeFirstResponder(nil) }
+        // On a busy Mac the field takes the keyboard later.
+        for _ in 0..<100 where !blur && !(window.firstResponder is NSTextView) { try await Task.sleep(for: .milliseconds(20)) }
         try await Task.sleep(for: .milliseconds(50))
         return host
     }
@@ -108,6 +110,7 @@ struct InspectorTests {
         _ = try await show(Timecode(preview: preview, duration: 100, rate: .r30, typed: "00:00:00:20"), blur: false)
         try await key(0, "x")
         try await key(36, "\r")
+        for _ in 0..<50 where (window.firstResponder as? NSTextView)?.string != "x" { try await Task.sleep(for: .milliseconds(20)) }
         #expect(preview.frame == 20 && (window.firstResponder as? NSTextView)?.string == "x", "no time: the field stays")
     }
 

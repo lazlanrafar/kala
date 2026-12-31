@@ -54,6 +54,16 @@ extension TypingTests {
             try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: name + ".png"))
         }
 
+        @Test func closingTheProjectKeepsWhatIsBeingTyped() async throws {
+            let list = try await open(3)
+            for _ in 0..<2 { try await click(list, row: 1) }
+            (window.firstResponder as? NSTextView)?.selectAll(nil)
+            try await type("z")
+            #expect(editor.project.captions[1].text?.string == "caption 1")
+            editor.finishTyping?()
+            #expect(editor.project.captions[1].text?.string == "z")
+        }
+
         @Test func clickGoesThereAndASecondClickEdits() async throws {
             let list = try await open(8)
             #expect(ids.count == 8 && editor.project.captions.map { $0.text!.string }.prefix(3) == ["caption 0", "caption 1", "caption 2"])

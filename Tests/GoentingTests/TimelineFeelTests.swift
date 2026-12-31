@@ -369,7 +369,8 @@ struct TimelineFeelTests {
         try await Task.sleep(for: .milliseconds(500))
         #expect(editor.preview.isPlaying && editor.preview.frame > frame && view.offset.x == place, "it stays where the user went")
         view.showPlayhead()
-        #expect(view.offset.x < 1200)
+        let head = layout(editor, view).x(editor.preview.frame)
+        #expect(view.offset.x != place && head > TimelineLayout.header && head < 1200, "back to the playhead")
         // Left alone, the view turns the page.
         editor.preview.seek(80)
         for _ in 0..<300 where view.offset.x < 900 { try await Task.sleep(for: .milliseconds(20)) }

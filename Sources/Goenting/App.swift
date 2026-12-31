@@ -179,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session.stop()
         Reverser.shared.cancel()
         VoiceRecorder.shared.stop(editor)
+        editor.finishTyping?()
         guard editor.saveNow() else { return false }
         editor.close()
         return true

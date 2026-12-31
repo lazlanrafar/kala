@@ -43,6 +43,8 @@ final class Editor {
     @ObservationIgnored private var redoStack: [Step] = []
     /// The latest agent turn. The session raises it for every message.
     @ObservationIgnored var turn = 0 { didSet { canUndoTurn = undoStack.contains { $0.turn == turn } } }
+    /// Puts text that is still being typed into the project. Set while a field holds back its text.
+    @ObservationIgnored var finishTyping: (() -> Void)?
     /// Runs when the project closes, before it is cleared.
     @ObservationIgnored var onClose: (() -> Void)?
     /// True while the project still holds edits from the latest agent turn.
