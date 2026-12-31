@@ -110,8 +110,12 @@ final class FootageStore: @unchecked Sendable {
             "declined (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (file, name))",
             // Moments the user has kept (1) or turned down (0), by time, since ids of moments change when a file is read again.
             "mark (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, at REAL NOT NULL, keep INTEGER NOT NULL, PRIMARY KEY (file, at))",
+            // Made by `Suggester`, and can be made again at any time. Search does not read them.
+            "look (moment INTEGER PRIMARY KEY REFERENCES moment ON DELETE CASCADE, labels TEXT NOT NULL, light REAL, sharp REAL)",
+            "suggestion (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, score REAL NOT NULL, PRIMARY KEY (file, name))",
+            "flaw (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, kind TEXT NOT NULL, other INTEGER, PRIMARY KEY (file, kind))",
         ] { try run("CREATE TABLE IF NOT EXISTS " + table) }
-        for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
+        for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)", "file_hash ON file (hash)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
         // Before 2027 one model was noted for the whole index.
         if try rows("SELECT 1 FROM pragma_table_info('file') WHERE name = 'model'", read: { _ in }).isEmpty {
             try together {

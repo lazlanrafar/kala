@@ -9,6 +9,7 @@ struct FootagePanel<Side: View>: View {
     @State private var shown: FootageHit?
     @State private var naming = false
     @State private var filtering = false
+    @State private var deciding = false
     @State private var name = ""
 
     var body: some View {
@@ -19,13 +20,19 @@ struct FootagePanel<Side: View>: View {
                     Divider().padding(.vertical, 6)
                     heading("Folders")
                     ForEach(footage.places) { FolderRow(footage: footage, place: $0) }
-                    SideButton(name: "+ Add Folder…", active: false, action: choose)
+                    SideButton(name: "+ Add Folder…", active: false, action: footage.chooseFolders)
                     if !footage.collections.isEmpty { heading("Collections").padding(.top, 8) }
                     ForEach(footage.collections, id: \.name) { item in
                         SideButton(name: item.name, active: footage.like == nil && footage.filter == item.filter) { footage.filter = item.filter; footage.findSimilar(to: nil) }
                             .contextMenu { Button("Delete Collection") { footage.remove(collection: item.name) } }
                     }
-                    SideButton(name: "Duplicates", active: footage.groups != nil) { footage.groups == nil ? footage.findDuplicates() : footage.search(in: editor.project) }.padding(.top, 8)
+                    if !footage.intake.items.isEmpty {
+                        let count = footage.intake.items.count
+                        SideButton(name: "Suggested", active: false) { deciding = true }
+                            .overlay(alignment: .trailing) { Text("\(count)").font(.system(size: 10)).monospacedDigit().foregroundStyle(Theme.accent).padding(.trailing, 8).allowsHitTesting(false).accessibilityHidden(true) }
+                            .accessibilityLabel("Suggested tags for \(count) files").help("Tags to accept or turn down").padding(.top, 8)
+                    }
+                    SideButton(name: "Duplicates", active: footage.groups != nil) { footage.groups == nil ? footage.findDuplicates() : footage.search(in: editor.project) }.padding(.top, footage.intake.items.isEmpty ? 8 : 0)
                 }
             }
             .padding(10).frame(width: 128)
@@ -54,6 +61,7 @@ struct FootagePanel<Side: View>: View {
             folders.forEach(footage.add(folder:))
             return !folders.isEmpty
         }
+        .sheet(isPresented: $deciding) { SuggestionSheet(footage: footage) }
         .popover(item: $shown) { MomentView(editor: editor, footage: footage, hit: $0) }
         .alert("Save as Collection", isPresented: $naming) {
             TextField("Name", text: $name)
@@ -63,13 +71,6 @@ struct FootagePanel<Side: View>: View {
     }
 
     private func heading(_ text: String) -> some View { Text(text).font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.horizontal, 10) }
-
-    private func choose() {
-        let panel = NSOpenPanel()
-        (panel.canChooseFiles, panel.canChooseDirectories, panel.allowsMultipleSelection, panel.prompt) = (false, true, true, "Add")
-        panel.message = "Kala reads the videos, photos and sounds in this folder. It only reads them. They are renamed or moved when you choose Tidy Files and confirm the list."
-        if panel.runModal() == .OK { panel.urls.forEach(footage.add(folder:)) }
-    }
 
     // MARK: Search
 
@@ -94,6 +95,7 @@ struct FootagePanel<Side: View>: View {
                 Button("Look for New Files") { footage.rescan() }.disabled(footage.places.isEmpty)
                 Toggle("Pause Reading", isOn: $footage.paused)
                 Toggle("Also Listen to Speech (slower)", isOn: $footage.listens).disabled(!Captioner.shared.ready)
+                Toggle("Suggest Tags After a Scan", isOn: $footage.suggests)
                 Divider()
                 Button("Save as Collection…") { name = footage.filter.words; naming = true }.disabled(footage.filter.isEmpty || footage.like != nil)
                 Divider()
@@ -204,7 +206,7 @@ struct FootagePanel<Side: View>: View {
             VStack(spacing: 10) {
                 Image(systemName: "folder.badge.plus").font(.system(size: 28))
                 Text("Add folders with your raw footage, also on external drives.\nYour files are only read, until you choose to tidy them.").multilineTextAlignment(.center)
-                Button("Add Folder…", action: choose)
+                Button("Add Folder…", action: footage.chooseFolders)
             }
             .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if footage.hits.isEmpty {
@@ -229,6 +231,15 @@ struct FootagePanel<Side: View>: View {
 
     private func empty(_ icon: String, _ text: String) -> some View {
         VStack(spacing: 8) { Image(systemName: icon).font(.system(size: 28)); Text(text) }.foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension Footage {
+    func chooseFolders() {
+        let panel = NSOpenPanel()
+        (panel.canChooseFiles, panel.canChooseDirectories, panel.allowsMultipleSelection, panel.prompt) = (false, true, true, "Add")
+        panel.message = "Kala reads the videos, photos and sounds in this folder. It only reads them. They are renamed or moved when you choose Tidy Files and confirm the list."
+        if panel.runModal() == .OK { panel.urls.forEach(add(folder:)) }
     }
 }
 
