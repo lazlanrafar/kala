@@ -6,7 +6,7 @@ import SwiftUI
 final class PhotoDesk {
     static let shared = PhotoDesk(PhotoStore(root: ProjectStore.root.appending(path: "photos")))
 
-    enum Mark: String, CaseIterable { case all = "All", pick = "Picked", none = "Unmarked", reject = "Rejected" }
+    enum Mark: String, CaseIterable { case all = "All", pick = "Picked", edited = "Edited", none = "Unmarked", reject = "Rejected" }
 
     @ObservationIgnored let store: PhotoStore
     @ObservationIgnored let stage = PhotoStage()
@@ -195,11 +195,12 @@ final class PhotoDesk {
         return photos.filter { photo in
             let record = records[photo.url]
             guard (record?.stars ?? 0) >= stars else { return false }
-            return switch mark { case .all: true; case .pick: record?.flag == .pick; case .reject: record?.flag == .reject; case .none: record?.flag == nil }
+            return switch mark { case .all: true; case .pick: record?.flag == .pick; case .edited: isEdited(photo); case .reject: record?.flag == .reject; case .none: record?.flag == nil }
         }
     }
 
     func record(_ photo: Photo) -> PhotoRecord { records[photo.url] ?? PhotoRecord(name: photo.name, bytes: photo.bytes) }
+    func isEdited(_ photo: Photo) -> Bool { records[photo.url].map { $0.edit != PhotoEdit() } ?? false }
     var edit: PhotoEdit { current.map { record($0).edit } ?? PhotoEdit() }
     /// What a rating, a paste or an export works on. The sliders change only the open photo.
     var targets: [Photo] { shown.filter { selection.contains($0.url) } }
@@ -299,6 +300,7 @@ final class PhotoDesk {
     // MARK: Copy and paste
 
     var canCopy: Bool { current != nil }
+    var hasCopied: Bool { copied != nil }
     var canPaste: Bool { copied != nil && !targets.isEmpty }
     func copy() { if let current { copied = Copied(edit: edit, raw: current.raw) } }
 

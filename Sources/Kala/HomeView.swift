@@ -186,7 +186,7 @@ struct HomeView: View {
                     case .home: HomePage(home: home)
                     case .studio: StudioHome(home: home)
                     case .photo: PhotoHome()
-                    case .archive: ArchiveHome()
+                    case .archive: ArchiveHome(projects: home.cards ?? [])
                     case .ai: AIHome()
                     case .guide: GuideHome()
                     }

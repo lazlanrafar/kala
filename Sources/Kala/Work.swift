@@ -99,7 +99,7 @@ struct WorkCard<Actions: View>: View {
             case .photo where pictures.count > 1:
                 HStack(spacing: 2) {
                     picture(0).frame(width: (w - 2) * 0.655, height: h).clipped()
-                    VStack(spacing: 2) { ForEach(1..<min(3, pictures.count), id: \.self) { picture($0).frame(maxWidth: .infinity, maxHeight: .infinity).clipped() } }
+                    VStack(spacing: 2) { ForEach(1..<min(3, pictures.count), id: \.self) { picture($0).frame(width: (w - 2) * 0.345, height: pictures.count > 2 ? (h - 2) / 2 : h).clipped() } }
                 }
             case .archive where pictures.count > 1:
                 let side = CGSize(width: (w - 2) / 2, height: pictures.count > 2 ? (h - 2) / 2 : h)

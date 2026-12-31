@@ -70,7 +70,7 @@ struct HomePage: View {
     private func find() {
         let footage = Footage.shared
         app?.go(.archive)
-        if home.glimpse.places == 0 { return footage.chooseFolders() }
+        if home.glimpse.places == 0 { footage.chooseFolders(); return }
         // The search field is not there while similar moments are shown.
         if footage.like != nil { footage.findSimilar(to: nil) }
         footage.typing = true

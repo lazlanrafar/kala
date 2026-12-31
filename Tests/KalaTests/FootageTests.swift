@@ -261,7 +261,7 @@ struct FootageTests {
         footage.filter.without = "orang"
         footage.findSimilar(to: hit)
         try await shot(panel, "footage-similar", 460, 560)
-        try await shot(panel.filters, "footage-filters", 320, 400)
+        try await shot(FootageFilters(footage: footage, inProject: true), "footage-filters", 360, 480)
     }
 
     private func waiting(_ store: FootageStore) throws -> [String] {

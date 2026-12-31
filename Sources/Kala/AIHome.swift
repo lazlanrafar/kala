@@ -3,7 +3,7 @@ import SwiftUI
 /// What waits for the user after a scan: suggested tags and marked files. Suggestions are no tags before they are accepted, so search does not know them.
 @MainActor @Observable
 final class Intake {
-    enum Part: String, CaseIterable { case tags = "Suggestions", marked = "Marked Files", words = "Words", about = "Overview" }
+    enum Part: String, CaseIterable { case tags = "Suggestions", marked = "Marked", words = "Words", about = "Settings" }
     struct Item: Identifiable, Hashable {
         var file: FootageFile
         /// The moment in the middle, for its picture.
@@ -24,6 +24,15 @@ final class Intake {
     // Kept here: the page goes away while a project is open.
     var part = Part.tags
     var selection: Set<Int> = []
+    /// Shows every file, not only the next ones.
+    var showsAll = false
+    /// What is in sight. New ones follow as these are decided, so that accepting all is a look and a click.
+    var shown: [Item] { showsAll ? items : Array(items.prefix(8)) }
+    /// What was decided last, for the line with Undo.
+    var last: String? { decisions.last.map { d in
+        let files = Set(d.rows.map(\.file)).count, what = d.rows.count == 1 ? "“\(d.rows[0].name)”" : counted(files, "file")
+        return d.accepted ? "Tagged \(what)" : "Turned down \(what). It will not come back."
+    } }
     private var decisions: [Decision] = []
     var canUndo: Bool { !decisions.isEmpty }
     @ObservationIgnored private unowned let footage: Footage
@@ -106,30 +115,31 @@ final class Intake {
 /// The page of KALA AI.
 struct AIHome: View {
     @Bindable var footage = Footage.shared
+    @Environment(\.app) private var app
     @State private var restoring = false
 
     var body: some View {
         @Bindable var intake = footage.intake
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("KALA AI").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Picker("Part", selection: $intake.part) { ForEach(Intake.Part.allCases, id: \.self) { Text(name($0)).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        let count = intake.items.count, shown = intake.shown.count
+        VStack(alignment: .leading, spacing: 24) {
+            PageHead(title: "AI", about: count > 0 ? "\(counted(count, "file")) \(count == 1 ? "has" : "have") suggested tags. Nothing is tagged before you accept it." : "Kala suggests tags after it reads new footage.") {
+                Segments(label: "Part", values: Intake.Part.allCases, chosen: $intake.part) { $0 == .marked && !intake.marked.isEmpty ? "Marked (\(intake.marked.count))" : $0.rawValue }.fixedSize()
+                if intake.part == .tags, count > 0 { Button("Accept All \(shown) Shown") { intake.decide(Set(intake.shown.map(\.id)), accept: true) }.buttonStyle(.main).fixedSize() }
+                else if intake.part == .tags, !footage.places.isEmpty { Button { footage.chooseFolders() } label: { Label("Add Folder", systemImage: "folder.badge.plus") }.buttonStyle(.quiet).fixedSize() }
             }
             if let problem = footage.problem ?? footage.download.problem {
-                HStack {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    if footage.problem != nil { Button("Dismiss", systemImage: "xmark") { footage.problem = nil }.labelStyle(.iconOnly).buttonStyle(.pointing) }
+                Strip(icon: "exclamationmark.triangle", color: Theme.warn) {
+                    Text(problem).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    if footage.problem != nil { Button("Dismiss", systemImage: "xmark") { footage.problem = nil }.labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim) }
                 }
             }
             switch intake.part {
-            case .tags, .marked:
-                if footage.places.isEmpty { start } else { SuggestionList(footage: footage, marked: intake.part == .marked) }
+            case .tags, .marked: SuggestionList(footage: footage, marked: intake.part == .marked) { if intake.part == .tags { elsewhere.padding(.top, 24) } }
             case .words: words
             case .about: about
             }
         }
-        .padding([.horizontal, .top], 22).padding(.bottom, 14)
+        .padding([.horizontal, .top], 24).padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             footage.refresh()
@@ -139,47 +149,45 @@ struct AIHome: View {
         .onChange(of: footage.download.ready) { footage.work() }
     }
 
-    private func name(_ part: Intake.Part) -> String {
-        let count = part == .tags ? footage.intake.items.count : part == .marked ? footage.intake.marked.count : 0
-        return part.rawValue + (count > 0 ? " (\(count))" : "")
-    }
-
-    private var start: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "tag").font(.system(size: 40, weight: .light))
-            Text("Add a folder with footage. Kala reads it on this Mac and suggests tags for each file.\nYour files stay as they are.").multilineTextAlignment(.center)
-            Button("Add Folder…") { footage.chooseFolders() }.foregroundStyle(Theme.text)
+    private var elsewhere: some View {
+        let all = ["find", "similar", "captions", "tighten", "voice", "agent"].map(Feature.named)
+        func row(_ features: ArraySlice<Feature>) -> some View { HStack(spacing: 12) { ForEach(features) { feature in TaskCard(feature: feature) { app?.show(feature) } } } }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("AI elsewhere in Kala").font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                row(all[...]).frame(minWidth: 1100)
+                VStack(spacing: 12) { row(all[..<3]); row(all[3...]) }
+            }
         }
-        .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: Words
 
     private var words: some View {
         @Bindable var intake = footage.intake
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Only these words are suggested. Describe in English what to look for, with commas between the words.").foregroundStyle(Theme.dim)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("Only these words are suggested. Describe in English what to look for, with commas between the words.").foregroundStyle(Theme.dim)
+                Spacer(minLength: 12)
+                Button("Restore Standard List…") { restoring = true }.buttonStyle(.bare)
+                Button { intake.words.insert(TagWord(name: ""), at: 0) } label: { Label("Add Word", systemImage: "plus") }.buttonStyle(.main)
+            }
             HStack(spacing: 10) {
                 Text("Tag").frame(width: 220, alignment: .leading)
                 Text("What to look for")
             }
-            .font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.leading, 10).accessibilityHidden(true)
+            .font(.system(size: 12)).foregroundStyle(Theme.dim).padding(.leading, 10).accessibilityHidden(true)
             ScrollView {
-                LazyVStack(spacing: 4) {
+                LazyVStack(spacing: 6) {
                     ForEach($intake.words) { $word in
                         HStack(spacing: 10) {
-                            field("Tag", $word.name).frame(width: 220)
-                            field("What to look for", $word.look)
-                            Button("Remove \(word.name)", systemImage: "xmark") { intake.words.removeAll { $0.id == word.id } }.labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim).help("Remove")
+                            TextField("Tag", text: $word.name).modifier(FieldStyle()).frame(width: 220)
+                            TextField("What to look for", text: $word.look).modifier(FieldStyle())
+                            Button { intake.words.removeAll { $0.id == word.id } } label: { Image(systemName: "xmark").foregroundStyle(Theme.dim).frame(width: 32, height: 32).contentShape(.rect) }.buttonStyle(.pointing).help("Remove").accessibilityLabel("Remove \(word.name)")
                         }
                     }
                 }
                 .padding(.trailing, 10)
-            }
-            HStack {
-                Button("Add Word", systemImage: "plus") { intake.words.insert(TagWord(name: ""), at: 0) }
-                Spacer()
-                Button("Restore Standard List…") { restoring = true }
             }
         }
         .onChange(of: intake.words) { intake.saveWords() }
@@ -188,18 +196,14 @@ struct AIHome: View {
         .confirmationDialog("Replace your words with the standard list?", isPresented: $restoring) { Button("Restore") { intake.words = TagWord.standard } } message: { Text("Tags you have accepted stay.") }
     }
 
-    private func field(_ name: String, _ text: Binding<String>) -> some View {
-        TextField(name, text: text).textFieldStyle(.plain).padding(.horizontal, 10).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
-    }
-
-    // MARK: Overview
+    // MARK: Settings
 
     private var about: some View {
         let total = footage.places.reduce(0) { $0 + $1.total }, done = footage.places.reduce(0) { $0 + $1.done }
         return ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 fact("sparkle.magnifyingglass", "Search by meaning", "Describe a moment in Archive, or under Media in a project. The model runs on this Mac. Places and things work well, moods less so.") {
-                    if footage.download.ready { Text(total > 0 ? "\(done) of \(total) files read" : "No footage yet").monospacedDigit().foregroundStyle(Theme.dim) } else { ModelDownload(download: footage.download) }
+                    if footage.download.ready { Text(total > 0 ? "\(done) of \(counted(total, "file")) read" : "No footage yet").monospacedDigit().foregroundStyle(Theme.dim) } else { ModelDownload(download: footage.download) }
                 }
                 fact("waveform", "Spoken words", "Finds what is said in your footage. Reading takes longer. Whisper runs on this Mac.") {
                     Toggle("Listen to speech", isOn: $footage.listens).disabled(!Captioner.shared.ready).help(Captioner.shared.ready ? "" : "Install speech recognition under Captions first")
@@ -210,6 +214,7 @@ struct AIHome: View {
                 fact("bubble.left.and.text.bubble.right", "Agent", "Edits the open project when you ask, through Claude Code. Your request and what the agent reads of the project go to Anthropic.") { EmptyView() }
                 fact("eye", "Pictures for the agent", "The agent sees pictures only when you allow it, separately for each project. Change it at the top of the agent panel.") { EmptyView() }
             }
+            .toggleStyle(.switch).controlSize(.small)
         }
     }
 
@@ -217,14 +222,14 @@ struct AIHome: View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 15)).frame(width: 32, height: 32).background(Theme.control, in: .rect(cornerRadius: 7)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).fontWeight(.semibold)
                 Text(text).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 20)
             control().fixedSize()
         }
-        .padding(14).background(Theme.header, in: .rect(cornerRadius: 8))
+        .padding(16).background(Theme.header, in: .rect(cornerRadius: Theme.rPanel))
     }
 }
 
@@ -232,71 +237,89 @@ private struct ModelDownload: View {
     let download: FootageDownload
     var body: some View {
         if let part = download.progress {
-            HStack { ProgressView(value: part).frame(width: 120).accessibilityLabel("Downloading the search model"); Button("Cancel") { download.cancel() } }
+            HStack { ProgressView(value: part).frame(width: 120).accessibilityLabel("Downloading the search model"); Button("Cancel") { download.cancel() }.buttonStyle(.textLink) }
         } else {
-            Button("Download Search Model (\(download.bytes / 1_000_000) MB)") { download.start() }
+            Button("Download Search Model (\(download.bytes / 1_000_000) MB)") { download.start() }.buttonStyle(.quiet)
         }
     }
 }
 
-/// The list to decide in, on the page and in the sheet over a project.
-struct SuggestionList: View {
+/// The list to decide in, on the page and in the sheet over a project. `after` stands below it and scrolls with it.
+struct SuggestionList<After: View>: View {
     @Bindable var footage: Footage
     var marked = false
+    @ViewBuilder let after: After
     @FocusState private var focused: Bool
+    @Environment(\.app) private var app
 
     var body: some View {
         @Bindable var intake = footage.intake
-        let items = marked ? intake.marked : intake.items
+        let items = marked ? intake.marked : intake.shown
         VStack(alignment: .leading, spacing: 10) {
             if let now = footage.now { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(now).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.dim) } }
-            if items.isEmpty { empty } else if marked {
+            if items.isEmpty { ScrollView { empty.frame(minHeight: 300); after } } else if marked {
                 Text("Only a hint. Nothing is moved or deleted.").foregroundStyle(Theme.dim)
-                List(items) { SuggestionRow(footage: footage, item: $0) }.listStyle(.plain).scrollContentBackground(.hidden)
+                List { ForEach(items) { row($0) } }.listStyle(.plain).scrollContentBackground(.hidden)
             } else {
-                List(items, selection: $intake.selection) { SuggestionRow(footage: footage, item: $0, numbered: intake.selection == [$0.id]).listRowBackground(ground(intake.selection.contains($0.id))) }
-                    .listStyle(.plain).scrollContentBackground(.hidden).focused($focused)
-                    .onKeyPress(phases: .down) { key in key.modifiers.isDisjoint(with: [.command, .control, .shift]) && intake.press(key.key.character, option: key.modifiers.contains(.option)) ? .handled : .ignored }
-                    .onAppear { focused = true }
+                List(selection: $intake.selection) {
+                    ForEach(items) { row($0, numbered: intake.selection == [$0.id]).listRowBackground(ground(intake.selection.contains($0.id))) }
+                    Group {
+                        if items.count < intake.items.count { Button("Show All \(counted(intake.items.count, "File"))") { intake.showsAll = true }.buttonStyle(.textLink).padding(.top, 12) }
+                        after
+                    }
+                    .listRowSeparator(.hidden).listRowInsets(.init()).listRowBackground(Theme.panel).selectionDisabled()
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden).focused($focused)
+                .onKeyPress(phases: .down) { key in key.modifiers.isDisjoint(with: [.command, .control, .shift]) && intake.press(key.key.character, option: key.modifiers.contains(.option)) ? .handled : .ignored }
+                .onAppear { focused = true }
             }
-            if !marked { actions }
+            if !marked, !intake.items.isEmpty || intake.canUndo { actions }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private func row(_ item: Intake.Item, numbered: Bool = false) -> some View {
+        SuggestionRow(footage: footage, item: item, numbered: numbered).listRowInsets(.init()).listRowSeparatorTint(Theme.line).alignmentGuide(.listRowSeparatorLeading) { _ in 0 }.alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+    }
+
     /// Covers the blue of the system.
-    private func ground(_ selected: Bool) -> some View { Theme.panel.overlay(selected ? Theme.accent.opacity(0.2) : .clear) }
+    private func ground(_ selected: Bool) -> some View { selected ? Theme.accentPale : Theme.panel }
 
     private var actions: some View {
         let intake = footage.intake, count = intake.selection.count
-        return HStack(spacing: 10) {
-            Text("↩ accept, ⌫ turn down, 1 to 5 accept one, ⌥1 to ⌥5 turn down one").font(.system(size: 11)).foregroundStyle(Theme.dim).opacity(intake.items.isEmpty ? 0 : 1)
-            Spacer()
-            Button("Undo") { intake.undo() }.keyboardShortcut("z").disabled(!intake.canUndo)
-            Button("Select All") { intake.selection = Set(intake.items.map(\.id)) }.keyboardShortcut("a").disabled(intake.items.isEmpty)
-            Button(count > 1 ? "Turn Down \(count) Files" : "Turn Down") { intake.decide(intake.selection, accept: false) }.disabled(count == 0)
-            Button(count > 1 ? "Accept \(count) Files" : "Accept") { intake.decide(intake.selection, accept: true) }.disabled(count == 0).tint(Theme.accent)
+        return HStack(spacing: 8) {
+            Text("↩ accept, ⌫ turn down, 1 to 5 accept one, ⌥1 to ⌥5 turn down one").font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1).opacity(intake.items.isEmpty ? 0 : 1)
+            Spacer(minLength: 12)
+            if let last = intake.last { Text(last).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle) }
+            Button("Undo") { intake.undo() }.buttonStyle(.bare).keyboardShortcut("z").disabled(!intake.canUndo)
+            Button("Select All") { intake.selection = Set(intake.shown.map(\.id)) }.buttonStyle(.bare).keyboardShortcut("a").disabled(intake.items.isEmpty)
+            if count > 1 {
+                Button("Turn Down \(count) Files") { intake.decide(intake.selection, accept: false) }.buttonStyle(.bare)
+                Button("Accept \(count) Files") { intake.decide(intake.selection, accept: true) }.buttonStyle(.quiet)
+            }
         }
     }
 
     private var empty: some View {
-        VStack(spacing: 14) {
-            Image(systemName: marked ? "checkmark.circle" : "tag").font(.system(size: 40, weight: .light))
-            if !footage.download.ready {
-                Text("Suggestions come from the search model. It runs on this Mac.")
-                ModelDownload(download: footage.download)
-            } else if !footage.suggests {
-                Text("Suggestions after a scan are off.")
-                Button("Turn On") { footage.suggests = true }.foregroundStyle(Theme.text)
-            } else if footage.paused {
-                Text("Reading footage is paused.")
-                Button("Go On") { footage.paused = false }.foregroundStyle(Theme.text)
-            } else {
-                Text(marked ? "No black, blurred or repeated files found" : "No suggestions to decide on.\nNew ones come after the next scan, when something stands out.").multilineTextAlignment(.center)
-            }
+        // What keeps new suggestions from coming, or that there is nothing left to do.
+        let (title, text, name, act): (String, String, String?, () -> Void) =
+            footage.places.isEmpty ? ("No footage yet", "Add a folder with footage. Kala reads it on this Mac and suggests tags for each file. Your files stay as they are.", "Add Folder", { footage.chooseFolders() })
+            : !footage.download.ready ? ("The search model is missing", "Suggestions come from the search model. It runs on this Mac.", nil, {})
+            : !footage.suggests ? ("Suggestions are off", "Kala reads new footage, but suggests no tags for it.", "Turn On", { footage.suggests = true })
+            : footage.paused ? ("Reading is paused", "New suggestions come after your footage is read.", "Continue Reading", { footage.paused = false })
+            : marked ? ("Nothing marked", "No black, blurred or repeated files were found.", nil, {})
+            : ("All decided", "New suggestions come after the next folder is read.", app == nil ? nil : "Search by Tag in Archive", { app?.go(.archive) })
+        return VStack(spacing: 12) {
+            Image(systemName: title == "All decided" || title == "Nothing marked" ? "checkmark" : "tag").font(.system(size: 28)).foregroundStyle(Theme.dim).accessibilityHidden(true)
+            Text(title).font(.system(size: 17, weight: .semibold))
+            Text(text).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: 420)
+            if let name { Button(name, action: act).buttonStyle(KalaButtonStyle(kind: footage.places.isEmpty ? .main : .quiet)) } else if !footage.download.ready { ModelDownload(download: footage.download) }
         }
-        .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+extension SuggestionList where After == EmptyView {
+    init(footage: Footage, marked: Bool = false) { self.init(footage: footage, marked: marked) { EmptyView() } }
 }
 
 private struct SuggestionRow: View {
@@ -308,29 +331,30 @@ private struct SuggestionRow: View {
 
     var body: some View {
         let intake = footage.intake, name = item.file.name
-        HStack(spacing: 14) {
-            Color.black.frame(width: 120, height: 68)
-                .overlay { if let image { Image(nsImage: image).resizable().scaledToFit() } else { Image(systemName: item.file.kind == .audio ? "waveform" : "photo").foregroundStyle(Theme.dim) } }
-                .clipShape(.rect(cornerRadius: 5)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    ForEach(item.flaws, id: \.self) { Label($0.text, systemImage: "exclamationmark.triangle").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1) }
-                }
-                if item.tags.isEmpty { Text(item.file.path).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.head) } else {
-                    HStack(spacing: 6) { ForEach(Array(item.tags.enumerated()), id: \.element) { chip($1, $0 + 1) } }
-                }
+        HStack(spacing: 16) {
+            Theme.control.frame(width: 112, height: 63)
+                .overlay { if let image { Image(nsImage: image).resizable().scaledToFill() } else { Image(systemName: item.file.kind == .audio ? "waveform" : "photo").foregroundStyle(Theme.dim) } }
+                .clipShape(.rect(cornerRadius: Theme.rPicture)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).truncationMode(.middle)
+                ForEach(item.flaws, id: \.self) { Label($0.text, systemImage: "exclamationmark.triangle").labelStyle(.titleAndIcon).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.warn) }
             }
-            Spacer(minLength: 0)
-            if !item.tags.isEmpty {
-                Button("Turn Down All for \(name)", systemImage: "xmark") { intake.decide([item.id], accept: false) }.help("Turn down all")
-                Button("Accept All for \(name)", systemImage: "checkmark") { intake.decide([item.id], accept: true) }.foregroundStyle(Theme.accent).help("Accept all")
+            .lineLimit(1).frame(width: item.tags.isEmpty ? 320 : 170, alignment: .leading)
+            if item.tags.isEmpty {
+                Text(item.file.path).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Show in Finder") { footage.reveal(item.file) }.buttonStyle(.bare).disabled(!footage.isHere(item.file))
+            } else {
+                Lines(gap: 8) { ForEach(Array(item.tags.enumerated()), id: \.element) { chip($1, $0 + 1) } }.frame(maxWidth: .infinity, alignment: .leading)
+                Button("Turn Down") { intake.decide([item.id], accept: false) }.buttonStyle(.bare).fixedSize().help("Turn down all tags of this file").accessibilityLabel("Turn down all for \(name)")
+                Button { intake.decide([item.id], accept: true) } label: { Label("Accept", systemImage: "checkmark") }.buttonStyle(.quiet).fixedSize().help("Accept all tags of this file").accessibilityLabel("Accept all for \(name)")
             }
         }
-        .labelStyle(RowIcons()).buttonStyle(.pointing).foregroundStyle(Theme.text)
-        .padding(.vertical, 5).help(item.file.path)
-        .contextMenu { Button("Show in Finder") { footage.url(item.file).map { NSWorkspace.shared.activateFileViewerSelecting([$0]) } }.disabled(footage.url(item.file) == nil) }
-        .task(id: item.moment) { image = item.moment.flatMap { try? footage.open().picture($0) }.flatMap { NSImage(data: $0) } }
+        .foregroundStyle(Theme.text).padding(.vertical, 9).help(item.file.path)
+        .contextMenu { Button("Show in Finder") { footage.reveal(item.file) }.disabled(!footage.isHere(item.file)) }
+        .task(id: item.moment) {
+            guard let moment = item.moment, let store = try? footage.open() else { return image = nil }
+            image = await Task.detached { try? store.picture(moment) }.value.flatMap { NSImage(data: $0) }
+        }
     }
 
     private func chip(_ tag: String, _ number: Int) -> some View {
@@ -340,18 +364,13 @@ private struct SuggestionRow: View {
                     if numbered { Text("\(number)").monospacedDigit().foregroundStyle(Theme.dim) }
                     Text(tag).lineLimit(1)
                 }
-                .padding(.leading, 10).padding(.trailing, 4).frame(height: 24).contentShape(.rect)
+                .padding(.leading, 12).padding(.trailing, 4).frame(height: 27).contentShape(.rect)
             }
             .help("Accept").accessibilityLabel("Accept tag \(tag)")
-            Button { footage.intake.decide([item.id], only: tag, accept: false) } label: { Image(systemName: "xmark").font(.system(size: 9)).foregroundStyle(Theme.dim).frame(width: 22, height: 24).contentShape(.rect) }
+            Button { footage.intake.decide([item.id], only: tag, accept: false) } label: { Image(systemName: "xmark").font(.system(size: 9)).foregroundStyle(Theme.dim).frame(width: 26, height: 27).contentShape(.rect) }
                 .help("Turn down").accessibilityLabel("Turn down tag \(tag)")
         }
-        .background(Theme.control, in: .capsule)
-    }
-
-    /// Only the icon, with room to hit it.
-    private struct RowIcons: LabelStyle {
-        func makeBody(configuration: Configuration) -> some View { configuration.icon.frame(width: 26, height: 26).contentShape(.rect) }
+        .buttonStyle(.pointing).background(Theme.control, in: .capsule)
     }
 }
 
@@ -363,12 +382,12 @@ struct SuggestionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Suggested Tags").font(.headline)
+                Text("Suggested Tags").font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }.buttonStyle(.quiet).keyboardShortcut(.cancelAction)
             }
             SuggestionList(footage: footage)
         }
-        .padding(20).frame(width: 860, height: 600).background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12))
+        .padding(24).frame(width: 900, height: 620).sheetStyle()
     }
 }
