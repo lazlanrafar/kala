@@ -62,23 +62,9 @@ struct ColorPanel: View {
         }
         input
         Divider()
-        Grid(horizontalSpacing: 12, verticalSpacing: 16) {
-            GridRow { wheel("Lift", \.lift, 0, reach: 0.15, range: -0.5...0.5); wheel("Gamma", \.gamma, 0, reach: 0.3, range: -1...1) }
-            GridRow { wheel("Gain", \.gain, 1, reach: 0.5, range: 0...2); wheel("Offset", \.offset, 0, reach: 0.15, range: -0.5...0.5, .offset) }
-        }
         // While playing the panel shows the first frame, and a wheel writes all its numbers at once.
-        .disabled(editor.preview.isPlaying && !clip.colorKeys.isEmpty)
-        Divider()
-        row("Contrast", \.contrast, 0...2, .contrast)
-        row("Pivot", \.pivot, 0...1, .contrast)
-        row("Saturation", \.saturation, 0...2, .saturation)
-        row("Hue", \.hue, -180...180, .hue)
-        row("Temp", \.temperature, -1...1, .temperature)
-        row("Tint", \.tint, -1...1, .percent)
-        row("Shadows", \.shadows, -1...1, .percent)
-        row("Highlights", \.highlights, -1...1, .percent)
-        Divider()
-        lut
+        GradeControls(grades: clips.map(\.grade), fixed: editor.preview.isPlaying && !clip.colorKeys.isEmpty,
+                      change: { key, change in editor.updateSelection(key) { change(&$0.grade) } }, setLUT: setLUT) { editor.alert = $0 }
     }
 
     // MARK: Input colour space
@@ -98,18 +84,56 @@ struct ColorPanel: View {
         }
     }
 
-    // MARK: Wheels and sliders
+    /// Two LUT files cannot be mixed, so all keyframes of a clip share one.
+    private func setLUT(_ url: URL?) {
+        func set(_ grade: inout ColorGrade) { grade.lut = url; if url == nil { grade.lutAmount = 1 } }
+        editor.updateSelection("lut") { clip in
+            set(&clip.grade)
+            for k in clip.colorKeys.indices { set(&clip.colorKeys[k].grade) }
+        }
+    }
+}
+
+/// Wheels, sliders and LUT, for clips and for photos. With several grades, it shows the values of the first.
+struct GradeControls: View {
+    let grades: [ColorGrade]
+    /// The wheels cannot be moved now.
+    var fixed = false
+    /// The first argument is an undo key.
+    let change: (String, (inout ColorGrade) -> Void) -> Void
+    let setLUT: (URL?) -> Void
+    let problem: (String) -> Void
+    private var grade: ColorGrade { grades[0] }
+
+    var body: some View {
+        Grid(horizontalSpacing: 12, verticalSpacing: 16) {
+            GridRow { wheel("Lift", \.lift, 0, reach: 0.15, range: -0.5...0.5); wheel("Gamma", \.gamma, 0, reach: 0.3, range: -1...1) }
+            GridRow { wheel("Gain", \.gain, 1, reach: 0.5, range: 0...2); wheel("Offset", \.offset, 0, reach: 0.15, range: -0.5...0.5, .offset) }
+        }
+        .disabled(fixed)
+        Divider()
+        row("Contrast", \.contrast, 0...2, .contrast)
+        row("Pivot", \.pivot, 0...1, .contrast)
+        row("Saturation", \.saturation, 0...2, .saturation)
+        row("Hue", \.hue, -180...180, .hue)
+        row("Temp", \.temperature, -1...1, .temperature)
+        row("Tint", \.tint, -1...1, .percent)
+        row("Shadows", \.shadows, -1...1, .percent)
+        row("Highlights", \.highlights, -1...1, .percent)
+        Divider()
+        lut
+    }
 
     private func wheel(_ name: String, _ path: WritableKeyPath<ColorGrade, Wheel>, _ neutral: Double, reach: Double,
                        range: ClosedRange<Double>, _ units: Units = .wheel) -> some View {
-        WheelView(name: name, value: grade[keyPath: path], neutral: neutral, reach: reach, range: range, units: units, mixed: { part in clips.differ((\Clip.grade).appending(path: path).appending(path: part)) }) { key, change in
-            editor.updateSelection("\(key) \(name)") { change(&$0.grade[keyPath: path]) }
+        WheelView(name: name, value: grade[keyPath: path], neutral: neutral, reach: reach, range: range, units: units, mixed: { part in grades.differ(path.appending(path: part)) }) { key, set in
+            change("\(key) \(name)") { set(&$0[keyPath: path]) }
         }
     }
 
     private func row(_ name: String, _ path: WritableKeyPath<ColorGrade, Double>, _ range: ClosedRange<Double>, _ units: Units) -> some View {
-        ValueRow(name, Binding(get: { grade[keyPath: path] }, set: { new in editor.updateSelection(name) { $0.grade[keyPath: path] = new } }),
-                 range, reset: ColorGrade()[keyPath: path], units: units, mixed: clips.differ((\Clip.grade).appending(path: path)))
+        ValueRow(name, Binding(get: { grade[keyPath: path] }, set: { new in change(name) { $0[keyPath: path] = new } }),
+                 range, reset: ColorGrade()[keyPath: path], units: units, mixed: grades.differ(path))
     }
 
     // MARK: LUT
@@ -138,16 +162,7 @@ struct ColorPanel: View {
             _ = try CubeFile(url)
             setLUT(url)
         } catch {
-            editor.alert = "\(url.lastPathComponent) cannot be used: \(error.localizedDescription)"
-        }
-    }
-
-    /// Two LUT files cannot be mixed, so all keyframes of a clip share one.
-    private func setLUT(_ url: URL?) {
-        func set(_ grade: inout ColorGrade) { grade.lut = url; if url == nil { grade.lutAmount = 1 } }
-        editor.updateSelection("lut") { clip in
-            set(&clip.grade)
-            for k in clip.colorKeys.indices { set(&clip.colorKeys[k].grade) }
+            problem("\(url.lastPathComponent) cannot be used: \(error.localizedDescription)")
         }
     }
 }

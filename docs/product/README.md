@@ -4,14 +4,14 @@ Kala direncanakan menjadi platform media kreatif di Mac. Yang ada sekarang adala
 
 ## Modul
 
-| Modul | Fungsi | Status pada 31 Desember 2026 | Rencana |
+| Modul | Fungsi | Status pada 1 Januari 2027 | Rencana |
 | --- | --- | --- | --- |
 | KALA Studio | Edit video | Ada | [Video Engine](../plans/video-engine.md), [Timeline](../plans/timeline.md), [Editor UI](../plans/editor-ui.md), [Agent](../plans/agent.md), [Style Effects](../plans/style-effects.md) |
-| KALA Photo | Edit foto dan proses RAW | Belum ada | [Photo](../plans/photo.md) |
+| KALA Photo | Edit foto dan proses RAW | Rilis pertama: pilih, develop, warna, crop, salin setelan, export | [Photo](../plans/photo.md) |
 | KALA Archive | Pustaka media dan pengelolaan aset | Sebagian: pencarian, tag, koleksi, duplikat, dan file pendukung | [Footage Library](../plans/footage-library.md), [Archive](../plans/archive.md) |
-| KALA AI | Pencarian pintar, tag, dan otomatisasi | Sebagian: pencarian kalimat dan agent editor | [AI](../plans/ai.md) |
+| KALA AI | Pencarian pintar, tag, dan otomatisasi | Sebagian: pencarian kalimat, usulan tag setelah scan, dan agent editor | [AI](../plans/ai.md) |
 
-Pindah modul lewat sidebar. Home menampilkan semua modul, dan daftar project video ada di Studio. Archive menampilkan library footage tanpa project terbuka. Photo dan AI masih halaman "Coming soon".
+Pindah modul lewat sidebar. Home menampilkan semua modul, dan daftar project video ada di Studio. Archive menampilkan library footage tanpa project terbuka.
 
 ## Masalah
 

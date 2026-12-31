@@ -298,8 +298,8 @@ extension Editor {
     }
 }
 
-extension [Clip] {
-    func differ<T: Equatable>(_ path: KeyPath<Clip, T>) -> Bool { dropFirst().contains { $0[keyPath: path] != self[0][keyPath: path] } }
+extension Array {
+    func differ<T: Equatable>(_ path: KeyPath<Element, T>) -> Bool { dropFirst().contains { $0[keyPath: path] != self[0][keyPath: path] } }
 }
 
 /// The name of a row. A double-click on it resets the value.

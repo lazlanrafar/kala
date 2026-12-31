@@ -16,7 +16,7 @@ Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Statu
 | 6 | [Footage Library](footage-library.md) | medium | in progress | 2027-01-18 | 2027-03-12 | 7 |
 | 7 | [Archive](archive.md) | high | in progress | 2027-03-15 | 2027-04-13 | 4 |
 | 8 | [AI](ai.md) | medium | in progress | 2027-04-14 | 2027-04-30 | 2 |
-| 9 | [Photo](photo.md) | low | draft | 2027-05-03 | 2027-05-07 | 1 |
+| 9 | [Photo](photo.md) | low | in progress | 2027-05-03 | 2027-05-07 | 1 |
 
 ## Yang harus dibuktikan dulu
 

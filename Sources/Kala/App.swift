@@ -14,6 +14,8 @@ struct KalaApp: App {
         .commands {
             let editor = delegate.editor
             let home = editor.file == nil, exporting = delegate.exporter.target != nil
+            // On the page of KALA Photo the Edit menu works on photos.
+            let photo = delegate.photo
             CommandGroup(replacing: .newItem) {
                 Button("New Project") { delegate.newProject() }.keyboardShortcut("n")
                 Divider()
@@ -25,13 +27,13 @@ struct KalaApp: App {
                     .keyboardShortcut("w")
             }
             CommandGroup(replacing: .undoRedo) {
-                Button(editor.undoName.map { "Undo \($0)" } ?? "Undo") { typing?.undo() ?? editor.undo() }.keyboardShortcut("z")
-                Button(editor.redoName.map { "Redo \($0)" } ?? "Redo") { typing?.redo() ?? editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                Button((photo?.undoName ?? editor.undoName).map { "Undo \($0)" } ?? "Undo") { typing?.undo() ?? photo?.undo() ?? editor.undo() }.keyboardShortcut("z")
+                Button((photo?.redoName ?? editor.redoName).map { "Redo \($0)" } ?? "Redo") { typing?.redo() ?? photo?.redo() ?? editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .pasteboard) {
                 Button("Cut") { typed(#selector(NSText.cut(_:))) ? () : editor.cutSelection() }.keyboardShortcut("x")
-                Button("Copy") { typed(#selector(NSText.copy(_:))) ? () : editor.copySelection() }.keyboardShortcut("c")
-                Button("Paste") { typed(#selector(NSText.paste(_:))) ? () : editor.paste() }.keyboardShortcut("v")
+                Button("Copy") { typed(#selector(NSText.copy(_:))) ? () : photo?.copy() ?? editor.copySelection() }.keyboardShortcut("c")
+                Button("Paste") { typed(#selector(NSText.paste(_:))) ? () : photo?.paste() ?? editor.paste() }.keyboardShortcut("v")
                 Menu("Paste Attributes") {
                     Button("All") { editor.pasteAttributes(.all) }.keyboardShortcut("v", modifiers: [.command, .option])
                     Divider()
@@ -40,7 +42,7 @@ struct KalaApp: App {
                 .disabled(editor.copied == nil || !editor.canEditSelection)
                 Button("Duplicate") { editor.duplicate() }.keyboardShortcut("d").disabled(editor.selection.isEmpty)
                 Divider()
-                Button("Select All") { typed(#selector(NSText.selectAll(_:))) ? () : editor.selectAll() }.keyboardShortcut("a")
+                Button("Select All") { typed(#selector(NSText.selectAll(_:))) ? () : photo?.selectAll() ?? editor.selectAll() }.keyboardShortcut("a")
                 Button("Select All to the Left") { editor.selectToTheLeft() }.disabled(home)
                 Button("Select All to the Right") { editor.selectToTheRight() }.keyboardShortcut("a", modifiers: [.command, .shift]).disabled(home)
             }
@@ -170,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let exporter = Exporter()
     private(set) lazy var session = AgentSession(editor: editor)
     let home = Home(root: ProjectStore.root)
+    /// While its page is shown.
+    var photo: PhotoDesk? { editor.file == nil && home.module == .photo ? .shared : nil }
 
     func newProject() {
         guard closeProject() else { return }
@@ -211,12 +215,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await session.link.resume() }
         Footage.shared.exporting = { [exporter] in exporter.target != nil }
         if let path = ProcessInfo.processInfo.environment["KALA_PROJECT"] { editor.open(URL(filePath: path)) }
-        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { [editor] event in
+        PhotoDesk.shared.clip = { [editor] in editor.copied?.clips.first { $0.mediaID != nil && !$0.audioOnly || $0.adjustment } }
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { [editor, weak self] event in
             MainActor.assumeIsolated {
                 editor.usedAt = .now
                 if event.type == .scrollWheel { return false }
-                if event.type == .keyDown { return Self.handle(event, editor, in: NSApp.keyWindow) }
+                if event.type == .keyDown { return self?.photo.map { $0.handle(event, in: NSApp.keyWindow) } ?? Self.handle(event, editor, in: NSApp.keyWindow) }
                 editor.press += 1
+                PhotoDesk.shared.press += 1
                 return false
             } ? nil : event
         }
@@ -224,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard exporter.confirmQuit() else { return stay(sender) }
+        guard exporter.confirmQuit(), PhotoDesk.shared.confirmQuit() else { return stay(sender) }
         guard !closeProject() else {
             guard exporter.target != nil else { return .terminateNow }
             Task { await exporter.stop(); sender.reply(toApplicationShouldTerminate: true) }

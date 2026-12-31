@@ -16,4 +16,4 @@ Indeks semua halaman. Kala adalah editor video Mac pribadi yang direncanakan men
 | Rencana | [Epic Footage Library](plans/footage-library.md) | Pencarian footage dan perapihan file |
 | Rencana | [Epic Archive](plans/archive.md) | File pendukung hasil scan folder |
 | Rencana | [Epic AI](plans/ai.md) | Tag otomatis dan otomatisasi |
-| Rencana | [Epic Photo](plans/photo.md) | Edit foto dan RAW |
+| Rencana | [Epic Photo](plans/photo.md) | Editor foto dan RAW: isi rilis pertama dan yang belum ada |

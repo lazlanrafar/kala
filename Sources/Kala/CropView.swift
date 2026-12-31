@@ -8,10 +8,8 @@ struct CropView: View {
     @State private var crop: Crop
     @State private var image: CGImage?
     @State private var problem: String?
-    @State private var origin: Crop?
     /// Width by height of what stays. nil is free.
     @State private var shape: Double?
-    private static let least = 0.05
 
     init(editor: Editor, clip: Clip) {
         (self.editor, self.clip) = (editor, clip)
@@ -22,30 +20,13 @@ struct CropView: View {
         let media = editor.project.media(clip.mediaID), aspect = media.map { $0.height > 0 ? $0.width / $0.height : 1 } ?? 1
         VStack(spacing: 14) {
             Text("Crop").font(.headline)
-            GeometryReader { area in
-                let size = area.size, kept = crop.kept(of: CGRect(origin: .zero, size: size))
-                // `kept` counts up from the bottom.
-                let box = CGRect(x: kept.minX, y: crop.top * size.height, width: kept.width, height: kept.height)
-                ZStack {
-                    if let image { Image(decorative: image, scale: 1).resizable() } else if let problem { Text(problem) } else { ProgressView() }
-                    Path { $0.addRect(CGRect(origin: .zero, size: size)); $0.addRect(box) }.fill(.black.opacity(0.6), style: FillStyle(eoFill: true))
-                    Rectangle().strokeBorder(.white, lineWidth: 1.5).contentShape(.rect).frame(width: box.width, height: box.height)
-                        .pointerStyle(origin == nil ? .grabIdle : .grabActive).position(x: box.midX, y: box.midY)
-                        .gesture(DragGesture(coordinateSpace: .named("crop")).onChanged { move($0.translation, size) }.onEnded { _ in origin = nil })
-                    ForEach(0..<4, id: \.self) { corner in
-                        let left = corner % 2 == 0, top = corner < 2
-                        Circle().fill(.white).frame(width: 12, height: 12).padding(8).contentShape(.circle)
-                            .pointerStyle(.frameResize(position: top ? left ? .topLeading : .topTrailing : left ? .bottomLeading : .bottomTrailing))
-                            .position(x: left ? box.minX : box.maxX, y: top ? box.minY : box.maxY)
-                            .gesture(DragGesture(coordinateSpace: .named("crop")).onChanged { pull($0.translation, size, left: left, top: top, aspect) }.onEnded { _ in origin = nil })
-                    }
-                }
-                .coordinateSpace(.named("crop"))
+            CropFrame(crop: $crop, shape: shape.map { $0 / aspect }) {
+                if let image { Image(decorative: image, scale: 1).resizable() } else if let problem { Text(problem) } else { ProgressView() }
             }
             .aspectRatio(aspect, contentMode: .fit).frame(maxWidth: 640, maxHeight: 440).padding(10)
             .accessibilityHidden(true) // the fields offer the same
             HStack {
-                Picker("Shape", selection: Binding(get: { shape }, set: { shape = $0; if let new = $0 { fit(new, aspect) } })) {
+                Picker("Shape", selection: Binding(get: { shape }, set: { shape = $0; if let new = $0 { crop = Crop(shape: new / aspect) } })) {
                     Text("Free").tag(Double?.none)
                     ForEach([("16:9", 16.0 / 9), ("9:16", 9.0 / 16), ("1:1", 1.0), ("4:3", 4.0 / 3), ("4:5", 0.8)], id: \.0) { Text($0.0).tag(Double?.some($0.1)) }
                 }
@@ -74,30 +55,9 @@ struct CropView: View {
     private func edge(_ name: String, _ path: WritableKeyPath<Crop, Double>, _ other: WritableKeyPath<Crop, Double>) -> some View {
         HStack(spacing: 4) {
             Text(name)
-            NumberBox(label: "%", value: Binding(get: { crop[keyPath: path] * 100 }, set: { crop[keyPath: path] = min(max($0 / 100, 0), 1 - Self.least - crop[keyPath: other]); shape = nil }))
+            NumberBox(label: "%", value: Binding(get: { crop[keyPath: path] * 100 }, set: { crop[keyPath: path] = min(max($0 / 100, 0), 1 - Crop.least - crop[keyPath: other]); shape = nil }))
                 .frame(width: 60).accessibilityLabel(name)
         }
-    }
-
-    private func begin() -> Crop {
-        if origin == nil { origin = crop }
-        return origin!
-    }
-
-    private func move(_ by: CGSize, _ size: CGSize) {
-        let old = begin(), x = min(max(by.width / size.width, -old.left), old.right), y = min(max(by.height / size.height, -old.top), old.bottom)
-        crop = Crop(left: old.left + x, top: old.top + y, right: old.right - x, bottom: old.bottom - y)
-    }
-
-    private func pull(_ by: CGSize, _ size: CGSize, left: Bool, top: Bool, _ aspect: Double) {
-        let old = begin()
-        crop = old.pulled(by.width / size.width, by.height / size.height, left: left, top: top, shape: shape.map { $0 / aspect }, least: Self.least)
-    }
-
-    /// The largest part of the picture with this shape, in its middle.
-    private func fit(_ shape: Double, _ aspect: Double) {
-        let ratio = shape / aspect, w = min(1, ratio), h = min(1, 1 / ratio)
-        crop = Crop(left: (1 - w) / 2, top: (1 - h) / 2, right: (1 - w) / 2, bottom: (1 - h) / 2)
     }
 
     private func load() async {
@@ -118,7 +78,72 @@ struct CropView: View {
     }
 }
 
+/// A picture with the frame of its crop on it, to move and to pull at the corners.
+struct CropFrame<Picture: View>: View {
+    @Binding var crop: Crop
+    /// Width by height of what stays, in shares of the picture. nil is free.
+    var shape: Double?
+    /// Lines at the thirds.
+    var lines = false
+    @ViewBuilder let picture: Picture
+    @State private var origin: Crop?
+
+    var body: some View {
+        GeometryReader { area in
+            let size = area.size, kept = crop.kept(of: CGRect(origin: .zero, size: size))
+            // `kept` counts up from the bottom.
+            let box = CGRect(x: kept.minX, y: crop.top * size.height, width: kept.width, height: kept.height)
+            ZStack {
+                picture
+                Path { $0.addRect(CGRect(origin: .zero, size: size)); $0.addRect(box) }.fill(.black.opacity(0.6), style: FillStyle(eoFill: true))
+                if lines {
+                    Path { path in
+                        for part in [1.0 / 3, 2.0 / 3] {
+                            path.addLines([CGPoint(x: box.minX + part * box.width, y: box.minY), CGPoint(x: box.minX + part * box.width, y: box.maxY)])
+                            path.addLines([CGPoint(x: box.minX, y: box.minY + part * box.height), CGPoint(x: box.maxX, y: box.minY + part * box.height)])
+                        }
+                    }
+                    .stroke(.white.opacity(0.35), lineWidth: 1)
+                }
+                Rectangle().strokeBorder(.white, lineWidth: 1.5).contentShape(.rect).frame(width: box.width, height: box.height)
+                    .pointerStyle(origin == nil ? .grabIdle : .grabActive).position(x: box.midX, y: box.midY)
+                    .gesture(DragGesture(coordinateSpace: .named("crop")).onChanged { move($0.translation, size) }.onEnded { _ in origin = nil })
+                ForEach(0..<4, id: \.self) { corner in
+                    let left = corner % 2 == 0, top = corner < 2
+                    Circle().fill(.white).frame(width: 12, height: 12).padding(8).contentShape(.circle)
+                        .pointerStyle(.frameResize(position: top ? left ? .topLeading : .topTrailing : left ? .bottomLeading : .bottomTrailing))
+                        .position(x: left ? box.minX : box.maxX, y: top ? box.minY : box.maxY)
+                        .gesture(DragGesture(coordinateSpace: .named("crop")).onChanged { pull($0.translation, size, left: left, top: top) }.onEnded { _ in origin = nil })
+                }
+            }
+            .coordinateSpace(.named("crop"))
+        }
+    }
+
+    private func begin() -> Crop {
+        if origin == nil { origin = crop }
+        return origin!
+    }
+
+    private func move(_ by: CGSize, _ size: CGSize) {
+        let old = begin(), x = min(max(by.width / size.width, -old.left), old.right), y = min(max(by.height / size.height, -old.top), old.bottom)
+        crop = Crop(left: old.left + x, top: old.top + y, right: old.right - x, bottom: old.bottom - y)
+    }
+
+    private func pull(_ by: CGSize, _ size: CGSize, left: Bool, top: Bool) {
+        crop = begin().pulled(by.width / size.width, by.height / size.height, left: left, top: top, shape: shape, least: Crop.least)
+    }
+}
+
 extension Crop {
+    static let least = 0.05
+
+    /// The largest part of a picture with this width by height, in shares, in its middle.
+    init(shape: Double) {
+        let w = min(1, shape), h = min(1, 1 / shape)
+        self.init(left: (1 - w) / 2, top: (1 - h) / 2, right: (1 - w) / 2, bottom: (1 - h) / 2)
+    }
+
     /// One corner moved by shares of the picture. `shape` is the wanted width by height, also in shares.
     func pulled(_ x: Double, _ y: Double, left: Bool, top: Bool, shape: Double?, least: Double) -> Crop {
         var new = self
