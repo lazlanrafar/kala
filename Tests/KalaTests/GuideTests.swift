@@ -144,8 +144,11 @@ struct GuideTests {
         Footage.shared.filter = FootageFilter()
         app.actions.lead(Feature.named("find"), nil)
         #expect(app.editor.file == nil && app.home.module == .archive && Footage.shared.typing)
-        _ = try await shot(SearchField(footage: .shared, height: 42), CGSize(width: 900, height: 500))
-        #expect(!Footage.shared.typing, "the field took the keyboard")
+        for height in [42.0, 32] {
+            Footage.shared.typing = true
+            _ = try await shot(SearchField(footage: .shared, height: height), CGSize(width: 900, height: 500))
+            #expect(!Footage.shared.typing, "the field took the keyboard")
+        }
         await app.home.reload()
         #expect(app.actions.project()?.file == first && app.actions.project()?.open == false)
         let junk = store.folder.appending(path: "junk.json")

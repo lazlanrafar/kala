@@ -121,7 +121,7 @@ private struct TimelineStart: View {
                 Text("Drop videos here to start").font(.system(size: 14, weight: .semibold)).allowsHitTesting(false)
                 HStack(spacing: 8) {
                     Button("Choose Clips") { importPanel(editor, adds: true) }.buttonStyle(.main)
-                    Button("Find in Archive") { editor.place = .footage }.buttonStyle(.quiet).help("Search your footage by what it shows")
+                    Button("Find in Archive") { editor.place = .footage; Footage.shared.typing = true }.buttonStyle(.quiet).help("Search your footage by what it shows")
                 }
             }
             .padding(.leading, TimelineLayout.header).padding(.top, TimelineLayout.ruler).frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -229,7 +229,7 @@ struct SearchField: View {
         .font(.system(size: large ? 15 : 13)).modifier(FieldStyle(focused: focused, height: height))
         .contentShape(.rect).onTapGesture { focused = true }
         .onChange(of: footage.typing, initial: true) {
-            guard large, footage.typing else { return }
+            guard footage.typing else { return }
             footage.typing = false
             // A field that has only just come cannot take the cursor yet.
             Task { focused = true }
