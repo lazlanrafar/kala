@@ -22,9 +22,10 @@ final class PhotoFile {
     static let code = CGColorSpace(name: CGColorSpace.extendedSRGB)!
     static let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
 
+    /// Make one for each photo: a context holds on to gigabytes after large RAW files, also when its caches are cleared.
     /// `keeps` is for a view that draws the same photo again and again.
     static func context(keeps: Bool) -> CIContext {
-        CIContext(options: [.workingColorSpace: light, .workingFormat: CIFormat.RGBAh, .cacheIntermediates: keeps])
+        CIContext(options: [.workingColorSpace: light, .workingFormat: CIFormat.RGBAh, .cacheIntermediates: keeps, .memoryTarget: 1024])
     }
 
     let url: URL
@@ -33,11 +34,13 @@ final class PhotoFile {
     private let full: CIImage?
     /// A picture that is not RAW, at the scale of the view: the large one need not be read for every move of a slider.
     private var small: (scale: Double, image: CIImage)?
+    /// The last picture with all colours, before it was turned.
+    private var upright: (edit: PhotoEdit, scale: Double, image: CIImage)?
 
     init(_ url: URL, raw isRaw: Bool, decoder: String? = nil) throws {
         self.url = url
         if isRaw {
-            guard let raw = CIRAWFilter(imageURL: url), raw.nativeSize.width > 0 else { throw EngineError("macOS cannot develop this RAW file. The picture of the camera is shown.") }
+            guard let raw = CIRAWFilter(imageURL: url), raw.nativeSize.width > 0 else { throw EngineError("macOS cannot develop this RAW file.") }
             var lost: String?
             if let decoder {
                 if let version = raw.supportedDecoderVersions.first(where: { $0.rawValue == decoder }) { raw.decoderVersion = version } else { lost = decoder }
@@ -61,7 +64,17 @@ final class PhotoFile {
 
     /// The photo with its edit. `scale` is below 1 for a view. `whole` leaves the crop out, to change it.
     func picture(_ edit: PhotoEdit, scale: Double = 1, whole: Bool = false, in context: CIContext) throws -> CIImage {
-        var image = try developed(edit, min(scale, 1), context)
+        let scale = min(scale, 1), shape = whole ? PhotoEdit(angle: edit.angle) : edit.shape
+        guard edit.angle != 0, scale < 1 else { return Self.cut(try coloured(edit, scale, context), shape) }
+        // Core Image would work out the whole RAW picture again for every angle, and keep each one: gigabytes after a few moves.
+        var plain = edit
+        (plain.crop, plain.angle) = (nil, 0)
+        if upright?.edit != plain || upright?.scale != scale { upright = (plain, scale, try fixed(coloured(edit, scale, context), context)) }
+        return Self.cut(upright!.image, shape)
+    }
+
+    private func coloured(_ edit: PhotoEdit, _ scale: Double, _ context: CIContext) throws -> CIImage {
+        var image = try developed(edit, scale, context)
         let tones = ColorGrade(contrast: 1 + edit.contrast / 2, shadows: edit.shadows, highlights: edit.highlights)
         if tones != ColorGrade() || edit.grade != ColorGrade() || edit.look != .none {
             // Without a colour space Core Image hands the kernel the numbers as they are.
@@ -70,7 +83,7 @@ final class PhotoFile {
             image = ColorWork(edit.grade, edit.look).apply(to: image)
             image = image.matchedToWorkingSpace(from: Self.code) ?? image
         }
-        return Self.cut(image, whole ? PhotoEdit(angle: edit.angle) : edit)
+        return image
     }
 
     private func developed(_ edit: PhotoEdit, _ scale: Double, _ context: CIContext) throws -> CIImage {
@@ -81,9 +94,10 @@ final class PhotoFile {
             (raw.neutralTemperature, raw.neutralTint) = (Float(white.temperature), Float(white.tint))
             raw.sharpnessAmount = Float(edit.sharpness ?? base.sharpness)
             raw.luminanceNoiseReductionAmount = Float(edit.noise ?? base.noise)
-            // Light above white, for Highlights to bring back.
-            raw.extendedDynamicRangeAmount = Float(max(0, -edit.highlights))
-            guard let image = raw.outputImage else { throw EngineError("macOS cannot develop this RAW file. The picture of the camera is shown.") }
+            // Light above white, for Highlights to bring back. All or nothing: every other amount means reading the photo again.
+            // With the tones of the phone in the file it would darken the whole picture.
+            raw.extendedDynamicRangeAmount = edit.highlights < 0 && !raw.isLocalToneMapSupported ? 1 : 0
+            guard let image = raw.outputImage else { throw EngineError("macOS cannot develop this RAW file.") }
             return image
         }
         var image = try sized(scale, context)
@@ -114,10 +128,14 @@ final class PhotoFile {
         guard let full else { throw EngineError("This file cannot be opened.") }
         if scale == 1 { small = nil; return full }
         if let small, small.scale == scale { return small.image }
-        let image = Self.shrunk(full, scale)
-        guard let made = context.createCGImage(image, from: image.extent, format: .RGBAh, colorSpace: Self.light, deferred: false) else { throw EngineError("This file cannot be opened.") }
-        small = (scale, CIImage(cgImage: made))
+        small = (scale, try fixed(Self.shrunk(full, scale), context))
         return small!.image
+    }
+
+    /// The picture drawn now, instead of a recipe for it.
+    private func fixed(_ image: CIImage, _ context: CIContext) throws -> CIImage {
+        guard let made = context.createCGImage(image, from: image.extent, format: .RGBAh, colorSpace: Self.light, deferred: false) else { throw EngineError("The picture could not be drawn.") }
+        return CIImage(cgImage: made)
     }
 
     static func shrunk(_ image: CIImage, _ scale: Double) -> CIImage {
@@ -169,9 +187,9 @@ final class PhotoFile {
     }
 
     /// The photo with its edit, at most `size` long, for the grid.
-    static func thumbnail(_ photo: Photo, _ record: PhotoRecord?, _ size: Int, in context: CIContext) throws -> CGImage {
+    static func thumbnail(_ photo: Photo, _ record: PhotoRecord?, _ size: Int) throws -> CGImage {
         if let record, record.edit != PhotoEdit(), let file = try? PhotoFile(photo.url, raw: photo.raw, decoder: record.decoder) {
-            let whole = Self.size(file.base.size, record.edit), scale = min(1, Double(size) / max(whole.width, whole.height))
+            let context = context(keeps: false), whole = Self.size(file.base.size, record.edit), scale = min(1, Double(size) / max(whole.width, whole.height))
             if let image = try? file.picture(record.edit, scale: scale, in: context), let made = context.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: p3, deferred: false) { return made }
         }
         guard let image = stored(photo.url, size) else { throw EngineError("This file cannot be opened.") }
@@ -219,8 +237,8 @@ struct PhotoExport: Equatable {
     var location = false
 
     /// Writes one finished photo into `folder` under a free name. Never replaces a file.
-    func write(_ photo: Photo, _ record: PhotoRecord?, to folder: URL, in context: CIContext) throws -> URL {
-        let edit = record?.edit ?? PhotoEdit(), files = FileManager.default
+    func write(_ photo: Photo, _ record: PhotoRecord?, to folder: URL) throws -> URL {
+        let edit = record?.edit ?? PhotoEdit(), files = FileManager.default, context = PhotoFile.context(keeps: false)
         if let lut = edit.grade.lut { _ = try CubeFile.cached(lut) }
         let file = try PhotoFile(photo.url, raw: photo.raw, decoder: record?.decoder)
         var image = try file.picture(edit, in: context)

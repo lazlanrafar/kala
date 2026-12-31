@@ -246,7 +246,7 @@ private struct PhotoCell: View {
         let record = desk.records[photo.url], chosen = desk.selection.contains(photo.url)
         VStack(spacing: 6) {
             PhotoThumb(photo: photo, record: record)
-                .frame(maxWidth: .infinity).aspectRatio(strip ? nil : 1.4, contentMode: .fit).frame(width: strip ? 92 : nil, height: strip ? 62 : nil)
+                .aspectRatio(1.5, contentMode: .fit).frame(width: strip ? 93 : nil)
                 .opacity(record?.flag == .reject ? 0.35 : 1)
                 .overlay(alignment: .topLeading) { if let flag = record?.flag { badge(flag == .pick ? "flag.fill" : "xmark", flag == .pick ? Theme.accent : .red) } }
                 .overlay(alignment: .topTrailing) { if !strip, let record, record.edit != PhotoEdit() { badge("slider.horizontal.3", .white) } }
@@ -295,12 +295,15 @@ private struct PhotoThumb: View {
     var body: some View {
         Theme.control.overlay {
             if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
-            else if failed { VStack(spacing: 5) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow); Text("Cannot be opened").font(.system(size: 10)).foregroundStyle(Theme.dim) } }
+            else if failed { VStack(spacing: 5) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow); Text("Cannot be opened").font(.system(size: 10)).foregroundStyle(Theme.dim).multilineTextAlignment(.center) } }
         }
         .task(id: Key(photo: photo, edit: record?.edit)) {
             if let ready = PhotoThumbs.shared.ready(photo, record) { return image = ready }
             // A slider on its way would ask for one picture after the other.
             if image != nil { do { try await Task.sleep(for: .milliseconds(400)) } catch { return } }
+            // Developing takes longer than reading what the camera stored, so that comes first.
+            else if record.map({ $0.edit != PhotoEdit() }) ?? false { image = try? await PhotoThumbs.shared.image(photo, nil) }
+            if Task.isCancelled { return }
             do { (image, failed) = (try await PhotoThumbs.shared.image(photo, record), false) } catch is CancellationError {} catch { failed = true }
         }
     }
@@ -332,7 +335,7 @@ private struct PhotoEditor: View {
                     Text(photo.name).fontWeight(.medium)
                     Text(shown?.facts ?? "").font(.system(size: 10)).foregroundStyle(Theme.dim)
                 }
-                .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 RatingBar(desk: desk).fixedSize()
                 HStack(spacing: 4) {
                     tool("Before (B)", "square.split.2x1", on: desk.before) { desk.before.toggle() }.disabled(desk.cropping || desk.edit == desk.edit.shape)
@@ -357,7 +360,7 @@ private struct PhotoEditor: View {
     }
 }
 
-private struct PhotoCanvas: View {
+struct PhotoCanvas: View {
     let desk: PhotoDesk
     let photo: Photo
     @Environment(\.displayScale) private var density
@@ -380,11 +383,11 @@ private struct PhotoCanvas: View {
                             .gesture(DragGesture(minimumDistance: 2).onChanged { pan($0.translation, shown, image) }.onEnded { _ in from = nil })
                             .onTapGesture { desk.spot = nil }
                     } else {
-                        picture(image).aspectRatio(CGSize(width: image.width, height: image.height), contentMode: .fit)
-                            .overlay { if shown.base != nil { GeometryReader { box in Color.clear.contentShape(.rect).pointerStyle(.zoomIn).onTapGesture { desk.spot = CGPoint(x: $0.x / box.size.width, y: $0.y / box.size.height) } } } }
-                            .frame(width: room.width, height: room.height)
+                        let fit = min(room.width / Double(image.width), room.height / Double(image.height)), size = CGSize(width: Double(image.width) * fit, height: Double(image.height) * fit)
+                        picture(image).frame(width: size.width, height: size.height).contentShape(.rect).pointerStyle(shown.base == nil ? nil : .zoomIn)
+                            .onTapGesture { place in if shown.base != nil { desk.spot = CGPoint(x: place.x / size.width, y: place.y / size.height) } }
                     }
-                } else if let small = PhotoThumbs.shared.ready(photo, record) {
+                } else if let small = PhotoThumbs.shared.ready(photo, record) ?? PhotoThumbs.shared.ready(photo, nil) {
                     picture(small).scaledToFit().frame(width: room.width, height: room.height)
                 } else if shown == nil { ProgressView().controlSize(.small) }
                 if let problem = shown?.problem { note(problem).frame(maxHeight: .infinity, alignment: .top).padding(16) }
@@ -526,7 +529,7 @@ struct PhotoInspector: View {
             ForEach(Self.shapes, id: \.0) { ratio($0.0, $0.1, aspect) }
         }
         ValueRow("Straighten", Binding(get: { edit.angle }, set: { new in desk.change("Straighten", key: "angle") { $0.angle = new } }).finite, -45...45, reset: 0, units: Units(digits: 1), unit: "°")
-        if base != nil { Text("\(Int(size.width.rounded())) x \(Int(size.height.rounded())) pixels").foregroundStyle(Theme.dim).monospacedDigit() }
+        if base != nil { Text(verbatim: "\(Int(size.width.rounded())) x \(Int(size.height.rounded())) pixels").foregroundStyle(Theme.dim).monospacedDigit() }
         HStack {
             Button("Reset") { desk.shape = nil; desk.change("Crop") { ($0.crop, $0.angle) = (nil, 0) } }.disabled(edit.shape == PhotoEdit())
             Spacer()
@@ -612,7 +615,7 @@ private struct PhotoOutcome: View {
                 Spacer(minLength: 0)
                 tool("Close", "xmark") { desk.outcome = nil }
             }
-            .padding(12).frame(width: 320).background(Theme.header, in: .rect(cornerRadius: 8)).shadow(color: .black.opacity(0.5), radius: 12)
+            .padding(12).frame(width: 320).background(Theme.header, in: .rect(cornerRadius: 8)).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.12)) }.shadow(color: .black.opacity(0.5), radius: 12, y: 4)
             .task(id: outcome.files) { if fine { try? await Task.sleep(for: .seconds(15)); if !Task.isCancelled { desk.outcome = nil } } }
         }
     }

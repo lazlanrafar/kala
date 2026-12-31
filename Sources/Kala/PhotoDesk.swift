@@ -367,11 +367,9 @@ final class PhotoDesk {
         (progress, outcome) = ((0, work.count), nil)
         exporting = Task {
             var result = Outcome()
-            let context = PhotoFile.context(keeps: false)
             for (photo, record) in work {
                 if Task.isCancelled { result.stopped = true; break }
-                let made = await Task.detached(priority: .userInitiated) { Result { try autoreleasepool { try settings.write(photo, record, to: folder, in: context) } } }.value
-                context.clearCaches()
+                let made = await Task.detached(priority: .userInitiated) { Result { try autoreleasepool { try settings.write(photo, record, to: folder) } } }.value
                 switch made {
                 case .success(let file): result.files.append(file)
                 case .failure(let error): result.failed.append("\(photo.name): \(error.localizedDescription)")

@@ -29,6 +29,7 @@ agent (MCP) ----+
 | Suara dan loudness | Audio tap, BS.1770 (`Loudness`) | Ada |
 | Referensi | Analisis file atau jendela lewat ScreenCaptureKit (`Reference`, `ReferenceCapture`) | Ada |
 | Indeks footage | SQLite dan EmbeddingGemma 2 lewat Core ML (`Footage*`) | Ada |
+| Foto dan RAW | Core Image dengan `CIRAWFilter`, ImageIO untuk gambar kecil dan metadata (`Photo*`) | Ada |
 
 Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `media_engine.md` dan `app_shell_ui_stack.md`, di folder `../research_notes/Video editor Mac ala itsdzee/`.
 
@@ -81,6 +82,15 @@ Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu d
 
 **Gambar yang diolah** (`PictureWork.swift`) menggantikan gambar asli sebuah clip, misalnya untuk peredam noise dan slow motion halus. Yang diolah hanya bagian yang dipakai clip, dibulatkan ke detik penuh, jadi trim kecil dan split tidak perlu diolah ulang. Setiap frame tetap di waktu yang sama dengan aslinya. Hasilnya disimpan di `Caches/Kala/picture`. Sampai selesai, gambar asli yang tampil, dan export menunggu. Setiap langkah adalah satu `PictureStep`, dan mulai baru di setiap pergantian shot.
 
+**KALA Photo** terpisah dari project video, tetapi memakai mesin warna, wheel, look, LUT, dan bingkai crop yang sama.
+
+- `PhotoDesk` adalah lapisan perintahnya: folder, pilihan, rating, edit, undo, autosave, dan export. Mouse, tombol, dan menu Edit semuanya lewat sana. Undo hanya berlaku selama folder itu terbuka.
+- `PhotoStore` menyimpan rating dan edit di `photos/sheets` di folder data app, satu file JSON berversi per folder foto. Foto asli hanya dibaca. File dikenali dari nama dan ukurannya. File yang pindah folder dikenali dari isinya (`FootageIndexer.hash`), jadi salinan foto juga membawa edit yang sama. Data yang rusak disimpan dengan nama lain, dan data dari versi Kala yang lebih baru tidak disentuh.
+- `PhotoFile` memproses foto dalam cahaya linear. Exposure, white balance, ketajaman, dan noise RAW diatur pada data sensor. Highlight, shadow, kontras, dan warna bekerja pada nilai kode sRGB, sama seperti foto di timeline. Karena itu look yang sama pada gambar yang sama memberi angka yang sama di Photo dan Studio, tanpa konversi ke gamma 2.4.
+- Versi mesin RAW disimpan bersama setiap edit, supaya update macOS tidak mengubah foto yang sudah selesai. Kalau versinya tidak ada lagi, foto itu diberi keterangan.
+- `PhotoStage` hanya menggambar permintaan terakhir pada ukuran layar, dengan satu foto terbuka dalam satu waktu. Setiap foto memakai `CIContext` sendiri, karena context menahan memori file RAW besar walaupun cache-nya dikosongkan. Memori dilepas saat halaman ditutup.
+- Export membawa tanggal, kamera, lensa, penulis, dan kata kunci. Lokasi hanya ikut kalau diminta. File yang sudah ada tidak pernah ditimpa.
+
 File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka, setelah 30 hari atau lebih cepat kalau foldernya di atas 10 GB (`ProjectStore.sweep`). Hasil Clean Voice yang 30 hari tidak dipakai, atau yang tertua di atas 10 GB, langsung dihapus karena bisa dibuat lagi.
 
 ## Aturan antar bagian
@@ -109,4 +119,5 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 - Cutout hanya mengenali orang, bukan benda.
 - Ketukan dihitung sebagai tempo tetap untuk seluruh file. Musik yang temponya berubah akan meleset.
 - Clean Voice baru diuji dengan suara buatan, belum dengan angin dan lalu lintas asli. Agent belum bisa memakainya.
+- Photo diuji dengan file RAW publik dari enam kamera, belum dengan kamera pengguna. LUT membatasi warna di luar sRGB, dan gain map HDR dari iPhone tidak ikut diexport.
 - Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.

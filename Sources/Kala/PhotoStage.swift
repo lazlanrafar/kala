@@ -67,23 +67,24 @@ final class PhotoStage {
 
 /// Draws for the view, away from the main thread, with one photo open at a time.
 private actor PhotoRoom {
-    private lazy var context = PhotoFile.context(keeps: true)
+    private var context: CIContext?
     private var open: (photo: Photo, file: PhotoFile, version: String?, facts: String)?
 
-    func close() {
-        guard open != nil else { return }
-        open = nil
-        context.clearCaches()
-    }
+    func close() { (open, context) = (nil, nil) }
 
-    func draw(_ wish: PhotoStage.Wish) -> PhotoStage.Shown {
+    func draw(_ wish: PhotoStage.Wish) -> PhotoStage.Shown { autoreleasepool { drawn(wish) } }
+
+    private func drawn(_ wish: PhotoStage.Wish) -> PhotoStage.Shown {
         do {
+
             // The version of an edit is noted after the first save. Then the open file has it already.
             if open?.photo != wish.photo || wish.decoder != nil && open?.version != wish.decoder {
                 close()
                 let file = try PhotoFile(wish.photo.url, raw: wish.photo.raw, decoder: wish.decoder)
                 open = (wish.photo, file, wish.decoder ?? file.version, PhotoFile.facts(wish.photo.url, file.base.size))
             }
+            let context = context ?? PhotoFile.context(keeps: true)
+            self.context = context
             let file = open!.file, size = PhotoFile.size(file.base.size, wish.edit, whole: wish.whole)
             var scale = 1.0
             if wish.spot == nil {
@@ -100,8 +101,8 @@ private actor PhotoRoom {
             return .init(url: wish.photo.url, image: made, base: file.base, facts: open!.facts, problem: nil, size: size, whole: wish.whole, part: wish.spot != nil)
         } catch {
             close()
-            let there = FileManager.default.fileExists(atPath: wish.photo.url.path)
-            return .init(url: wish.photo.url, image: PhotoFile.stored(wish.photo.url, 2048), base: nil, facts: "", problem: there ? error.localizedDescription : "The file is not there any more.")
+            let there = FileManager.default.fileExists(atPath: wish.photo.url.path), image = PhotoFile.stored(wish.photo.url, 2048)
+            return .init(url: wish.photo.url, image: image, base: nil, facts: "", problem: there ? error.localizedDescription + (image == nil ? "" : " This is the picture the camera stored in it.") : "The file is not there any more.")
         }
     }
 }
@@ -113,7 +114,6 @@ final class PhotoThumbs {
     nonisolated static let size = 480
     private let cache = NSCache<NSString, CGImage>()
     private let stored = OperationQueue(), drawn = OperationQueue()
-    private nonisolated static let context = PhotoFile.context(keeps: false)
 
     init() {
         cache.totalCostLimit = 200_000_000
@@ -134,7 +134,7 @@ final class PhotoThumbs {
             try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<CGImage, any Error>) in
                 (edit == PhotoEdit() ? stored : drawn).addOperation {
                     if gone.value { return waiting.resume(throwing: CancellationError()) }
-                    waiting.resume(with: Result { try autoreleasepool { try PhotoFile.thumbnail(photo, record, Self.size, in: Self.context) } })
+                    waiting.resume(with: Result { try autoreleasepool { try PhotoFile.thumbnail(photo, record, Self.size) } })
                 }
             }
         } onCancel: { gone.value = true }

@@ -100,10 +100,10 @@ final class PhotoTests {
             for (x, y) in Self.middles { #expect(far(value(old, x, y), value(try developed(url, passed), x, y)) < near, "\(name)") }
         }
         // Colours outside sRGB pass too.
-        let wide = try write("wide.png", space: CGColorSpace.displayP3), made = try PhotoExport(format: .tiff, wide: true).write(photo(wide), nil, to: root, in: context)
+        let wide = try write("wide.png", space: CGColorSpace.displayP3), made = try PhotoExport(format: .tiff, wide: true).write(photo(wide), nil, to: root)
         var turned = PhotoRecord(name: "", bytes: 0)
         turned.edit.grade.hue = 360
-        let worked = try PhotoExport(format: .tiff, wide: true).write(photo(wide), turned, to: root, in: context)
+        let worked = try PhotoExport(format: .tiff, wide: true).write(photo(wide), turned, to: root)
         for url in [made, worked] {
             let (picture, _) = try image(url)
             #expect(picture.colorSpace?.name == CGColorSpace.displayP3)
@@ -185,9 +185,9 @@ final class PhotoTests {
         for (place, field) in [((0.25, 0.25), 2), ((0.75, 0.25), 0), ((0.25, 0.75), 3), ((0.75, 0.75), 1)] {
             #expect(far(value(made, place.0, place.1), SIMD3(Self.fields[field][0], Self.fields[field][1], Self.fields[field][2])) < 4)
         }
-        let small = try PhotoFile.thumbnail(photo(url), nil, 100, in: context)
+        let small = try PhotoFile.thumbnail(photo(url), nil, 100)
         #expect(small.height > small.width && far(value(small, 0.25, 0.25), value(made, 0.25, 0.25)) < 6)
-        let (out, details) = try image(PhotoExport().write(photo(url), nil, to: root, in: context))
+        let (out, details) = try image(PhotoExport().write(photo(url), nil, to: root))
         #expect((out.width, out.height) == (80, 120) && (details[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
     }
 
@@ -225,7 +225,7 @@ final class PhotoTests {
         ])
         let before = try Data(contentsOf: url)
         for format in PhotoExport.Format.allCases {
-            let out = try PhotoExport(format: format, edge: 150).write(photo(url), nil, to: shoot, in: context), (picture, all) = try image(out)
+            let out = try PhotoExport(format: format, edge: 150).write(photo(url), nil, to: shoot), (picture, all) = try image(out)
             #expect(max(picture.width, picture.height) == 150 && picture.bitsPerComponent == (format == .tiff ? 16 : 8) && picture.colorSpace?.name == CGColorSpace.sRGB, "\(format)")
             let exif = all[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:], tiff = all[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:], iptc = all[kCGImagePropertyIPTCDictionary] as? [CFString: Any] ?? [:]
             #expect(exif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:12:30 17:45:10" && exif[kCGImagePropertyExifFNumber] as? Double == 2.8 && exif[kCGImagePropertyExifLensModel] as? String == "23mm", "\(format)")
@@ -234,10 +234,10 @@ final class PhotoTests {
             #expect((all[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
             if format == .jpeg { #expect(out.lastPathComponent == "IMG_1 (1).jpg" && (iptc[kCGImagePropertyIPTCKeywords] as? [String]) == ["beach"]) }
         }
-        let placed = try PhotoExport(location: true).write(photo(url), nil, to: shoot, in: context), gps = try image(placed).1[kCGImagePropertyGPSDictionary] as? [CFString: Any]
+        let placed = try PhotoExport(location: true).write(photo(url), nil, to: shoot), gps = try image(placed).1[kCGImagePropertyGPSDictionary] as? [CFString: Any]
         #expect(placed.lastPathComponent == "IMG_1 (2).jpg" && gps?[kCGImagePropertyGPSLatitude] as? Double == 8.65)
         // A small photo is not blown up, and the original is as it was.
-        #expect(try image(PhotoExport(edge: 4000).write(photo(url), nil, to: root, in: context)).0.width == 300)
+        #expect(try image(PhotoExport(edge: 4000).write(photo(url), nil, to: root)).0.width == 300)
         #expect(try Data(contentsOf: url) == before)
         #expect(try files.contentsOfDirectory(atPath: shoot.path).allSatisfy { !$0.hasPrefix(".") })
     }
@@ -494,6 +494,130 @@ final class PhotoTests {
         await #expect(throws: CancellationError.self) { try await gone.value }
     }
 
+    /// Real clicks: one selects, two open. On the picture one shows it at full size, and the crop follows a drag.
+    @Test func clicksOnThePage() async throws {
+        for i in 1...3 { try write("\(i).jpg", (2400 + i, 1600)) }
+        let desk = desk()
+        try await opened(desk)
+        final class Front: NSWindow { override var isKeyWindow: Bool { true } }
+        var window: NSWindow!
+        func show(_ view: some View) async throws {
+            window?.orderOut(nil)
+            window = Front(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
+            (window.isReleasedWhenClosed, window.contentView) = (false, NSHostingView(rootView: view))
+            WindowTests.windows.append(window)
+            // SwiftUI only takes clicks in a window that is on. This one is far outside every screen, and clear.
+            window.alphaValue = 0
+            window.setFrameOrigin(CGPoint(x: -20000, y: -20000))
+            window.orderBack(nil)
+            try await Task.sleep(for: .seconds(1))
+        }
+        func send(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ count: Int = 1) async throws {
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 700 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)))
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        func click(_ x: Double, _ y: Double, _ count: Int = 1) async throws {
+            for n in 1...count { try await send(.leftMouseDown, x, y, n); try await send(.leftMouseUp, x, y, n) }
+            try await Task.sleep(for: .milliseconds(700))
+        }
+        try await show(PhotoHome(desk: desk))
+        try await click(330, 120)
+        #expect(desk.current?.name == "2.jpg" && desk.selection.count == 1 && !desk.large)
+        try await click(120, 120, 2)
+        #expect(desk.current?.name == "1.jpg" && desk.large)
+        // Alone: without the app in front, a text field in the window keeps SwiftUI from passing on sent clicks.
+        try await show(PhotoCanvas(desk: desk, photo: desk.photos[0]))
+        try await wait { desk.stage.shown?.base != nil }
+        try await click(275, 350)
+        #expect(desk.spot.map { abs($0.x - 0.24) < 0.03 && abs($0.y - 0.5) < 0.01 } == true, "\(String(describing: desk.spot))")
+        try await wait { desk.stage.shown?.part == true }
+        try await Task.sleep(for: .milliseconds(300))
+        try await click(300, 300)
+        #expect(desk.spot == nil)
+        desk.cropping = true
+        try await wait { desk.stage.shown?.whole == true }
+        try await Task.sleep(for: .milliseconds(300))
+        // The upper left corner of the picture, to its middle.
+        let room = CGSize(width: 1068, height: 668), size = CGSize(width: 668 * 2401 / 1600.0, height: 668), corner = CGPoint(x: 16 + (room.width - size.width) / 2, y: 16.0)
+        try await send(.leftMouseDown, corner.x + 2, corner.y + 2)
+        for part in [0.1, 0.3, 0.5] { try await send(.leftMouseDragged, corner.x + 2 + size.width * part, corner.y + 2 + size.height * part) }
+        try await send(.leftMouseUp, corner.x + 2 + size.width / 2, corner.y + 2 + size.height / 2)
+        let crop = desk.edit.crop ?? Crop()
+        #expect(abs(crop.left - 0.5) < 0.02 && abs(crop.top - 0.5) < 0.02 && crop.right == 0 && crop.bottom == 0, "\(crop)")
+        window.orderOut(nil)
+    }
+
+    // MARK: Looks
+
+    /// Draws the page when KALA_RENDER names a folder, with the sample files when there are any.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func render() async throws {
+        for (i, url) in samples.enumerated() {
+            try files.copyItem(at: url, to: shoot.appending(path: url.lastPathComponent))
+            for (n, edit) in [PhotoEdit(exposure: 0.3, look: .tealOrange, crop: Crop(shape: 0.8)), PhotoEdit(exposure: -0.5, look: .mono), PhotoEdit(shadows: 0.5, look: .faded)].enumerated() {
+                let made = try PhotoExport(edge: 1200).write(photo(url), PhotoRecord(name: "", bytes: 0, edit: edit), to: root)
+                try files.moveItem(at: made, to: shoot.appending(path: "IMG_\(4000 + i * 10 + n).jpg"))
+            }
+        }
+        for i in 0..<6 where samples.isEmpty { try write("IMG_\(i).jpg", (900 + i, 600)) }
+        try Data("no picture".utf8).write(to: shoot.appending(path: "IMG_4099.jpg"))
+        let desk = desk()
+        for name in ["Studio", "Canggu"] { try files.createDirectory(at: root.appending(path: name), withIntermediateDirectories: true); store.remember(root.appending(path: name)) }
+        func shot(_ view: some View, _ name: String, _ width: Double = 1230, _ height: Double = 776, wait: Double = 1.5) async throws {
+            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
+            (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, host)
+            WindowTests.windows.append(window)
+            try await Task.sleep(for: .seconds(wait))
+            await desk.stage.settled()
+            try await Task.sleep(for: .seconds(0.3))
+            try WindowTests().save(host, name)
+            window.contentView = nil
+        }
+        try await shot(PhotoHome(desk: PhotoDesk(PhotoStore(root: root.appending(path: "new")))), "photo-start")
+        try await shot(PhotoHome(desk: PhotoDesk(store)), "photo-recent")
+        try await opened(desk)
+        for (i, photo) in desk.photos.enumerated() where i % 3 != 2 { desk.select(photo); desk.rate(i % 6); if i % 4 == 1 { desk.flag(i % 8 == 1 ? .pick : .reject) } }
+        desk.select(desk.photos[1])
+        desk.change("Look") { $0.exposure = 0.4; $0.look = .amber }
+        desk.select(desk.photos[3], adding: true)
+        try await shot(PhotoHome(desk: desk), "photo-grid", wait: 6)
+        desk.mark = .reject
+        desk.stars = 5
+        try await shot(PhotoHome(desk: desk), "photo-filtered")
+        (desk.mark, desk.stars) = (.all, 0)
+        desk.select(desk.photos.first { $0.raw && $0.name.hasPrefix("DSC_") } ?? desk.photos[1])
+        desk.change("Look") { $0 = PhotoEdit(exposure: 0.35, highlights: -0.4, shadows: 0.25) }
+        desk.large = true
+        try await shot(PhotoHome(desk: desk), "photo-editor", wait: 4)
+        try await shot(PhotoHome(desk: desk), "photo-editor-small", 1032, 630, wait: 3)
+        desk.spot = CGPoint(x: 0.5, y: 0.5)
+        try await shot(PhotoHome(desk: desk), "photo-full-size", wait: 3)
+        desk.spot = nil
+        desk.change("Crop") { $0.angle = -4; $0.crop = Crop(left: 0.1, top: 0.05, right: 0.2, bottom: 0.15) }
+        desk.cropping = true
+        try await shot(PhotoHome(desk: desk), "photo-crop", wait: 3)
+        desk.cropping = false
+        desk.change("Look") { $0.look = .tealOrange; $0.grade.lift.b = 0.04; $0.grade.lut = self.root.appending(path: "Gone.cube") }
+        desk.clip = { Clip() }
+        desk.stage.show(.init(photo: desk.current!, edit: desk.edit, room: CGSize(width: 100, height: 100)))
+        await desk.stage.settled()
+        try await shot(PhotoInspector(desk: desk, photo: desk.current!, tab: "Color"), "photo-color", 312, 1000)
+        desk.large = false
+        desk.select(desk.photos.first { $0.name == "IMG_4099.jpg" }!)
+        desk.large = true
+        try await shot(PhotoHome(desk: desk), "photo-broken", wait: 3)
+        try await shot(PhotoExportPanel(count: 12) { _ in }, "photo-export", 420, 260)
+        desk.selectAll()
+        desk.export(PhotoExport(edge: 400), to: root)
+        await desk.exported()
+        desk.large = false
+        try await shot(PhotoHome(desk: desk), "photo-exported", wait: 3)
+        try files.moveItem(at: shoot, to: root.appending(path: "gone"))
+        desk.refresh()
+        try await wait { desk.missing }
+        try await shot(PhotoHome(desk: desk), "photo-missing")
+    }
+
     // MARK: RAW
 
     @Test(.enabled(if: !samples.isEmpty)) func rawFiles() async throws {
@@ -509,14 +633,14 @@ final class PhotoTests {
             var warmer = file.base.white
             warmer.temperature += 1500
             let warm = try mean(file.picture(PhotoEdit(white: warmer), scale: 0.1, in: context)), bright = try mean(file.picture(PhotoEdit(exposure: 1), scale: 0.1, in: context))
-            #expect(warm.x / warm.z > plain.x / plain.z && bright.y > plain.y * 1.2, "\(url.lastPathComponent)")
+            #expect(warm.x / warm.y > plain.x / plain.y && bright.y > plain.y * 1.2, "\(url.lastPathComponent)")
             // An old version is used again, and one that is gone is told.
             let old = try #require(CIRAWFilter(imageURL: url)?.supportedDecoderVersions.first?.rawValue)
             #expect(try PhotoFile(url, raw: true, decoder: old).version == old && PhotoFile(url, raw: true, decoder: "3").base.lost == "3")
             let written = try store.write([photo: PhotoRecord(name: photo.name, bytes: photo.bytes, edit: PhotoEdit(exposure: 1))], others: [], in: root)
             #expect(written[photo]?.decoder == file.version)
         }
-        let out = try PhotoExport(edge: 1600).write(photo(samples[0]), nil, to: root, in: context), (picture, all) = try image(out)
+        let out = try PhotoExport(edge: 1600).write(photo(samples[0]), nil, to: root), (picture, all) = try image(out)
         #expect(max(picture.width, picture.height) == 1600 && ((all[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String)?.isEmpty == false && all[kCGImagePropertyExifDictionary] != nil)
     }
 
@@ -547,27 +671,29 @@ final class PhotoTests {
                 return Int((ContinuousClock.now - from) / .milliseconds(1))
             }
             let first = await time { _ in }
-            var light: [Int] = [], color: [Int] = [], noise: [Int] = [], angle: [Int] = []
-            for i in 1...8 {
-                light.append(await time { $0.edit.exposure = Double(i) / 10 })
-                color.append(await time { $0.edit.exposure = 0.8; $0.edit.look = .tealOrange; $0.edit.shadows = Double(i) / 10; $0.edit.highlights = -0.5 })
-                noise.append(await time { $0.edit.noise = Double(i) / 10 })
-                angle.append(await time { $0.edit.angle = Double(i) })
-            }
+            var light: [Int] = [], color: [Int] = [], high: [Int] = [], noise: [Int] = [], angle: [Int] = [], used = [memory()]
+            for i in 1...12 { light.append(await time { $0.edit.exposure = Double(i) / 10 }) }; used.append(memory())
+            for i in 1...12 { color.append(await time { $0.edit.exposure = 0.8; $0.edit.look = .tealOrange; $0.edit.shadows = Double(i) / 15 }) }; used.append(memory())
+            for i in 1...12 { high.append(await time { $0.edit.highlights = -Double(i) / 15 }) }; used.append(memory())
+            for i in 1...12 { noise.append(await time { $0.edit.noise = Double(i) / 15 }) }; used.append(memory())
+            for i in 1...12 { angle.append(await time { $0.edit.angle = Double(i) }) }; used.append(memory())
             let full = await time { $0.spot = CGPoint(x: 0.5, y: 0.5) }, pan = await time { $0.spot = CGPoint(x: 0.6, y: 0.5) }
             let size = stage.shown!.size
-            print("TIMING \(url.lastPathComponent) \(Int(size.width * size.height / 1e6)) MP: first \(first) ms, exposure \(light.sorted()[4]), colour \(color.sorted()[4]), noise \(noise.sorted()[4]), straighten \(angle.sorted()[4]), full size \(full), pan \(pan), memory \(memory()) MB (start \(start))")
+            func middle(_ all: [Int]) -> String { "\(all.sorted()[6])/\(all.max()!)" }
+            print("TIMING \(url.lastPathComponent) \(Int(size.width * size.height / 1e6)) MP, median/most in ms: first \(first), exposure \(middle(light)), colour \(middle(color)), highlights \(middle(high)), noise \(middle(noise)), straighten \(middle(angle)), full size \(full), pan \(pan), memory in MB \(used), start \(start)")
+            try await Task.sleep(for: .seconds(2))
+            print("TIMING memory when nothing moves \(memory()) MB")
         }
         stage.rest()
         try await Task.sleep(for: .seconds(1))
         print("TIMING memory after closing \(memory()) MB")
         for url in samples {
             let from = ContinuousClock.now
-            _ = try PhotoFile.thumbnail(photo(url), nil, PhotoThumbs.size, in: context)
+            _ = try PhotoFile.thumbnail(photo(url), nil, PhotoThumbs.size)
             let middle = ContinuousClock.now
-            _ = try PhotoFile.thumbnail(photo(url), PhotoRecord(name: "", bytes: 0, edit: PhotoEdit(exposure: 1)), PhotoThumbs.size, in: context)
+            _ = try PhotoFile.thumbnail(photo(url), PhotoRecord(name: "", bytes: 0, edit: PhotoEdit(exposure: 1)), PhotoThumbs.size)
             let last = ContinuousClock.now
-            _ = try PhotoExport().write(photo(url), PhotoRecord(name: "", bytes: 0, edit: PhotoEdit(exposure: 1, look: .faded)), to: root, in: context)
+            _ = try PhotoExport().write(photo(url), PhotoRecord(name: "", bytes: 0, edit: PhotoEdit(exposure: 1, look: .faded)), to: root)
             print("TIMING \(url.lastPathComponent): grid \((middle - from) / .milliseconds(1)) ms, grid with edit \((last - middle) / .milliseconds(1)) ms, export \((ContinuousClock.now - last) / .milliseconds(1)) ms")
         }
         print("TIMING memory at the end \(memory()) MB")
