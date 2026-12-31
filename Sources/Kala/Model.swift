@@ -304,6 +304,12 @@ enum Ratio: String, Codable, CaseIterable {
 
 enum Edge { case leading, trailing }
 
+/// Whether the agent may see pictures of a project. They go to Anthropic, so nothing is sent before the user says yes.
+enum PictureAccess: String, Codable, CaseIterable {
+    case unasked, allowed, denied
+    var label: String { switch self { case .unasked: "Ask First"; case .allowed: "Allow"; case .denied: "Don’t Allow" } }
+}
+
 /// The whole document. Every edit is a pure change to this value, so undo is a stack of copies.
 struct Project: Codable, Hashable {
     var name = "Untitled"
@@ -316,6 +322,8 @@ struct Project: Codable, Hashable {
     var magnet = true
     /// The video whose style the agent follows.
     var reference: Reference?
+    /// Set by `Editor.setAgentPictures` only, so that it stays out of undo.
+    var agentPictures = PictureAccess.unasked
     /// Linkage: text, overlays and short sounds stay with the main track picture they start over.
     var linked = true
     var markers: [Marker] = []
@@ -647,6 +655,7 @@ extension Project {
         rate = try c.read(.rate, rate)
         magnet = try c.read(.magnet, magnet)
         reference = try c.decodeIfPresent(Reference.self, forKey: .reference)
+        agentPictures = try c.read(.agentPictures, agentPictures)
         linked = try c.read(.linked, linked)
         markers = try c.read(.markers, markers)
         ducking = try c.read(.ducking, ducking)

@@ -493,6 +493,7 @@ struct CutToolsTests {
         r = await call("reverse_clips", ["clips": [b]])
         #expect(!r.failed, "\(r.text)")
         let made = try #require(editor.project.media.first { $0.reversed != nil })
+        editor.setAgentPictures(.allowed)
         #expect(await call("view_timeline", ["times": [0.5, 2.0, 3.5]]).jpeg != nil)
         #expect(!(await call("undo_last_edit", [:])).failed && !editor.project.tracks.flatMap(\.clips).contains { $0.mediaID == made.id })
     }

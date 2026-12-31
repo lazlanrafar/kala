@@ -18,6 +18,7 @@ Halaman ini mencatat pilihan yang sudah diambil, alasannya, dan hal yang masih m
 | 10 | Kala direncanakan menjadi platform media kreatif dengan empat modul | Pilihan pengguna, 2026-12-31 | Modulnya ada di [Kebutuhan produk](../product/README.md#modul). Editor video menjadi KALA Studio |
 | 11 | Rencana dipindahkan ke Boekti dengan key `KALA` | Pilihan pengguna, 2026-12-31. Key tidak bisa diganti | Status pekerjaan dilihat di Boekti |
 | 12 | File pendukung Archive disimpan di folder `.kala` di dalam folder footage | Ikut pindah bersama drive, jadi Mac lain tidak perlu scan ulang | Kala perlu izin tulis ke drive. Isi footage asli tetap tidak berubah |
+| 13 | Gambar untuk agent mati sejak awal, dan izinnya ditanyakan sekali per project | Pengguna meminta pengerjaannya pada 2027-01-01 dengan saran ini. Gambar yang dilihat agent dikirim ke Anthropic | Tanpa izin, agent bekerja dengan teks dan angka saja, juga untuk video referensi. Izin disimpan di project dan bisa diubah di panel Agent |
 
 Bukti untuk keputusan 1 sampai 6 ada di laporan riset (`../reports/Video editor Mac ala itsdzee.html`).
 
@@ -26,5 +27,4 @@ Bukti untuk keputusan 1 sampai 6 ada di laporan riset (`../reports/Video editor 
 | Pertanyaan | Saran |
 | --- | --- |
 | Apakah frame rate project perlu 24 dan 25 fps di rilis pertama? | Ya, karena gaya acuan memakainya |
-| Apakah gambar kecil dari footage boleh dikirim ke Claude untuk menilai emosi? | Minta izin sekali per project, dengan pencarian lokal sebagai bawaan |
 | Kamera apa yang dipakai? | Perlu daftar model supaya konversi log dan metadata tepat |

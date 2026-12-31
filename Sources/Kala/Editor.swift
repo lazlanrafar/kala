@@ -116,7 +116,8 @@ final class Editor {
     func restore(_ version: Version) {
         guard let file else { return }
         do {
-            let old = try JSONDecoder().decode(Project.self, from: Data(contentsOf: version.url))
+            var old = try JSONDecoder().decode(Project.self, from: Data(contentsOf: version.url))
+            old.agentPictures = project.agentPictures
             try Version.keep(JSONEncoder().encode(project), of: file)
             guard old != project else { return }
             undoStack.append((project, nil, "Restore Version"))
@@ -138,6 +139,15 @@ final class Editor {
         lastEdit = nil
         preview.forget()
         apply(next)
+        saveNow()
+    }
+
+    /// The user's answer, not an edit of the video. Every step of the history gets it, so that undo cannot bring an older answer back.
+    func setAgentPictures(_ access: PictureAccess) {
+        for i in undoStack.indices { undoStack[i].before.agentPictures = access }
+        for i in redoStack.indices { redoStack[i].before.agentPictures = access }
+        project.agentPictures = access
+        agent.question = nil
         saveNow()
     }
 

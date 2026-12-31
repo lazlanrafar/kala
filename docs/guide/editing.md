@@ -53,6 +53,7 @@
 - Setelah itu buka project di Kala, jalankan `claude` di Terminal, lalu tulis permintaanmu. Perubahannya terlihat langsung di timeline dan player.
 - Timeline dan player mengikuti bagian yang sedang diedit, kecuali kamu sedang memakai app-nya. Bisa dimatikan lewat Follow the Agent di menu View.
 - Tombol Stop di panel Agent menghentikannya. ⌘Z membatalkan satu permintaan sekaligus setelah agent diam sekitar 20 detik. Sebelum itu, ⌘Z membatalkan langkah satu per satu.
+- Agent bertanya sekali per project sebelum melihat gambar, karena gambarnya dikirim ke Anthropic. Ubah pilihannya dengan tombol mata di panel Agent.
 - New Key memutus semua yang tersambung. Perintahnya tidak perlu diulang, cukup jalankan ulang `claude`.
 - Untuk melepasnya dari Claude Code: `claude mcp remove -s user kala`.
 

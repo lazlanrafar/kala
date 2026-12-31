@@ -19,6 +19,17 @@ struct AgentPanel: View {
             HStack {
                 Text("Agent").font(.system(size: 13))
                 Spacer()
+                Menu {
+                    Picker("Pictures for the Agent", selection: Binding(get: { editor.project.agentPictures }, set: { editor.setAgentPictures($0) })) {
+                        ForEach(PictureAccess.allCases, id: \.self) { Text($0.label) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Image(systemName: editor.project.agentPictures == .allowed ? "eye" : "eye.slash").foregroundStyle(editor.project.agentPictures == .allowed ? Theme.accent : Theme.text)
+                        .frame(width: 28, height: 24).contentShape(.rect)
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
+                .help("Pictures of this project for the agent. They are sent to Anthropic.").accessibilityLabel("Pictures for the agent").accessibilityValue(editor.project.agentPictures.label)
                 Button { showTerminal = true } label: {
                     Label("Terminal", systemImage: "terminal").foregroundStyle(session.link.isOn ? Theme.accent : Theme.text).padding(.horizontal, 8).frame(height: 24).contentShape(.rect)
                 }
@@ -36,6 +47,8 @@ struct AgentPanel: View {
             return true
         } isTargeted: { dropping = $0 }
         .onAppear { focused = true }
+        // Also when the panel has just opened for it.
+        .onChange(of: agent.question != nil, initial: true) { _, asks in if asks { announce(Self.question) } }
         .onChange(of: agent.status) { _, status in
             // Text streams in, so it is read out once, when it is complete.
             if status == .idle, let last = agent.messages.last(where: { $0.role == .agent }) { announce(last.text) }
@@ -44,6 +57,8 @@ struct AgentPanel: View {
             if let last, last.role == .error { announce(last.text) }
         }
     }
+
+    private static let question = "Let the agent see pictures of this project? The frames are sent to Anthropic."
 
     private func announce(_ text: String) { AccessibilityNotification.Announcement(text).post() }
 
@@ -72,7 +87,7 @@ struct AgentPanel: View {
                 if agent.status != .idle {
                     HStack(spacing: 7) {
                         ProgressView().controlSize(.mini)
-                        Text(agent.status == .thinking ? "Thinking" : "Editing").foregroundStyle(Theme.dim)
+                        Text(agent.question != nil ? "Waiting for your answer" : agent.status == .thinking ? "Thinking" : "Editing").foregroundStyle(Theme.dim)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -92,6 +107,16 @@ struct AgentPanel: View {
                     Label("Undo agent changes", systemImage: "arrow.uturn.backward").padding(.horizontal, 10).frame(height: 26)
                         .background(Theme.control, in: .rect(cornerRadius: 4)).contentShape(.rect)
                 }
+            }
+            if agent.question != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(Self.question).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        chip("Allow") { editor.setAgentPictures(.allowed) }
+                        chip("Don’t Allow") { editor.setAgentPictures(.denied) }
+                    }
+                }
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.control, in: .rect(cornerRadius: 6))
             }
             if references.step != nil || editor.project.reference != nil { ReferenceChip(editor: editor, references: references, busy: busy) }
             HStack(alignment: .bottom, spacing: 6) {
@@ -222,10 +247,10 @@ private struct ReferenceChip: View {
     private var cancel: some View {
         Button("Cancel the reference", systemImage: "xmark.circle.fill") { references.cancel() }.labelStyle(.iconOnly).help("Cancel")
     }
+}
 
-    private func chip(_ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(name).padding(.horizontal, 10).frame(height: 24).background(Theme.header, in: RoundedRectangle(cornerRadius: 4)).contentShape(.rect) }
-    }
+@MainActor private func chip(_ name: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) { Text(name).padding(.horizontal, 10).frame(height: 24).background(Theme.header, in: RoundedRectangle(cornerRadius: 4)).contentShape(.rect) }
 }
 
 private struct MessageRow: View {

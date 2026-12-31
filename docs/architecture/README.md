@@ -88,11 +88,13 @@ File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Tr
 - Agent memanggil fungsi `Editor` yang sama dengan mouse, lewat perintah yang divalidasi.
 - Setiap perintah mencatat pembuat dan giliran, supaya hasil satu giliran bisa dibatalkan tanpa menghapus edit pengguna.
 - Cursor menyimpan targetnya, misalnya klip dan waktu, bukan posisi piksel.
+- Gambar hanya keluar dari Mac lewat hasil alat agent, dan semuanya melewati satu pemeriksaan di `AgentTools.call`, dari panel maupun Terminal. Izinnya disimpan per project (`Project.agentPictures`): belum ditanya, boleh, atau tidak. Saat belum ditanya, panel Agent bertanya dan alat menunggu paling lama dua menit. Tanpa izin, agent hanya menerima teks. Gambar video referensi mengikuti izin yang sama. Undo dan versi lama tidak mengubah izin ini.
 
 Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 
 ## Batas saat ini
 
+- Izin gambar berlaku untuk alat Kala. Claude Code di Terminal punya izin baca file sendiri, dan itu diatur di sana. Gambar yang sudah terkirim tetap ada di percakapan yang sedang berjalan setelah izin dicabut.
 - Merapikan file hanya memindahkan di drive yang sama. Folder yang kosong setelahnya tidak dihapus.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
 - Kekuatan efek belum bisa diberi keyframe.

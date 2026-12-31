@@ -73,9 +73,12 @@ final class AgentTools {
 
     private let editor: Editor
     private let memes: MemeStore
+    private let footage: Footage
+    /// Seconds a picture waits for the user's answer. Later ones in the same turn do not wait again.
+    var patience = 120.0
     /// Online results of this session, so they can be added by id.
     private var found: [MemeItem] = []
-    init(editor: Editor, memes: MemeStore? = nil) { (self.editor, self.memes) = (editor, memes ?? .shared) }
+    init(editor: Editor, memes: MemeStore? = nil, footage: Footage? = nil) { (self.editor, self.memes, self.footage) = (editor, memes ?? .shared, footage ?? .shared) }
 
     // MARK: Definitions
 
@@ -237,13 +240,33 @@ final class AgentTools {
 
     // MARK: Calls
 
+    /// Every call of the panel and of Terminal comes through here, and no picture leaves this Mac in another way.
     func call(_ name: String, _ input: Item) async -> ToolResult {
+        let file = editor.file, state = editor.agent
+        var result = await perform(name, input)
+        guard result.jpeg != nil else { return result }
+        while editor.project.agentPictures == .unasked, editor.file == file, !Task.isCancelled {
+            if state.question == nil { state.question = .now }
+            guard Date.now.timeIntervalSince(state.question!) < patience else { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        // The answer counts only for the project that the picture is from.
+        guard editor.file == file, !Task.isCancelled else { return ToolResult(text: "The user has stopped this turn. Do nothing more.", failed: true) }
+        if editor.project.agentPictures == .allowed { return result }
+        result.jpeg = nil
+        result.text += "\nThe picture was left out: "
+            + (editor.project.agentPictures == .unasked ? "the user has not answered yet whether you may see pictures of this project. " : "pictures are off for this project. ")
+            + "Only the user can turn them on, in the agent panel. Go on with text information such as analyse_media, transcribe and check_timeline. Do not ask for more pictures now, and do not open the files in another way."
+        return result
+    }
+
+    private func perform(_ name: String, _ input: Item) async -> ToolResult {
         do {
             guard let tool = Self.all.first(where: { $0.name == name }) else { throw AgentError("There is no tool called \(name).") }
             try tool.input.check(input)
             let items = input["clips"] as? [Item] ?? input["texts"] as? [Item] ?? []
             if let result = try await ReferenceTools.call(name, input, editor) { return result }
-            if let result = try await FootageTools.call(name, input, editor) { return result }
+            if let result = try await FootageTools.call(name, input, editor, footage) { return result }
             switch name {
             case "get_project": return ToolResult(text: snapshot())
             case "add_clips": return try edit("Added", items, add)

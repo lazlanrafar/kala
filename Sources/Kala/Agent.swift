@@ -25,6 +25,8 @@ final class AgentState {
     enum Status { case idle, thinking, working }
     var status = Status.idle
     var messages: [AgentMessage] = []
+    /// Since when the user is asked whether the agent may see pictures. nil when nothing is asked.
+    var question: Date?
     /// Where the cursor is or is heading, with a short label such as "Splitting". nil hides it.
     var pointer: Pointer?
     /// Clips changed by the latest action, for the highlight. `serial` grows with each action.

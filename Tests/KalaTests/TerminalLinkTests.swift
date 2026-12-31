@@ -88,6 +88,34 @@ struct TerminalLinkTests {
         #expect(try await !call("split_clips", split).failed, "a new request goes on")
     }
 
+    @Test func picturesWaitForTheUser() async throws {
+        defer { session.link.close() }
+        await session.link.turnOn()
+        let still = try plainPicture(in: folder)
+        editor.edit { $0.media.append(still) }
+        func look() async throws -> (types: [String], text: String, failed: Bool) {
+            let result = try await post("tools/call", ["name": "view_source", "arguments": ["media": still.id.short]]).result, content = result["content"] as? [[String: Any]] ?? []
+            return (content.compactMap { $0["type"] as? String }, content.first?["text"] as? String ?? "", result["isError"] as? Bool ?? true)
+        }
+        func asked() async throws {
+            for _ in 0..<500 where editor.agent.question == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(editor.agent.question != nil)
+        }
+        let stopped = Task { try await look() }
+        try await asked()
+        session.stop()
+        #expect(try await stopped.value.types == ["text"] && editor.agent.question == nil && editor.project.agentPictures == .unasked)
+        session.pause = 0
+        let refused = Task { try await look() }
+        try await asked()
+        editor.setAgentPictures(.denied)
+        let answer = try await refused.value
+        #expect(answer.types == ["text"] && !answer.failed && answer.text.contains("off for this project"))
+        #expect(try await look().types == ["text"] && editor.agent.question == nil, "it is asked once")
+        editor.setAgentPictures(.allowed)
+        #expect(try await look().types == ["text", "image"])
+    }
+
     @Test func onlyWithAProject() async throws {
         defer { session.link.close() }
         await session.link.turnOn()
@@ -118,7 +146,7 @@ struct TerminalLinkTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func picture() async throws {
         defer { session.link.close() }
         for on in [false, true] {
-            if on { await session.link.turnOn(); _ = try await call("get_project") }
+            if on { await session.link.turnOn(); _ = try await call("get_project"); editor.agent.question = .now }
             let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 0) {
                 AgentPanel(agent: editor.agent, session: session).frame(width: 320, height: 420).background(Theme.panel)
                 TerminalView(link: session.link, editor: editor).background(Color(white: 0.17))
