@@ -63,8 +63,9 @@ struct FootageFilter: Codable, Hashable {
     static func plain(_ text: some StringProtocol) -> String { text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
 }
 
-/// One moment that fits.
+/// One moment that fits, or a whole file that was not read yet.
 struct FootageHit: Identifiable, Hashable {
+    /// Of the moment. For a file that was not read yet it is the id of the file below zero.
     var id: Int
     var file: FootageFile
     var start, end, at: Double
@@ -77,6 +78,8 @@ struct FootageHit: Identifiable, Hashable {
     var single = false
     /// Kept (true) or turned down (false) by the user.
     var kept: Bool?
+    /// Only its name and its tags are known, and a few facts.
+    var unread: Bool { id < 0 }
 }
 
 /// The moment to find similar ones of. Its vector is kept: ids of moments change when a file is read again.
@@ -107,6 +110,8 @@ final class FootageStore: @unchecked Sendable {
             "file (id INTEGER PRIMARY KEY, volume TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, date REAL NOT NULL, hash TEXT, kind TEXT NOT NULL, seconds REAL DEFAULT 0, fps REAL DEFAULT 0, width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, camera TEXT, profile TEXT, taken REAL DEFAULT 0, speech INTEGER DEFAULT 0, done INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, problem TEXT, model TEXT, UNIQUE (volume, path))",
             "moment (id INTEGER PRIMARY KEY, file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, at REAL, smile INTEGER DEFAULT 0, laugh REAL DEFAULT 0, vector BLOB)",
             "picture (moment INTEGER PRIMARY KEY REFERENCES moment ON DELETE CASCADE, jpeg BLOB)",
+            // A picture of a file that was not read yet. Goes when it is read.
+            "glimpse (file INTEGER PRIMARY KEY REFERENCES file ON DELETE CASCADE, jpeg BLOB)",
             "said (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, text TEXT)",
             "tag (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (file, name))",
             "collection (name TEXT PRIMARY KEY, filter TEXT NOT NULL)",
@@ -251,6 +256,19 @@ final class FootageStore: @unchecked Sendable {
     func tags(_ file: Int) throws -> [String] { try rows("SELECT name FROM tag WHERE file = ? ORDER BY 1", [file]) { $0.text(0)! } }
     func picture(_ moment: Int) throws -> Data? { try rows("SELECT jpeg FROM picture WHERE moment = ?", [moment]) { $0.data(0) }.first ?? nil }
 
+    /// Of a file without a known moment. No row: nobody has looked yet.
+    func glimpse(_ file: Int) throws -> Data?? {
+        try rows("SELECT jpeg FROM glimpse WHERE file = ?1 UNION ALL SELECT jpeg FROM picture JOIN moment m ON m.id = moment WHERE m.file = ?1 LIMIT 1", [file]) { $0.data(0) }.first
+    }
+    /// Facts and a picture of a file that waits to be read. It goes on waiting.
+    func glanced(_ f: FootageFile, _ jpeg: Data?) throws {
+        try together {
+            try run("INSERT OR REPLACE INTO glimpse SELECT id, ? FROM file WHERE id = ? AND done = 0", jpeg, f.id)
+            try run("UPDATE file SET seconds = ?, fps = ?, width = ?, height = ?, camera = ?, profile = ?, taken = ? WHERE id = ? AND done = 0", f.seconds, f.fps, f.width, f.height, f.camera, f.profile, f.taken, f.id)
+        }
+    }
+    func file(_ id: Int) throws -> FootageFile? { try rows("SELECT \(Self.fields) FROM file f WHERE id = ?", [id]) { Self.file($0) }.first }
+
     /// nil when the moment has no vector of this model. Looks by file and time, which stay when a file is read again.
     func vector(of hit: FootageHit) throws -> [Float]? {
         try rows("SELECT m.vector FROM moment m JOIN file f ON f.id = m.file WHERE m.file = ? AND m.at = ? AND f.model IS ?", [hit.file.id, hit.at, model]) { r in
@@ -293,8 +311,10 @@ final class FootageStore: @unchecked Sendable {
     /// The hash is on no other drive. A file elsewhere with the same size and no hash yet could be a copy, so then it is not known.
     private static let single = "(f.hash IN (SELECT hash FROM file WHERE gone = 0 GROUP BY hash HAVING count(DISTINCT volume) = 1) AND NOT EXISTS (SELECT 1 FROM file c WHERE c.bytes = f.bytes AND c.hash IS NULL AND c.gone = 0 AND c.volume <> f.volume))"
 
-    private func condition(_ filter: FootageFilter) -> (sql: String, values: [Any?]) {
-        var parts = ["f.gone = 0", Self.known], values: [Any?] = []
+    private func condition(_ filter: FootageFilter, unread: Bool) -> (sql: String, values: [Any?]) {
+        var parts = ["f.gone = 0", unread ? "f.done <> 2" : Self.known], values: [Any?] = []
+        // Until someone has looked, the date of the file itself.
+        let taken = "iif(f.done = 0 AND f.taken = 0, f.date, f.taken)"
         func add(_ sql: String, _ v: Any?...) { parts.append(sql); values += v }
         if let kind = filter.kind { add("f.kind = ?", kind.rawValue) }
         if let folder = filter.folder, let split = folder.firstIndex(of: "|") {
@@ -304,9 +324,9 @@ final class FootageStore: @unchecked Sendable {
         if let v = filter.camera { add("f.camera = ?", v) }
         if let v = filter.profile { add("f.profile = ?", v) }
         if let v = filter.tag { add("f.id IN (SELECT file FROM tag WHERE name = ? COLLATE NOCASE)", v) }
-        if let v = filter.days { add("f.taken >= ?", Date.now - Double(v) * 86400) }
-        if let v = filter.from { add("f.taken >= ?", v) }
-        if let v = filter.to { add("f.taken < ?", v) }
+        if let v = filter.days { add("\(taken) >= ?", Date.now - Double(v) * 86400) }
+        if let v = filter.from { add("\(taken) >= ?", v) }
+        if let v = filter.to { add("\(taken) < ?", v) }
         // The short side, so that upright video counts too.
         if let v = filter.lines { add("min(f.width, f.height) >= ?", v) }
         if let v = filter.rate { add("f.fps >= ?", v) }
@@ -316,10 +336,15 @@ final class FootageStore: @unchecked Sendable {
     }
 
     /// The best moments, best first. `vectors` are the same wish in one or more wordings, `without` one for each excluded word. `like` takes the place of words. `allowed` can leave files out.
-    func search(_ filter: FootageFilter, vectors: [[Float]] = [], without: [[Float]] = [], like: FootageLike? = nil, limit: Int = 60, allowed: (FootageFile) -> Bool = { _ in true }) throws -> [FootageHit] {
-        let (sql, values) = condition(filter), vectors = like.map { [$0.vector] } ?? vectors, ranked = like != nil || !filter.words.isEmpty
+    /// `unread` lists files that were not read yet too, by name, tag and date. What a search by meaning finds comes before them.
+    func search(_ filter: FootageFilter, vectors: [[Float]] = [], without: [[Float]] = [], like: FootageLike? = nil, limit: Int = 60, unread: Bool = false, allowed: (FootageFile) -> Bool = { _ in true }) throws -> [FootageHit] {
+        // Whether someone speaks in them, or what was kept of them, is not known.
+        let unread = unread && like == nil && filter.speech == nil && filter.kept == nil
+        let (sql, values) = condition(filter, unread: unread), vectors = like.map { [$0.vector] } ?? vectors, ranked = like != nil || !filter.words.isEmpty
         var files = Dictionary(uniqueKeysWithValues: try rows("SELECT \(Self.fields) FROM file f WHERE \(sql)", values) { Self.file($0) }.filter(allowed).map { ($0.id, $0) })
         guard !files.isEmpty else { return [] }
+        let fresh = unread ? Dictionary(uniqueKeysWithValues: try rows("SELECT id, date FROM file WHERE done = 0 AND gone = 0") { ($0.int(0), Date(timeIntervalSince1970: $0.number(1))) }) : [:]
+        for (id, date) in fresh where files[id]?.taken.timeIntervalSince1970 == 0 { files[id]!.taken = date }
 
         struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8; var unwanted: Float = 0; var kept: Bool? }
         let glad = filter.words.contains(Self.joy)
@@ -329,6 +354,9 @@ final class FootageStore: @unchecked Sendable {
             named.formUnion(try rows("SELECT file FROM tag WHERE lower(name) = ?", [word]) { $0.int(0) })
             named.formUnion(files.values.filter { $0.name.lowercased().contains(word) }.map(\.id))
         }
+        // As it was typed too, also when it is short: "DJI" is how a name begins.
+        let typed = filter.words.lowercased().trimmingCharacters(in: .whitespaces)
+        if unread, typed.count > 1 { named.formUnion(files.values.filter { $0.name.lowercased().contains(typed) }.map(\.id)) }
 
         // Whole words here, unlike above: "orang" must not take away an orange.
         var barred: [Int: [(Double, Double)]] = [:]
@@ -370,6 +398,10 @@ final class FootageStore: @unchecked Sendable {
             if named.contains(file) { s.bonus += 1.5; s.why |= 8 }
             seen.append(s)
         }
+        for file in fresh.keys where files[file] != nil {
+            seen.append(Seen(id: -file, file: file, picture: -1, bonus: named.contains(file) ? 1.5 : 0, why: named.contains(file) ? 8 : 0))
+            for i in against.indices { against[i].append(-1) }
+        }
 
         // How far a picture stands out, not its raw likeness: that differs from query to query.
         func apart(_ likeness: [Float], unknown: Float) -> [Float] {
@@ -393,16 +425,17 @@ final class FootageStore: @unchecked Sendable {
             // Without a vector of this model only names, tags and words that were said can be found.
             seen.removeAll { $0.picture == -1 && $0.bonus <= 0 }
             for i in seen.indices { seen[i].bonus += (seen[i].kept.map { $0 ? Self.rise : -Self.fall } ?? 0) - Self.push * seen[i].unwanted }
-            seen.sort { $0.bonus > $1.bonus }
+            seen.sort { a, b in !vectors.isEmpty && (a.id < 0) != (b.id < 0) ? b.id < 0 : a.bonus > b.bonus }
         }
 
         // One long shot would fill the list: at most three moments of a file, some seconds apart. Without words one per file. Copies count as one.
         var hits: [FootageHit] = [], taken: [String: [FootageHit]] = [:]
-        for s in seen where hits.count < limit {
+        // By meaning everything read fits a little, so files that are only known by name need room of their own.
+        for s in seen where hits.count < limit + (s.id < 0 && !vectors.isEmpty ? 20 : 0) {
             let key = files[s.file]!.hash ?? "\(s.file)", mine = taken[key] ?? []
             // All that were kept, when those are asked for.
             guard filter.kept != nil || mine.count < (ranked ? 3 : 1) else { continue }
-            var hit = try rows("SELECT start, end, at FROM moment WHERE id = ?", [s.id]) { FootageHit(id: s.id, file: files[s.file]!, start: $0.number(0), end: $0.number(1), at: $0.number(2), score: Double(s.bonus)) }[0]
+            var hit = s.id < 0 ? FootageHit(id: s.id, file: files[s.file]!, start: 0, end: files[s.file]!.seconds > 0 ? files[s.file]!.seconds : 4, at: 0) : try rows("SELECT start, end, at FROM moment WHERE id = ?", [s.id]) { FootageHit(id: s.id, file: files[s.file]!, start: $0.number(0), end: $0.number(1), at: $0.number(2), score: Double(s.bonus)) }[0]
             guard mine.allSatisfy({ abs($0.at - hit.at) > (filter.kept == nil ? 6 : 1) }) else { continue }
             hit.kept = s.kept
             if s.why & 1 > 0 { hit.why.append("Smiling") }

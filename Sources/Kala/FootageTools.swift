@@ -91,7 +91,7 @@ enum FootageTools {
         var filter = FootageFilter(words: input["words"] as? String ?? "")
         (filter.kind, filter.tag, filter.speech, filter.used) = ((input["kind"] as? String).flatMap(MediaKind.init), input["tag"] as? String, input["speech"] as? Bool, input["used"] as? Bool)
         filter.days = (input["days"] as? Double).map { Int($0) }
-        let hits = try await footage.find(filter, also: input["also"] as? [String] ?? [], in: editor.project, limit: 24)
+        let hits = try await footage.find(filter, also: input["also"] as? [String] ?? [], in: editor.project, limit: 24, unread: false)
         var d: Item = ["moments": try hits.map { hit -> Item in
             var m = try describe(hit.file, footage)
             m["moment"] = hit.id

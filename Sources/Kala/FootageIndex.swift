@@ -51,9 +51,10 @@ struct FootageIndexer: Sendable {
                         try store.run("DELETE FROM moment WHERE file = ?", old.id)
                         try store.run("DELETE FROM said WHERE file = ?", old.id)
                         try store.run("DELETE FROM support WHERE file = ?", old.id)
+                        try store.run("DELETE FROM glimpse WHERE file = ?", old.id)
                         // Tags stay, and are noted again with the new size and date.
                         try store.run("UPDATE change SET saved = 0 WHERE file = ?", old.id)
-                        try store.run("UPDATE file SET bytes = ?, date = ?, hash = NULL, done = 0, gone = 0, problem = NULL WHERE id = ?", bytes, date, old.id)
+                        try store.run("UPDATE file SET bytes = ?, date = ?, hash = NULL, taken = 0, done = 0, gone = 0, problem = NULL WHERE id = ?", bytes, date, old.id)
                     }
                 }
                 continue
@@ -123,10 +124,8 @@ struct FootageIndexer: Sendable {
         file.taken = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         if file.kind == .image {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = Self.small(source) else { throw EngineError("macOS cannot open this picture.") }
-            let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:], tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any], exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any]
-            (file.width, file.height) = (p[kCGImagePropertyPixelWidth] as? Int ?? image.width, p[kCGImagePropertyPixelHeight] as? Int ?? image.height)
-            file.camera = Self.camera(tiff?[kCGImagePropertyTIFFMake] as? String, tiff?[kCGImagePropertyTIFFModel] as? String)
-            if let text = exif?[kCGImagePropertyExifDateTimeOriginal] as? String, let date = Self.exifDate.date(from: text) { file.taken = date }
+            Self.describe(source, &file)
+            if file.width == 0 { (file.width, file.height) = (image.width, image.height) }
             moments = [try Self.moment(image, 0, model)]
         } else {
             let asset = AVURLAsset(url: url)
@@ -146,6 +145,35 @@ struct FootageIndexer: Sendable {
         try Task.checkCancellation()
         file.id = id
         try store.learn(file, moments, said, model: store.model)
+    }
+
+    /// The facts in the head of a file and one small picture. Needs no model and reads little, so it is there before the file is read.
+    static func glance(at file: FootageFile, _ url: URL) async throws -> (file: FootageFile, jpeg: Data?) {
+        var file = file, image: CGImage?
+        file.taken = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        if file.kind == .image {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw EngineError("macOS cannot open this picture.") }
+            describe(source, &file)
+            image = PhotoFile.stored(url, 288)
+        } else {
+            let asset = AVURLAsset(url: url), (length, tracks) = try await asset.load(.duration, .tracks)
+            if length.seconds.isFinite { file.seconds = length.seconds }
+            try await describe(asset, tracks, url, &file)
+            if file.kind == .video {
+                let generator = AVAssetImageGenerator(asset: asset), near = CMTime(seconds: 1, preferredTimescale: 600)
+                (generator.appliesPreferredTrackTransform, generator.maximumSize) = (true, CGSize(width: 288, height: 288))
+                (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (near, near)
+                image = try await generator.image(at: CMTime(seconds: min(1, file.seconds / 2), preferredTimescale: 600)).image
+            }
+        }
+        return (file, image.flatMap { jpeg($0, 288, 0.5) })
+    }
+
+    private static func describe(_ source: CGImageSource, _ file: inout FootageFile) {
+        let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:], tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any], exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        (file.width, file.height) = (p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0)
+        file.camera = camera(tiff?[kCGImagePropertyTIFFMake] as? String, tiff?[kCGImagePropertyTIFFModel] as? String)
+        if let text = exif?[kCGImagePropertyExifDateTimeOriginal] as? String, let date = exifDate.date(from: text) { file.taken = date }
     }
 
     private static let exifDate: DateFormatter = {
@@ -293,6 +321,7 @@ extension FootageStore {
             for s in said { try run("INSERT INTO said VALUES (?, ?, ?, ?)", file.id, s.0, s.1, s.2) }
             try run("UPDATE file SET hash = ?, seconds = ?, fps = ?, width = ?, height = ?, camera = ?, profile = ?, taken = ?, speech = ?, done = ?, problem = NULL, model = ? WHERE id = ?",
                     file.hash, file.seconds, file.fps, file.width, file.height, file.camera, file.profile, file.taken, file.speech, again ? 3 : 1, model, file.id)
+            try run("DELETE FROM glimpse WHERE file = ?", file.id)
             // What stands in `.kala` is older now.
             try run("DELETE FROM support WHERE file = ?", file.id)
         }

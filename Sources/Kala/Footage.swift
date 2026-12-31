@@ -28,6 +28,8 @@ final class Footage {
     private(set) var choices: [String: [String]] = [:]
     private(set) var hits: [FootageHit] = []
     private(set) var groups: [(same: Bool, files: [FootageFile])]?
+    /// The first search has an answer, so an empty list means that nothing was found.
+    private(set) var searched = false
     /// Name of the file that is looked at now, or what else goes on.
     private(set) var now: String?
     var problem: String?
@@ -47,6 +49,12 @@ final class Footage {
     /// Reading waits during an export and while `preview` plays.
     @ObservationIgnored var exporting: () -> Bool = { false }
     @ObservationIgnored weak var preview: Preview?
+
+    /// The page of Archive puts the cursor in its field once, then takes this back.
+    var wantsSearch = false
+    /// Tags and collections to begin a search with: what is used most, first.
+    private(set) var ideas: [Idea] = []
+    enum Idea: Hashable { case tag(String), collection(String) }
 
     /// The sheet for moving files is open with this.
     var tidying: Tidying?
@@ -92,8 +100,12 @@ final class Footage {
                 place.readOnly = url.map { !FootageSupport.writable($0) } ?? false
                 return place
             }
+            // While files are read this comes with every one of them, and only the folders change.
+            if reading { return }
             collections = try store.collections()
             for column in ["camera", "profile", "tag"] { choices[column] = try store.choices(column) }
+            let tags = try store.rows("SELECT name FROM tag JOIN file f ON f.id = file WHERE gone = 0 GROUP BY name ORDER BY count(*) DESC, name LIMIT 5") { $0.text(0)! }
+            ideas = tags.prefix(5 - min(2, collections.count)).map(Idea.tag) + collections.prefix(2).map { .collection($0.name) }
         }
         if !reading { intake.reload() }
     }
@@ -104,6 +116,7 @@ final class Footage {
     func rescan() { scan(places.compactMap(\.url)) }
 
     private var scanning: Task<Void, Never>?
+    var isScanning: Bool { scanning != nil }
     @discardableResult
     private func scan(_ folders: [URL]) -> Task<Void, Never>? {
         guard scanning == nil, !halted else { return nil }
@@ -168,6 +181,33 @@ final class Footage {
         return ([file] + copies).lazy.compactMap { mounted[$0.volume]?.root.appending(path: $0.path) }.first { FileManager.default.isReadableFile(atPath: $0.path) }
     }
 
+    // MARK: Pictures
+
+    @ObservationIgnored private var glances = 0
+    /// Files that gave no picture. They are not tried again before the next start.
+    @ObservationIgnored private var blind: Set<Int> = []
+
+    /// The small picture of a moment. Of a file that was not read yet it is made now, with its facts, when the drive is there: at most two at a time, and only while someone waits for it.
+    func picture(_ hit: FootageHit) async -> Data? {
+        guard let store = try? open() else { return nil }
+        guard hit.unread else { return await Task.detached { try? store.picture(hit.id) }.value }
+        if let known = await Task.detached(operation: { try? store.glimpse(hit.file.id) }).value { return known }
+        guard !blind.contains(hit.file.id) else { return nil }
+        while glances >= 2, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        await rest()
+        guard !Task.isCancelled else { return nil }
+        glances += 1
+        defer { glances -= 1 }
+        let (made, away) = await Task.detached(priority: .utility) { () -> (Data?, Bool) in
+            guard let url = Volume.connected()[hit.file.volume]?.root.appending(path: hit.file.path), FileManager.default.isReadableFile(atPath: url.path) else { return (nil, true) }
+            guard let (file, jpeg) = try? await FootageIndexer.glance(at: hit.file, url) else { return (nil, false) }
+            try? store.glanced(file, jpeg)
+            return (jpeg, false)
+        }.value
+        if made == nil, !away { blind.insert(hit.file.id) }
+        return made
+    }
+
     // MARK: Index
 
     private func loaded() async throws -> FootageModel {
@@ -221,7 +261,7 @@ final class Footage {
                 }
             } catch { problem = error.localizedDescription }
             (job, now) = (nil, nil)
-            if changed { search() }
+            if changed { refresh(); search() }
             // Folders may have come in while this was stopping.
             if Task.isCancelled { work() }
         }
@@ -256,14 +296,15 @@ final class Footage {
     // MARK: Search
 
     /// `also` are other wordings of the same wish, such as its English translation. `like` takes the place of all words.
-    func find(_ filter: FootageFilter, also: [String] = [], like: FootageLike? = nil, in project: Project, limit: Int = 60) async throws -> [FootageHit] {
+    /// `unread` adds files that wait to be read, by their names.
+    func find(_ filter: FootageFilter, also: [String] = [], like: FootageLike? = nil, in project: Project, limit: Int = 60, unread: Bool = true) async throws -> [FootageHit] {
         let store = try open(), excluded = filter.excluded, words = (like == nil ? [filter.words] + also : []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let model = words.isEmpty && excluded.isEmpty || !download.ready ? nil : try await loaded(), media = project.media.map(\.url.path), used = filter.used
         var filter = filter
         filter.words = words.joined(separator: " ")
         return try await Task.detached { [filter] in
             func vectors(_ texts: [String]) throws -> [[Float]] { try model.map { model in try texts.map { try model.vector(for: $0) } } ?? [] }
-            return try store.search(filter, vectors: try vectors(words), without: try vectors(excluded), like: like, limit: limit) { file in
+            return try store.search(filter, vectors: try vectors(words), without: try vectors(excluded), like: like, limit: limit, unread: unread) { file in
                 used == nil || media.contains { $0.hasSuffix("/" + file.path) } == used
             }
         }.value
@@ -281,7 +322,7 @@ final class Footage {
             guard !Task.isCancelled else { return }
             do {
                 let found = try await find(filter, like: like, in: project)
-                if !Task.isCancelled { (hits, groups) = (found, nil) }
+                if !Task.isCancelled { (hits, groups, searched) = (found, nil, true) }
             } catch { if !Task.isCancelled { problem = error.localizedDescription } }
         }
     }
