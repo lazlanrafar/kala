@@ -51,18 +51,10 @@ struct EditorView: View {
         .font(.system(size: 12))
         .tint(Theme.accent)
         .overlay { AgentCursor(editor: editor, places: places).allowsHitTesting(false) }
+        .overlay(alignment: .topTrailing) { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) }
         .coordinateSpace(.named("editor"))
         .frame(minWidth: Self.columns + (agentOpen ? 288 : 12), minHeight: 680)
         .ignoresSafeArea()
-        .sheet(isPresented: .constant(exporter.progress != nil)) {
-            VStack(spacing: 14) {
-                Text("Exporting \(Int((exporter.progress ?? 0) * 100))%").font(.headline).monospacedDigit()
-                ProgressView(value: exporter.progress ?? 0).frame(width: 280)
-                Button("Cancel", role: .cancel) { exporter.cancel() }.keyboardShortcut(.cancelAction)
-            }
-            .padding(24)
-            .interactiveDismissDisabled()
-        }
         .sheet(isPresented: .constant(Reverser.shared.progress != nil)) {
             VStack(spacing: 14) {
                 Text("Reversing \(Int((Reverser.shared.progress ?? 0) * 100))%").font(.headline).monospacedDigit()
@@ -178,8 +170,9 @@ private struct TopBar: View {
     ]
 
     var body: some View {
+        let idle = editor.project.duration > 0 && exporter.target == nil
         ZStack {
-            Text(editor.project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 300)
+            Text(editor.project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).padding(.horizontal, exporter.target == nil ? 300 : 500)
             HStack(spacing: 8) {
                 if let home {
                     Button(action: home) { Label("Home", systemImage: "house").padding(.horizontal, 10).frame(height: 24).contentShape(.rect) }
@@ -208,11 +201,13 @@ private struct TopBar: View {
                         }
                         .padding(16)
                     }
+                ExportStatus(exporter: exporter)
                 Button { exporter.start(editor) } label: { Label("Export", systemImage: "square.and.arrow.up").fontWeight(.semibold).padding(.horizontal, 12).frame(height: 24) }
                     .foregroundStyle(.black)
                     .background(Theme.accent, in: .rect(cornerRadius: 4))
-                    .opacity(editor.project.duration == 0 ? 0.4 : 1)
-                    .disabled(editor.project.duration == 0)
+                    .opacity(idle ? 1 : 0.4)
+                    .disabled(!idle)
+                    .help(exporter.target == nil ? "" : "One export at a time")
             }
             .buttonStyle(.plain)
             .padding(.leading, 76)

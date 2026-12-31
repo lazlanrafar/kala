@@ -44,6 +44,8 @@ final class Home {
 
 struct HomeView: View {
     let home: Home
+    /// An export goes on when its project is closed.
+    var exporter: Exporter?
     let open: (URL) -> Void
     let create: () -> Void
     @AppStorage("homeSort") private var sort = ProjectSort.edited
@@ -69,6 +71,15 @@ struct HomeView: View {
         }
         .background(alignment: .top) { Color.clear.frame(height: 38).contentShape(.rect).gesture(WindowDragGesture()) }
         .background(Theme.panel)
+        .overlay(alignment: .topTrailing) {
+            if let exporter {
+                VStack(alignment: .trailing, spacing: 8) {
+                    ExportStatus(exporter: exporter)
+                    ExportOutcome(exporter: exporter)
+                }
+                .padding(.top, 8).padding(.trailing, 28)
+            }
+        }
         .foregroundStyle(Theme.text)
         .font(.system(size: 12))
         .tint(Theme.accent)

@@ -3,13 +3,30 @@ import AVFoundation
 import Observation
 import os
 import SwiftUI
+import UserNotifications
 import VideoToolbox
 
+/// Runs one export at a time, from a copy of the project, while the user goes on editing.
 @MainActor @Observable
 final class Exporter {
+    enum Outcome {
+        case done(ExportResult)
+        /// The name of the file, and what went wrong.
+        case failed(String, String)
+    }
+    /// The file that is being written. Unlike `progress` it does not change during an export, so menus and toolbars can read it.
+    private(set) var target: URL?
     /// 0 to 1 while exporting, else nil.
     private(set) var progress: Double?
+    /// "About 3 min left", once that is known.
+    private(set) var left: String?
+    /// How the last export ended, until the user closes it.
+    var outcome: Outcome?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Where the pictures began. The sound before them says nothing about their speed.
+    @ObservationIgnored private var began: (at: Date, progress: Double)?
+    @ObservationIgnored var inFront: () -> Bool = { NSApp.isActive }
+    @ObservationIgnored var notify: (_ title: String, _ text: String) -> Void = Exporter.post
 
     func start(_ editor: Editor) {
         guard task == nil, confirmExport(editor.project), let window = NSApp.keyWindow ?? NSApp.mainWindow, window.attachedSheet == nil else { return }
@@ -17,42 +34,173 @@ final class Exporter {
         sheet.styleMask = [.titled]
         let panel = ExportPanel(editor: editor) { [weak self] choice in
             window.endSheet(sheet)
-            if let choice { self?.export(editor, choice) }
+            if let choice { self?.ask(editor, choice) }
         }
         (sheet.contentViewController as? NSHostingController<AnyView>)?.rootView = AnyView(panel)
         window.beginSheet(sheet)
     }
 
-    private func export(_ editor: Editor, _ choice: ExportChoice) {
+    private func ask(_ editor: Editor, _ choice: ExportChoice) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [choice.preset == .master ? .quickTimeMovie : .mpeg4Movie]
         panel.nameFieldStringValue = editor.project.name
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        progress = 0
+        if Self.inApp { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+        export(editor.project, editor.preview, choice, to: url)
+    }
+
+    /// `project` is a value, so later edits, or closing it, change nothing in this export.
+    func export(_ project: Project, _ preview: Preview, _ choice: ExportChoice, to url: URL) {
+        guard task == nil else { return }
+        (target, progress, left, began, outcome) = (url, 0, nil, nil, nil)
         task = Task {
-            var result: ExportResult?
             do {
-                result = try await editor.preview.export(editor.project, to: url, preset: choice.preset, format: choice.format, loudness: choice.loudness) { self.progress = $0 }
+                let result = try await preview.export(project, to: url, preset: choice.preset, format: choice.format, loudness: choice.loudness) { self.show($0) }
+                finish(.done(result))
             } catch where Task.isCancelled {
+                finish(nil)
             } catch {
-                editor.alert = "Export failed: \(error.localizedDescription)"
+                let reason = (error as NSError).localizedFailureReason.flatMap { error.localizedDescription.contains($0) ? nil : " " + $0 } ?? ""
+                finish(.failed(url.lastPathComponent, error.localizedDescription + reason))
             }
-            progress = nil
-            task = nil
-            if let result { report(result) }
         }
     }
 
-    private func report(_ result: ExportResult) {
-        let alert = NSAlert()
-        alert.messageText = "\(result.url.lastPathComponent) is ready"
-        alert.informativeText = result.summary
-        alert.addButton(withTitle: "Show in Finder")
-        alert.addButton(withTitle: "Done")
-        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([result.url]) }
+    private func show(_ new: Double) {
+        if new >= 0.1, began == nil { began = (.now, new) }
+        // The report comes five times a second. Only what looks different is worth a redraw.
+        if progress.map({ Int($0 * 100) != Int(new * 100) }) ?? true { progress = new }
+        let left = began.flatMap { Self.left(from: $0.progress, to: new, after: Date.now.timeIntervalSince($0.at)) }.map(Self.text)
+        if left != self.left { self.left = left }
+    }
+
+    /// Seconds to go at the speed so far. nil in the first seconds, when that is a wild guess.
+    static func left(from start: Double, to now: Double, after seconds: Double) -> Double? {
+        seconds >= 3 && now - start >= 0.01 ? max(0, 1 - now) * seconds / (now - start) : nil
+    }
+
+    static func text(_ left: Double) -> String {
+        left < 10 ? "A few seconds left" : left < 55 ? "About \(Int((left / 10).rounded(.up)) * 10) s left"
+            : left < 3570 ? "About \(Int((left / 60).rounded())) min left" : "About \((left / 3600).formatted(.number.precision(.fractionLength(0...1)))) h left"
+    }
+
+    private func finish(_ outcome: Outcome?) {
+        (target, progress, left, task, self.outcome) = (nil, nil, nil, nil, outcome)
+        guard let outcome else { return }
+        let (title, text) = switch outcome {
+        case .done(let result): ("\(result.url.lastPathComponent) is ready", result.summary)
+        case .failed(let name, let problem): ("\(name) was not exported", problem)
+        }
+        if inFront() { AccessibilityNotification.Announcement(title).post() } else { notify(title, text) }
     }
 
     func cancel() { task?.cancel() }
+
+    // MARK: Outside the window
+
+    /// Without an app bundle, as in tests, macOS stops a program that asks for notifications.
+    private static var inApp: Bool { Bundle.main.bundleURL.pathExtension == "app" }
+
+    private static func post(_ title: String, _ text: String) {
+        guard inApp else { return }
+        let content = UNMutableNotificationContent()
+        (content.title, content.body, content.sound) = (title, text, .default)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "export", content: content, trigger: nil))
+    }
+
+    /// Asks before quitting stops an export. True means go on.
+    func confirmQuit() -> Bool {
+        guard let target else { return true }
+        let alert = NSAlert()
+        alert.messageText = "\(target.lastPathComponent) is still being exported"
+        alert.informativeText = "If you quit now, the export stops and no file is written."
+        alert.addButton(withTitle: "Keep Exporting")
+        alert.addButton(withTitle: "Stop and Quit")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    /// Cancels, and waits until the temporary files are gone, but not for a file that never answers.
+    func stop() async {
+        guard let task else { return }
+        task.cancel()
+        await withTaskGroup(of: Void.self) { group in
+            let (ended, end) = AsyncStream<Never>.makeStream()
+            Task { await task.value; end.finish() }
+            group.addTask { for await _ in ended {} }
+            group.addTask { try? await Task.sleep(for: .seconds(5)) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+}
+
+/// The running export: how far it is, how long it takes, and Cancel. Nothing while none runs.
+struct ExportStatus: View {
+    let exporter: Exporter
+
+    var body: some View {
+        if let target = exporter.target {
+            let progress = exporter.progress ?? 0
+            HStack(spacing: 6) {
+                Circle().stroke(Theme.control, lineWidth: 3)
+                    .overlay { Circle().trim(from: 0, to: progress).stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)) }
+                    .frame(width: 14, height: 14)
+                Text("\(Int(progress * 100))%").monospacedDigit().frame(minWidth: 28, alignment: .trailing)
+                if let left = exporter.left { Text(left).foregroundStyle(Theme.dim).lineLimit(1).fixedSize() }
+                Button { exporter.cancel() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 24).contentShape(.rect) }
+                    .buttonStyle(.plain).help("Cancel export").accessibilityLabel("Cancel export")
+            }
+            .padding(.leading, 8).frame(height: 24)
+            .background(Theme.header, in: .rect(cornerRadius: 4))
+            .help("Exporting \(target.lastPathComponent)")
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Exporting \(target.lastPathComponent)")
+        }
+    }
+}
+
+/// How the export ended. A success goes away by itself once it had time to be read, a failure stays.
+struct ExportOutcome: View {
+    let exporter: Exporter
+    @Environment(\.appearsActive) private var active
+    @State private var hovering = false
+
+    var body: some View {
+        if let outcome = exporter.outcome {
+            HStack(alignment: .top, spacing: 10) {
+                switch outcome {
+                case .done(let result):
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 6) {
+                        title("\(result.url.lastPathComponent) is ready")
+                        Text(result.summary).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([result.url]); exporter.outcome = nil }.padding(.top, 2)
+                    }
+                    .task(id: active && !hovering) {
+                        guard active, !hovering else { return }
+                        do { try await Task.sleep(for: .seconds(15)); exporter.outcome = nil } catch {}
+                    }
+                case .failed(let name, let problem):
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 16)).foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 6) {
+                        title("\(name) was not exported")
+                        Text(problem).foregroundStyle(Theme.dim).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                Button { exporter.outcome = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 22).contentShape(.rect) }
+                    .buttonStyle(.plain).help("Close").accessibilityLabel("Close")
+            }
+            .padding(12).frame(width: 320)
+            .background(Theme.header, in: .rect(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.12)) }
+            .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+            .onHover { hovering = $0 }
+            .font(.system(size: 12)).foregroundStyle(Theme.text)
+        }
+    }
+
+    private func title(_ text: String) -> some View { Text(text).fontWeight(.semibold).lineLimit(2).truncationMode(.middle) }
 }
 
 enum ExportFormat: CaseIterable {
