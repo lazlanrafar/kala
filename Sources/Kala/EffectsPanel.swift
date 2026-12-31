@@ -142,7 +142,7 @@ private struct ScribbleControls: View {
                 Button { editor.preview.seek(frame((part.lowerBound + part.upperBound) / 2)) } label: {
                     Label("Face lost from \(timecode(frame(part.lowerBound), rate)) to \(timecode(frame(part.upperBound), rate))", systemImage: "exclamationmark.triangle.fill").monospacedDigit()
                 }
-                .buttonStyle(.pointing).foregroundStyle(.orange)
+                .buttonStyle(.pointing).foregroundStyle(Theme.warn)
             }
         }
         Text("Pause and drag the ring in the player to correct the place at that frame.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)

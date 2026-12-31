@@ -142,9 +142,9 @@ struct TerminalView: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Edit from Terminal", isOn: Binding(get: { link.isOn }, set: { on in if on { Task { await link.turnOn() } } else { link.turnOff() } }))
                 .toggleStyle(.switch).font(.system(size: 13, weight: .semibold))
-            Text("Claude Code in Terminal can then edit the project that is open here, and you watch it live.").foregroundStyle(.secondary)
+            Text("Claude Code in Terminal can then edit the project that is open here, and you watch it live.").foregroundStyle(Theme.dim)
             if let problem = link.problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
                 if link.port != 0 { Button("New Address") { Task { await link.newAddress() } } }
             }
             Toggle("Follow the agent", isOn: $editor.followsAgent).toggleStyle(.checkbox).help("The timeline and the player go where the agent works. Not while you use the app yourself.")
@@ -152,7 +152,7 @@ struct TerminalView: View {
                 Divider()
                 Text("Run this once in Terminal. Then start claude there and tell it what to edit.")
                 Text(link.command).font(.system(size: 10, design: .monospaced)).textSelection(.enabled).lineLimit(4).truncationMode(.middle)
-                    .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.35), in: .rect(cornerRadius: 5))
+                    .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.seam, in: .rect(cornerRadius: 5))
                 HStack {
                     Button(copied ? "Copied" : "Copy Command", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
@@ -162,11 +162,11 @@ struct TerminalView: View {
                     Spacer()
                     Button("New Key") { Task { await link.newKey() } }.help("Shuts out everything that is connected. The command stays the same; restart claude in Terminal.")
                 }
-                Label(link.seen.map { "Last used at \($0.formatted(.dateTime.hour().minute()))" } ?? "Not used yet", systemImage: link.seen == nil ? "circle.dotted" : "checkmark.circle.fill").foregroundStyle(.secondary)
-                Text("Only programs on this Mac that can read your files can connect. Turn it off when you do not need it.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Label(link.seen.map { "Last used at \($0.formatted(.dateTime.hour().minute()))" } ?? "Not used yet", systemImage: link.seen == nil ? "circle.dotted" : "checkmark.circle.fill").foregroundStyle(Theme.dim)
+                Text("Only programs on this Mac that can read your files can connect. Turn it off when you do not need it.").font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(16).frame(width: 340)
+        .buttonStyle(.small).padding(16).frame(width: 340)
     }
 }

@@ -292,7 +292,7 @@ struct SpeechCutSheet: View {
                             Toggle(isOn: Binding(get: { drop.contains(choice.id) }, set: { if $0 { drop.insert(choice.id) } else { drop.remove(choice.id) } })) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(choice.kind == .retake ? "Said again: \"\(choice.text)\"" : String(format: "Sound without words, %.1f s", choice.end - choice.start))
-                                    Text(choice.next.isEmpty ? "" : "Then: \"\(choice.next)\"").foregroundStyle(.secondary)
+                                    Text(choice.next.isEmpty ? "" : "Then: \"\(choice.next)\"").foregroundStyle(Theme.dim)
                                 }
                             }
                             .contextMenu { Button("Go There") { go(choice) } }
@@ -304,10 +304,10 @@ struct SpeechCutSheet: View {
                 .frame(maxHeight: 260)
             }
             HStack {
-                Text(frames == 0 ? "Nothing to cut" : String(format: "Cuts: %d, %.1f s shorter", holes.values.map(\.count).reduce(0, +), editor.project.rate.time(frames).seconds)).monospacedDigit().foregroundStyle(.secondary)
+                Text(frames == 0 ? "Nothing to cut" : String(format: "Cuts: %d, %.1f s shorter", holes.values.map(\.count).reduce(0, +), editor.project.rate.time(frames).seconds)).monospacedDigit().foregroundStyle(Theme.dim)
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Cut") { editor.edit { $0.cutOut(holes) }; dismiss() }.keyboardShortcut(.defaultAction).disabled(frames == 0)
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.quiet)
+                Button("Cut") { editor.edit { $0.cutOut(holes) }; dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.main).disabled(frames == 0)
             }
         }
         .padding(20).frame(width: 460)

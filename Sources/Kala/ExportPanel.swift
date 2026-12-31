@@ -35,21 +35,21 @@ struct ExportPanel: View {
                 LabeledContent("Size, about", value: Int64(preset.bytes(project)).formatted(.byteCount(style: .file)))
             }
             .formStyle(.columns)
-            if preset == .master { Text("For finishing in another app. Sound is written as it is in the timeline.").foregroundStyle(.secondary) }
+            if preset == .master { Text("For finishing in another app. Sound is written as it is in the timeline.").foregroundStyle(Theme.dim) }
             if let missing, !missing.isEmpty {
-                Label("Export needs these files, but cannot read them: " + missing.joined(separator: ", "), systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                Label("Export needs these files, but cannot read them: " + missing.joined(separator: ", "), systemImage: "xmark.octagon.fill").foregroundStyle(Theme.bad)
             }
-            ForEach(warnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            ForEach(warnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn) }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { done(nil) }.keyboardShortcut(.cancelAction)
-                Button("Export…") { done(ExportChoice(preset: preset, format: format, loudness: loudness)) }.keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) { done(nil) }.keyboardShortcut(.cancelAction).buttonStyle(.quiet)
+                Button("Export…") { done(ExportChoice(preset: preset, format: format, loudness: loudness)) }.keyboardShortcut(.defaultAction).buttonStyle(.main)
                     .disabled(missing?.isEmpty != true)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(20)
-        .frame(width: 460)
+        .frame(width: 460).accentTint()
         .task { missing = (try? await Cut(Timing(project), known: [:]))?.missing ?? [] }
     }
 

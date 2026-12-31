@@ -108,7 +108,7 @@ struct HomeView: View {
         .overlay(alignment: .topTrailing) { if let exporter { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) } }
         .foregroundStyle(Theme.text)
         .font(.system(size: 13))
-        .tint(Theme.accent)
+        .accentTint()
         .ignoresSafeArea()
         .task { await home.reload() }
         .onChange(of: home.cards) { selection.formIntersection((home.cards ?? []).map(\.file)) }

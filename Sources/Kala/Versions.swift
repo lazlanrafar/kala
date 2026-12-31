@@ -52,20 +52,20 @@ struct VersionList: View {
         let versions = editor.file.map(Version.all) ?? []
         VStack(alignment: .leading, spacing: 8) {
             Text("Earlier versions").font(.headline)
-            if versions.isEmpty { Text("None yet. The app keeps one every 10 minutes and before each agent request.").foregroundStyle(.secondary) }
+            if versions.isEmpty { Text("None yet. The app keeps one every 10 minutes and before each agent request.").foregroundStyle(Theme.dim) }
             ScrollView {
                 ForEach(versions) { version in
                     HStack {
                         Text(version.date.formatted(date: .abbreviated, time: .shortened)).monospacedDigit()
-                        if version.agent { Text("before an agent request").foregroundStyle(.secondary) }
+                        if version.agent { Text("before an agent request").foregroundStyle(Theme.dim) }
                         Spacer()
-                        Button("Restore") { editor.restore(version); dismiss() }
+                        Button("Restore") { editor.restore(version); dismiss() }.buttonStyle(.small)
                     }
                     .padding(.vertical, 2)
                 }
             }
             .frame(maxHeight: 260)
-            Text("Restoring can be undone.").font(.caption).foregroundStyle(.secondary)
+            Text("Restoring can be undone.").font(.caption).foregroundStyle(Theme.dim)
         }
         .padding(16).frame(width: 380)
     }

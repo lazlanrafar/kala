@@ -524,7 +524,7 @@ struct CaptureView: View {
         }
         .padding(14).padding(.top, 14)
         .frame(minWidth: 330, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent)
+        .background(Theme.panel).foregroundStyle(Theme.text).font(.system(size: 12)).accentTint()
     }
 
     @ViewBuilder private var checking: some View {
@@ -543,8 +543,8 @@ struct CaptureView: View {
             }
             .fixedSize()
             Spacer()
-            Button("Cancel") { capture.cancel() }
-            Button("Start") { capture.begin() }.buttonStyle(.borderedProminent).disabled(!capture.found)
+            Button("Cancel") { capture.cancel() }.buttonStyle(.quiet)
+            Button("Start") { capture.begin() }.buttonStyle(.main).disabled(!capture.found)
         }
     }
 
@@ -562,7 +562,7 @@ struct CaptureView: View {
             .onEnded { _ in origin = nil }
         }
         return ZStack(alignment: .topLeading) {
-            Rectangle().strokeBorder(Theme.accent, lineWidth: 2).contentShape(.rect).frame(width: box.width, height: box.height)
+            Rectangle().strokeBorder(Theme.bright, lineWidth: 2).contentShape(.rect).frame(width: box.width, height: box.height)
                 .pointerStyle(origin == nil ? .grabIdle : .grabActive).offset(x: box.minX, y: box.minY)
                 .gesture(drag { $0.offsetBy(dx: $1.width, dy: $1.height) })
             ForEach(0..<4, id: \.self) { corner in
@@ -583,7 +583,7 @@ struct CaptureView: View {
         HStack {
             Toggle("Leave this out (ad)", isOn: Binding(get: { capture.skipping }, set: { capture.skip($0) })).toggleStyle(.button)
             Spacer()
-            Button("Done") { capture.end() }.buttonStyle(.borderedProminent)
+            Button("Done") { capture.end() }.buttonStyle(.main)
         }
     }
 }

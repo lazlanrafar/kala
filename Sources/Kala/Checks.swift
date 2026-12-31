@@ -211,33 +211,43 @@ struct ChecksButton: View {
             Image(systemName: "checklist").font(.system(size: 13)).frame(width: 30, height: 28).contentShape(.rect)
                 .overlay(alignment: .topTrailing) {
                     if !findings.isEmpty {
-                        Text("\(findings.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 4)
-                            .background(stops ? .orange : Theme.dim, in: .capsule).offset(x: 1, y: 2)
+                        Text("\(findings.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.onAccent).padding(.horizontal, 4)
+                            .background(stops ? Theme.warn : Theme.dim, in: .capsule).offset(x: 1, y: 2)
                     }
                 }
         }
         .help("Check timeline").accessibilityLabel("Check timeline, \(findings.count) findings")
         .popover(isPresented: $open, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                if findings.isEmpty { Label("Nothing found", systemImage: "checkmark.circle").padding(8) }
-                ForEach(editor.project.numbers(known: { Captioner.shared.known($0) }), id: \.self) { Text($0).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 2) }
-                ForEach(findings) { finding in
-                    Button {
-                        editor.preview.seek(finding.frame)
-                        editor.selection = Set(finding.clips)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: finding.level == .stop ? "exclamationmark.triangle.fill" : "info.circle").foregroundStyle(finding.level == .stop ? .orange : .secondary)
-                            Text(finding.text)
-                            Spacer(minLength: 24)
-                            Text(timecode(finding.frame, editor.project.rate)).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        .padding(8).contentShape(.rect)
+            FindingList(editor: editor, findings: findings)
+        }
+    }
+}
+
+/// What the popover of the button shows. A click goes to the place.
+struct FindingList: View {
+    let editor: Editor
+    let findings: [Finding]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if findings.isEmpty { Label("Nothing found", systemImage: "checkmark.circle").padding(8) }
+            ForEach(editor.project.numbers(known: { Captioner.shared.known($0) }), id: \.self) { Text($0).foregroundStyle(Theme.dim).padding(.horizontal, 8).padding(.vertical, 2) }
+            ForEach(findings) { finding in
+                Button {
+                    editor.preview.seek(finding.frame)
+                    editor.selection = Set(finding.clips)
+                } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: finding.level == .stop ? "exclamationmark.triangle.fill" : "info.circle").foregroundStyle(finding.level == .stop ? Theme.warn : Theme.dim)
+                        Text(finding.text)
+                        Spacer(minLength: 24)
+                        Text(timecode(finding.frame, editor.project.rate)).monospacedDigit().foregroundStyle(Theme.dim)
                     }
+                    .padding(8).contentShape(.rect)
                 }
             }
-            .buttonStyle(.pointing).padding(8).frame(minWidth: 380)
         }
+        .buttonStyle(.pointing).padding(8).frame(minWidth: 380)
     }
 }
 

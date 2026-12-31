@@ -26,11 +26,8 @@ struct CaptionsPanel: View {
         let sources = Captioner.sources(editor, selected: selected), captions = editor.project.captions
         VStack(spacing: 0) {
             if !captions.isEmpty {
-                Picker("Show", selection: $setup) {
-                    Text("Captions (\(captions.count))").tag(false)
-                    Text("Language and style").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.vertical, 10)
+                Segments(label: "Show", values: [false, true], chosen: $setup, height: 20) { $0 ? "Language and style" : "Captions (\(captions.count.formatted()))" }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
                 Divider()
             }
             if setup || captions.isEmpty { settings } else { CaptionList(editor: editor, captions: captions) }
@@ -62,11 +59,7 @@ struct CaptionsPanel: View {
                     }
                 }
                 row("Listen to") {
-                    Picker("Listen to", selection: $selected) {
-                        Text("Main track").tag(false)
-                        Text("Selected clips").tag(true)
-                    }
-                    .pickerStyle(.segmented)
+                    Segments(label: "Listen to", values: [false, true], chosen: $selected, height: 20) { $0 ? "Selected clips" : "Main track" }
                 }
                 row("Words") {
                     HStack {
@@ -93,7 +86,7 @@ struct CaptionsPanel: View {
 
     @ViewBuilder private func footer(_ sources: [Clip], _ captions: [Clip]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let problem = captioner.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            if let problem = captioner.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn) }
             if let result = captioner.result { Text(result).foregroundStyle(Theme.dim) }
             switch captioner.phase {
             case .downloading(let part): progress("Downloading speech model", part)
@@ -173,8 +166,7 @@ struct CaptionsPanel: View {
     }
 
     private func main(_ name: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(name).fontWeight(.semibold).padding(.horizontal, 14).frame(height: 28) }
-            .buttonStyle(.pointing).foregroundStyle(.black).background(Theme.accent, in: .rect(cornerRadius: 4))
+        Button(name, action: action).buttonStyle(KalaButtonStyle(kind: .main, height: 24))
     }
 }
 
@@ -249,7 +241,7 @@ private struct CaptionRow: View {
             Text(timecode(clip.start, rate)).font(.system(size: 11)).monospacedDigit().foregroundStyle(here ? Theme.accent : Theme.dim)
             text()
             if !problems.isEmpty {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange).frame(width: 20, height: 20)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Theme.warn).frame(width: 20, height: 20)
                     .help(problems).accessibilityLabel(problems)
             }
         }

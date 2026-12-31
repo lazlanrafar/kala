@@ -84,9 +84,10 @@ struct ViewMenu: View {
     @AppStorage("scopesOpen") private var scopesOpen = false
 
     var body: some View {
+        // It also works while no project is open.
+        ThemePicker()
+        Divider()
         Group {
-            ThemePicker()
-            Divider()
             Button("Zoom In") { editor.zoom(by: 1.4) }.keyboardShortcut("+")
             Button("Zoom Out") { editor.zoom(by: 1 / 1.4) }.keyboardShortcut("-")
             Button("Zoom to Fit") { editor.zoomToFit() }.disabled(editor.project.duration == 0)
@@ -216,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        Appearance.chosen.apply()
         guard !home.store.claim() else { return }
         let alert = NSAlert()
         alert.messageText = "Kala is already open"
@@ -226,7 +228,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Appearance.chosen.apply()
         // Before a project is open: undo could still bring a clip back.
         if ProcessInfo.processInfo.environment["KALA_PROJECT"] == nil {
             try? home.store.sweep(Reverser.shared.copies.folder)
@@ -378,7 +379,7 @@ struct ShortcutList: View {
                     ForEach(Self.columns[column], id: \.name) { section in
                         Text(section.name).fontWeight(.semibold).padding(.top, section.name == Self.columns[column][0].name ? 0 : 8).accessibilityAddTraits(.isHeader)
                         ForEach(section.rows, id: \.name) { row in
-                            GridRow { Text(row.name); Text(row.keys).foregroundStyle(.secondary) }
+                            GridRow { Text(row.name); Text(row.keys).foregroundStyle(Theme.dim) }
                         }
                     }
                 }

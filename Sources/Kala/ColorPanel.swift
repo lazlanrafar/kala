@@ -197,9 +197,9 @@ private struct WheelView: View {
             Slider(value: Binding(get: { min(max(value.master, range.lowerBound), range.upperBound) }, set: { change(\.master, $0) }), in: range)
                 .controlSize(.mini).accessibilityLabel("\(name) master")
             HStack(spacing: 2) {
-                field("master", \.master, .white)
+                field("master", \.master, Theme.pair(0xFFFFFF, 0x1E1E21))
                 field("red", \.r, Theme.color(0xE5484D))
-                field("green", \.g, Theme.color(0x46A758))
+                field("green", \.g, Theme.pair(0x46A758, 0x2F8542))
                 field("blue", \.b, Theme.color(0x3E7BFA))
             }
         }

@@ -318,9 +318,9 @@ struct TidyView: View {
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
                 Button(note == nil ? "Cancel" : "Close", role: .cancel) { footage.tidying = nil }.keyboardShortcut(.cancelAction)
-                if note == nil { Button("Move \(ready.count) File\(ready.count == 1 ? "" : "s")") { run { await footage.carryOut(plan, editor) } }.disabled(ready.isEmpty) }
+                if note == nil { Button("Move \(ready.count) File\(ready.count == 1 ? "" : "s")") { run { await footage.carryOut(plan, editor) } }.buttonStyle(.main).disabled(ready.isEmpty) }
             }
-            .disabled(working)
+            .buttonStyle(.quiet).disabled(working)
         }
         .padding(20).frame(width: 680).interactiveDismissDisabled(working)
     }
@@ -333,7 +333,7 @@ struct TidyView: View {
     private func row(_ from: String, _ to: String, problem: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(from).lineLimit(1).truncationMode(.head).foregroundStyle(Theme.dim)
-            Text(problem ?? to).lineLimit(1).truncationMode(.head).foregroundStyle(problem == nil ? Theme.text : .orange)
+            Text(problem ?? to).lineLimit(1).truncationMode(.head).foregroundStyle(problem == nil ? Theme.text : Theme.warn)
         }
         .font(.system(size: 11)).accessibilityElement(children: .combine)
     }

@@ -21,9 +21,9 @@ struct CropView: View {
         VStack(spacing: 14) {
             Text("Crop").font(.headline)
             CropFrame(crop: $crop, shape: shape.map { $0 / aspect }) {
-                if let image { Image(decorative: image, scale: 1).resizable() } else if let problem { Text(problem) } else { ProgressView() }
+                if let image { Image(decorative: image, scale: 1).resizable() } else if let problem { Text(problem).foregroundStyle(.white) } else { ProgressView().environment(\.colorScheme, .dark) }
             }
-            .aspectRatio(aspect, contentMode: .fit).frame(maxWidth: 640, maxHeight: 440).padding(10)
+            .aspectRatio(aspect, contentMode: .fit).frame(maxWidth: 640, maxHeight: 440).padding(10).background(Theme.stage)
             .accessibilityHidden(true) // the fields offer the same
             HStack {
                 Picker("Shape", selection: Binding(get: { shape }, set: { shape = $0; if let new = $0 { crop = Crop(shape: new / aspect) } })) {
@@ -38,14 +38,14 @@ struct CropView: View {
                 edge("Bottom", \.bottom, \.top)
             }
             HStack {
-                Button("Reset") { (crop, shape) = (Crop(), nil) }.disabled(crop == Crop())
+                Button("Reset") { (crop, shape) = (Crop(), nil) }.buttonStyle(.quiet).disabled(crop == Crop())
                 Spacer()
-                Button("Cancel", role: .cancel) { editor.cropping = nil }.keyboardShortcut(.cancelAction)
+                Button("Cancel", role: .cancel) { editor.cropping = nil }.keyboardShortcut(.cancelAction).buttonStyle(.quiet)
                 Button("Done") {
                     editor.edit { $0.update(clip.id) { $0.crop = crop == Crop() ? nil : crop } }
                     editor.cropping = nil
                 }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.defaultAction).buttonStyle(.main)
             }
         }
         .padding(20).frame(width: 720)
