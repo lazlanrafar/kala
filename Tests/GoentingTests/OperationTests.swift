@@ -408,7 +408,7 @@ struct OperationCanvasTests {
         editor.selection = []
         drag(view, CGPoint(x: l.x(100) - 2, y: y), CGPoint(x: l.x(100) - 2, y: y), .command)
         #expect(editor.selection == [ids[0]] && editor.project == before, "a click with command still selects")
-        drag(view, CGPoint(x: l.x(150), y: y), CGPoint(x: l.x(140), y: y), .option)
+        drag(view, CGPoint(x: l.x(150), y: y), CGPoint(x: l.x(140), y: y), [.option, .command])
         #expect(editor.project.clip(ids[1])?.sourceIn == 510 && editor.project.clip(ids[1])?.start == 100)
         editor.undo()
         let dot = l.fadeHandle(editor.project.clip(ids[1])!, track: 0, .leading)!
