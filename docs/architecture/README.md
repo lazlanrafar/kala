@@ -29,6 +29,7 @@ agent (MCP) ----+
 | Suara dan loudness | Audio tap, BS.1770 (`Loudness`) | Ada |
 | Referensi | Analisis file atau jendela lewat ScreenCaptureKit (`Reference`, `ReferenceCapture`) | Ada |
 | Indeks footage | SQLite dan EmbeddingGemma 2 lewat Core ML (`Footage*`) | Ada |
+| File pendukung footage | File sendiri di `.kala`: satu baris teks dengan checksum, JSON, lalu vektor dan gambar kecil (`FootageSupport`) | Ada |
 
 Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `media_engine.md` dan `app_shell_ui_stack.md`, di folder `../research_notes/Video editor Mac ala itsdzee/`.
 
@@ -77,6 +78,24 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 
 Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu dianggap versi `embeddinggemma-2 v6.0.2 512`. Saat versi baru dipasang, folder lama digeser ke nama lain dan tidak dihapus.
 
+**File pendukung** (`FootageSupport.swift`) membawa isi indeks ke Mac lain lewat drive. Letaknya di folder `.kala`, di dalam folder footage.
+
+| File | Isi |
+| --- | --- |
+| `C0001.MP4.kala` | Semua yang ditemukan di satu video atau suara |
+| `photos.kala` | Hal yang sama untuk semua foto di folder itu |
+| `user-<id Mac>.kala` | Tag, tag yang ditolak, dan momen Keep atau Not This, dari satu Mac |
+
+- Yang dicari tetap indeks di Mac. Scan mengisi indeks dari `.kala` kalau nama, ukuran, dan tanggalnya cocok, tanpa membuka footage. Kalau hanya ukurannya yang cocok, hash yang menentukan. Karena itu file yang berganti nama di folder yang sama tetap dikenali.
+- File ditulis di latar belakang setelah footage dibaca, dan untuk isi indeks lama pada scan berikutnya. Penulisannya ke nama sementara dulu, lalu diganti nama, jadi drive yang dicabut meninggalkan file lama yang utuh.
+- Perubahan tag dan tanda momen dicatat dengan waktunya di tabel `change`, lewat trigger SQLite. Saat digabung, perubahan terakhir yang berlaku, termasuk penghapusan. Kode yang menulis ke `tag`, `declined`, atau `mark` tidak perlu melakukan apa pun.
+- File yang rusak dilewati, disebutkan, lalu ditulis ulang. Format yang lebih baru tidak disentuh. Naikkan `FootageSupport.reading` kalau model atau ukuran gambar kecil berubah, dan `format` hanya kalau versi lama akan salah membacanya.
+- Tidak ditulis di folder kartu kamera, di drive yang hanya bisa dibaca, dan di folder yang setelannya dimatikan. Keadaannya tampil di bawah nama folder.
+- Tidy memindahkan file pendukung bersama footage. Menghapus folder dari library tidak menghapus `.kala`.
+- Diukur dengan data buatan: 1.800 momen (sekitar satu jam yang padat) 28 MB, 1.000 foto 16 MB. Semuanya ditulis di bawah 1 detik dan dibaca di Mac lain dalam 2 sampai 5 detik.
+
+**Halaman Archive** (`ArchiveHome.swift`) adalah `FootagePanel` tanpa editor: tidak ada tombol ke timeline, daftar foldernya lebih lengkap, dan momen dibuka di tampilan besar.
+
 **Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
 
 **Gambar yang diolah** (`PictureWork.swift`) menggantikan gambar asli sebuah clip, misalnya untuk peredam noise dan slow motion halus. Yang diolah hanya bagian yang dipakai clip, dibulatkan ke detik penuh, jadi trim kecil dan split tidak perlu diolah ulang. Setiap frame tetap di waktu yang sama dengan aslinya. Hasilnya disimpan di `Caches/Kala/picture`. Sampai selesai, gambar asli yang tampil, dan export menunggu. Setiap langkah adalah satu `PictureStep`, dan mulai baru di setiap pergantian shot.
@@ -105,6 +124,8 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 ## Batas saat ini
 
 - Izin gambar berlaku untuk alat Kala. Claude Code di Terminal punya izin baca file sendiri, dan itu diatur di sana. Gambar yang sudah terkirim tetap ada di percakapan yang sedang berjalan setelah izin dicabut.
+- File pendukung baru diuji di APFS dan image exFAT, belum dengan drive fisik yang dicabut, drive jaringan, atau Mac kedua. Drive jaringan dan pencabutan kabel bisa berperilaku lain.
+- File pendukung dari footage yang sudah dihapus tetap ada di `.kala`. Footage yang dipindah ke folder lain di luar Kala baru membawa datanya setelah Mac yang mengenalnya melakukan scan.
 - Merapikan file hanya memindahkan di drive yang sama. Folder yang kosong setelahnya tidak dihapus.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
 - Kekuatan efek belum bisa diberi keyframe.

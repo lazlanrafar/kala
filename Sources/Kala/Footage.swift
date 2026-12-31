@@ -12,6 +12,11 @@ final class Footage {
         /// nil while the drive is not connected.
         var url: URL?
         var total = 0, done = 0, failed = 0
+        /// Files whose support file is there, and those that get none because they are on a camera card.
+        var written = 0, card = 0
+        /// Support files that cannot be used, by name of the footage.
+        var damaged: [String] = [], newer: [String] = []
+        var writes = true, readOnly = false
         var id: String { volume + "|" + path }
         var name: String { path.isEmpty ? drive : (path as NSString).lastPathComponent }
     }
@@ -71,9 +76,18 @@ final class Footage {
             let store = try open(), mounted = Volume.connected()
             drives = try store.volumeNames()
             places = try store.folders().map { volume, path in
-                let count = try store.rows("SELECT count(*), sum(done = 1 AND model IS ?), sum(done = 2) FROM file f WHERE gone = 0 AND \(FootageStore.inside)", [store.model, volume, path, path, path]) { ($0.int(0), $0.int(1), $0.int(2)) }[0]
                 let url = mounted[volume].map { path.isEmpty ? $0.root : $0.root.appending(path: path) }
-                return Place(volume: volume, path: path, drive: drives[volume] ?? "Unknown drive", url: url, total: count.0, done: count.1, failed: count.2)
+                var place = Place(volume: volume, path: path, drive: drives[volume] ?? "Unknown drive", url: url)
+                (place.total, place.done, place.failed, place.written, place.card) = try store.rows("""
+                    SELECT count(*), sum(done = 1 AND model IS ?), sum(done = 2), sum(done = 1 AND s.file IS NOT NULL AND s.problem IS NULL), sum(done = 1 AND s.file IS NULL AND \(FootageSupport.card))
+                    FROM file f LEFT JOIN support s ON s.file = f.id WHERE gone = 0 AND \(FootageStore.inside)
+                    """, [store.model, volume, path, path, path]) { ($0.int(0), $0.int(1), $0.int(2), $0.int(3), $0.int(4)) }[0]
+                for (name, problem) in try store.rows("SELECT f.path, s.problem FROM support s JOIN file f ON f.id = s.file WHERE s.problem IS NOT NULL AND gone = 0 AND \(FootageStore.inside) ORDER BY 1", [volume, path, path, path], read: { (($0.text(0)! as NSString).lastPathComponent, $0.text(1)!) }) {
+                    if problem == FootageSupport.Trouble.newer.rawValue { place.newer.append(name) } else { place.damaged.append(name) }
+                }
+                place.writes = try store.rows("SELECT 1 FROM setting WHERE name = ?", [FootageStore.off(volume, path)], read: { _ in }).isEmpty
+                place.readOnly = url.map { !FootageSupport.writable($0) } ?? false
+                return place
             }
             collections = try store.collections()
             for column in ["camera", "profile", "tag"] { choices[column] = try store.choices(column) }
@@ -95,8 +109,8 @@ final class Footage {
             for url in folders {
                 do {
                     guard let place = Volume.of(url) else { throw EngineError("\(url.lastPathComponent) cannot be reached. Connect the drive and try again.") }
-                    let indexer = FootageIndexer(store: try open())
-                    try await Task.detached(priority: .utility) { try indexer.scan(place.volume, place.path) }.value
+                    let indexer = FootageIndexer(store: try open(), listens: listens)
+                    tell(try await Task.detached(priority: .utility) { try indexer.scan(place.volume, place.path) }.value)
                 } catch { problem = error.localizedDescription }
             }
             (scanning, now) = (nil, nil)
@@ -105,6 +119,20 @@ final class Footage {
             work()
         }
         return scanning
+    }
+
+    /// Names support files that could not be used.
+    private func tell(_ report: FootageSupport.Report) {
+        func list(_ paths: [String]) -> String { paths.prefix(3).map { $0.split(separator: "/").suffix(3).joined(separator: "/") }.joined(separator: ", ") + (paths.count > 3 ? " and \(paths.count - 3) more" : "") }
+        if !report.damaged.isEmpty { problem = "Damaged support files were skipped. Kala writes them again where it can: \(list(report.damaged))" }
+        if !report.newer.isEmpty { problem = "Support files from a newer Kala were left alone. Update Kala to use them: \(list(report.newer))" }
+    }
+
+    /// Whether Kala writes `.kala` for a folder. What is there already stays.
+    func write(_ writes: Bool, for place: Place) {
+        attempt { try open().run(writes ? "DELETE FROM setting WHERE name = ?" : "INSERT OR REPLACE INTO setting VALUES (?, '')", FootageStore.off(place.volume, place.path)) }
+        refresh()
+        work()
     }
 
     /// Runs `move` while no file is read, then goes on.
@@ -147,19 +175,33 @@ final class Footage {
         return new
     }
 
-    /// Looks at every file that is new, one after the other. Stops at the end, so that drives can sleep and be ejected.
+    /// Looks at every file that is new, one after the other, and writes what is known into `.kala`. Stops at the end, so that drives can sleep and be ejected.
     func work() {
-        guard job == nil, scanning == nil, !paused, !halted, download.ready else { return }
+        guard job == nil, scanning == nil, !paused, !halted else { return }
         job = Task(priority: .utility) {
+            var changed = false
             do {
-                let store = try open()
-                var skip: Set<Int> = []
+                let store = try open(), support = FootageSupport(store: store, listens: listens)
+                var skip: Set<Int> = [], stuck: Set<FootageSupport.Folder> = [], rounds: [FootageSupport.Folder: Int] = [:]
                 while !Task.isCancelled {
                     let mounted = Volume.connected()
                     let volumes = Array(mounted.keys), marks = volumes.map { _ in "?" }.joined(separator: ", ")
-                    guard let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) AND gone = 0 AND volume IN (\(marks)) ORDER BY done > 0, volume, path LIMIT \(skip.count + 1)", [store.model] + volumes, read: { FootageStore.file($0) })
+                    // A folder that cannot be written is not tried again in this round, and none is tried for ever.
+                    let folders = try await support.due(mounted).filter { !stuck.contains($0) && rounds[$0, default: 0] < 5 }
+                    for folder in folders where !Task.isCancelled {
+                        (now, changed) = ("Writing support files", true)
+                        rounds[folder, default: 0] += 1
+                        await rest()
+                        do { tell(try await support.write(folder.volume, folder.path)) } catch {
+                            stuck.insert(folder)
+                            // A drive that was pulled out is no fault either.
+                            if !Task.isCancelled, FileManager.default.fileExists(atPath: folder.url.path) { problem = "Support files could not be written in \(folder.url.lastPathComponent). \(error.localizedDescription)" }
+                        }
+                    }
+                    if !folders.isEmpty { refresh(); continue }
+                    guard download.ready, let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) AND gone = 0 AND volume IN (\(marks)) ORDER BY done > 0, volume, path LIMIT \(skip.count + 1)", [store.model] + volumes, read: { FootageStore.file($0) })
                         .first(where: { !skip.contains($0.id) }) else { break }
-                    now = next.name
+                    (now, changed, rounds) = (next.name, true, [:])
                     let model = try await loaded(), url = mounted[next.volume]!.root.appending(path: next.path), indexer = FootageIndexer(store: store, rest: { [weak self] in await self?.rest() })
                     let hear = listens && next.kind != .image && Captioner.installed && Captioner.shared.ready ? Self.hear : nil
                     do { try await indexer.look(at: next.id, url, model: model, hear: hear) } catch {
@@ -171,7 +213,7 @@ final class Footage {
                 }
             } catch { problem = error.localizedDescription }
             (job, now) = (nil, nil)
-            search()
+            if changed { search() }
             // Folders may have come in while this was stopping.
             if Task.isCancelled { work() }
         }
@@ -252,6 +294,13 @@ final class Footage {
             for file in files { for name in names { try store.run(remove ? "DELETE FROM tag WHERE file = ? AND name = ?" : "INSERT OR IGNORE INTO tag VALUES (?, ?)", file, String(name.prefix(60))) } }
         }
         refresh()
+        work()
+    }
+    /// nil takes it back.
+    func mark(_ hit: FootageHit, _ keep: Bool?) {
+        attempt { try open().mark(hit, keep) }
+        search()
+        work()
     }
     func save(_ name: String, _ filter: FootageFilter) throws { try open().save(name, filter); refresh() }
     func remove(collection name: String) { attempt { try open().run("DELETE FROM collection WHERE name = ?", name) }; refresh() }

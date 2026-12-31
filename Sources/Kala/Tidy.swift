@@ -190,6 +190,7 @@ struct TidyMover: Sendable {
                         if try !store.rows("SELECT 1 FROM file WHERE volume = ? AND path = ?", [volume.id, step.from], read: { _ in 1 }).isEmpty { try store.run("DELETE FROM file WHERE volume = ? AND path = ?", volume.id, step.to) }
                         try store.run("UPDATE file SET path = ?, gone = 0 WHERE volume = ? AND path = ?", step.to, volume.id, step.from)
                     }
+                    if let id = try? store.rows("SELECT id FROM file WHERE volume = ? AND path = ?", [volume.id, step.to], read: { $0.int(0) }).first { FootageSupport(store: store).moved(id, from: step.from, to: step.to, on: volume) }
                 } catch { left.append((step, "\((step.from as NSString).lastPathComponent): \(error.localizedDescription)")) }
             }
             if blocked.count == waiting.count { left += blocked.map { ($0, "\(($0.from as NSString).lastPathComponent): there is already a file at the new place") }; break }
@@ -245,7 +246,7 @@ extension Footage {
     }
 
     /// Moves the files of a plan and links the open project to their new places. Returns what to tell the user.
-    func carryOut(_ plan: TidyPlan, _ editor: Editor) async -> String {
+    func carryOut(_ plan: TidyPlan, _ editor: Editor?) async -> String {
         await tidy(editor) { mover, connected in
             var done: [(String, [TidyMover.Step])] = [], failed: [String] = []
             for (volume, moves) in Dictionary(grouping: plan.ready, by: \.file.volume) {
@@ -258,14 +259,14 @@ extension Footage {
         }
     }
 
-    func undoTidying(_ editor: Editor) async -> String {
+    func undoTidying(_ editor: Editor?) async -> String {
         await tidy(editor) { mover, connected in
             let volume = mover.runs().last { !$0.undone }?.volume ?? "", result = try mover.undo(connected)
             return ([(volume, result.done)], result.failed)
         }
     }
 
-    private func tidy(_ editor: Editor, _ work: @escaping @Sendable (TidyMover, [String: Volume]) throws -> (done: [(String, [TidyMover.Step])], failed: [String])) async -> String {
+    private func tidy(_ editor: Editor?, _ work: @escaping @Sendable (TidyMover, [String: Volume]) throws -> (done: [(String, [TidyMover.Step])], failed: [String])) async -> String {
         guard !exporting(), !Reverser.shared.busy else { return "Wait until the export or the reversing is done." }
         guard let mover else { return problem ?? "The footage index could not be opened." }
         return await halting {
@@ -273,7 +274,7 @@ extension Footage {
                 let connected = Volume.connected(), result = try await Task.detached { try work(mover, connected) }.value
                 var places: [String: URL] = [:]
                 for (volume, steps) in result.done { for step in steps { if let root = connected[volume]?.root { places[root.appending(path: step.from).path] = root.appending(path: step.to) } } }
-                editor.moved(places)
+                editor?.moved(places)
                 let count = result.done.map(\.1.count).reduce(0, +)
                 return "\(count) file\(count == 1 ? "" : "s") moved." + (result.failed.isEmpty ? "" : " \(result.failed.count) stayed: " + result.failed.prefix(5).joined(separator: "; ") + ".")
             } catch { return error.localizedDescription }
@@ -282,7 +283,8 @@ extension Footage {
 }
 
 struct TidyView: View {
-    let editor: Editor
+    /// The one with the open project, if there is one.
+    let editor: Editor?
     let footage: Footage
     let request: Footage.Tidying
     @State private var folders = TidyPlan.Folders.date

@@ -54,6 +54,8 @@ struct FootageFilter: Codable, Hashable {
     var without: String?
     /// Only files that are on one drive, as far as the index knows.
     var single: Bool?
+    /// Only moments the user kept, or only those turned down.
+    var kept: Bool?
     var isEmpty: Bool { self == FootageFilter() }
 
     var excluded: [String] { (without ?? "").split(separator: ",").map(Self.plain).filter { !$0.isEmpty } }
@@ -73,6 +75,8 @@ struct FootageHit: Identifiable, Hashable {
     var copies: [String] = []
     /// No other drive has it. false also when that is not known.
     var single = false
+    /// Kept (true) or turned down (false) by the user.
+    var kept: Bool?
 }
 
 /// The moment to find similar ones of. Its vector is kept: ids of moments change when a file is read again.
@@ -110,8 +114,22 @@ final class FootageStore: @unchecked Sendable {
             "declined (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (file, name))",
             // Moments the user has kept (1) or turned down (0), by time, since ids of moments change when a file is read again.
             "mark (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, at REAL NOT NULL, keep INTEGER NOT NULL, PRIMARY KEY (file, at))",
+            // When each of the three above last changed, so that two Macs can be merged. No value is a removal. `saved` is 1 when it stands in a file in `.kala`.
+            "change (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, kind TEXT NOT NULL, name TEXT NOT NULL, value INTEGER, date REAL NOT NULL, saved INTEGER DEFAULT 0, PRIMARY KEY (file, kind, name))",
+            // Size and date of the file in `.kala` that holds what is known of a file. `problem` is damaged or newer.
+            "support (file INTEGER PRIMARY KEY REFERENCES file ON DELETE CASCADE, bytes INTEGER NOT NULL, date REAL NOT NULL, problem TEXT)",
         ] { try run("CREATE TABLE IF NOT EXISTS " + table) }
         for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
+        // By trigger, so that nobody who writes a tag can forget it. Not while the file itself goes.
+        for (kind, name, value) in [("tag", "name", "1"), ("declined", "name", "1"), ("mark", "at", "NEW.keep")] {
+            // Later than all that is known of it, also when the clock of another Mac runs ahead.
+            func now(_ row: String) -> String { "max(unixepoch('subsec'), coalesce((SELECT date + 0.001 FROM change WHERE file = \(row).file AND kind = '\(kind)' AND name = CAST(\(row).\(name) AS TEXT)), 0))" }
+            try run("CREATE TRIGGER IF NOT EXISTS \(kind)_set AFTER INSERT ON \(kind) BEGIN INSERT OR REPLACE INTO change VALUES (NEW.file, '\(kind)', NEW.\(name), \(value), \(now("NEW")), 0); END")
+            try run("CREATE TRIGGER IF NOT EXISTS \(kind)_unset AFTER DELETE ON \(kind) WHEN EXISTS (SELECT 1 FROM file WHERE id = OLD.file) BEGIN INSERT OR REPLACE INTO change VALUES (OLD.file, '\(kind)', OLD.\(name), NULL, \(now("OLD")), 0); END")
+            // From before the table was there.
+            try run("INSERT OR IGNORE INTO change SELECT file, '\(kind)', \(name), \(value.replacing("NEW.", with: "")), 0, 0 FROM \(kind)")
+        }
+        try run("INSERT OR IGNORE INTO setting VALUES ('mac', ?)", String(UUID().uuidString.prefix(8).lowercased()))
         // Before 2027 one model was noted for the whole index.
         if try rows("SELECT 1 FROM pragma_table_info('file') WHERE name = 'model'", read: { _ in }).isEmpty {
             try together {
@@ -197,10 +215,14 @@ final class FootageStore: @unchecked Sendable {
     func folders() throws -> [(volume: String, path: String)] { try rows("SELECT volume, path FROM folder ORDER BY volume, path") { ($0.text(0)!, $0.text(1)!) } }
     func volumeNames() throws -> [String: String] { Dictionary(uniqueKeysWithValues: try rows("SELECT id, name FROM volume") { ($0.text(0)!, $0.text(1)!) }) }
 
-    /// Forgets a folder. The files in it are not touched.
+    /// The setting that is there while no support files are written for a folder.
+    static func off(_ volume: String, _ path: String) -> String { "no support \(volume)|\(path)" }
+
+    /// Forgets a folder. The files in it are not touched, and those in `.kala` neither.
     func remove(folder path: String, on volume: String) throws {
         try together {
             try run("DELETE FROM folder WHERE volume = ? AND path = ?", volume, path)
+            try run("DELETE FROM setting WHERE name = ?", Self.off(volume, path))
             let left = try folders().filter { $0.volume == volume }
             for file in try rows("SELECT \(Self.fields) FROM file f WHERE \(Self.inside)", [volume, path, path, path], read: { Self.file($0) })
             where !left.contains(where: { $0.path.isEmpty || file.path.hasPrefix($0.path + "/") }) { try run("DELETE FROM file WHERE id = ?", file.id) }
@@ -230,6 +252,20 @@ final class FootageStore: @unchecked Sendable {
         }.first ?? nil
     }
 
+    /// What the user said of moments, by the key under which copies of a file count as one.
+    private func marks() throws -> [String: [(at: Double, keep: Bool)]] {
+        Dictionary(grouping: try rows("SELECT coalesce(f.hash, f.id), at, keep FROM mark JOIN file f ON f.id = file") { ($0.text(0)!, (at: $0.number(1), keep: $0.int(2) == 1)) }, by: \.0).mapValues { $0.map(\.1) }
+    }
+
+    /// Keeps a moment, turns it down, or takes that back. Holds for all copies of the file.
+    func mark(_ hit: FootageHit, _ keep: Bool?) throws {
+        try together {
+            try run("DELETE FROM mark WHERE abs(at - ?) < 0.5 AND (file = ? OR file IN (SELECT id FROM file WHERE hash = ?))", hit.at, hit.file.id, hit.file.hash)
+            // Whole milliseconds are the same number again after they were text.
+            if let keep { try run("INSERT INTO mark VALUES (?, ?, ?)", hit.file.id, (hit.at * 1000).rounded() / 1000, keep) }
+        }
+    }
+
     func collections() throws -> [(name: String, filter: FootageFilter)] {
         try rows("SELECT name, filter FROM collection ORDER BY name") { ($0.text(0)!, try JSONDecoder().decode(FootageFilter.self, from: Data($0.text(1)!.utf8))) }
     }
@@ -244,6 +280,9 @@ final class FootageStore: @unchecked Sendable {
 
     /// How strongly an excluded word pushes a moment down, for each step it stands out. shortcut: a guess, tune it on real footage
     private static let push: Float = 1.5
+
+    /// How far a kept moment goes up and one that was turned down goes down, in all searches. It does not leave: what is wrong for one wish can be right for the next.
+    private static let (rise, fall): (Float, Float) = (1.5, 3)
 
     /// The hash is on no other drive. A file elsewhere with the same size and no hash yet could be a copy, so then it is not known.
     private static let single = "(f.hash IN (SELECT hash FROM file WHERE gone = 0 GROUP BY hash HAVING count(DISTINCT volume) = 1) AND NOT EXISTS (SELECT 1 FROM file c WHERE c.bytes = f.bytes AND c.hash IS NULL AND c.gone = 0 AND c.volume <> f.volume))"
@@ -276,7 +315,7 @@ final class FootageStore: @unchecked Sendable {
         var files = Dictionary(uniqueKeysWithValues: try rows("SELECT \(Self.fields) FROM file f WHERE \(sql)", values) { Self.file($0) }.filter(allowed).map { ($0.id, $0) })
         guard !files.isEmpty else { return [] }
 
-        struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8; var unwanted: Float = 0 }
+        struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8; var unwanted: Float = 0; var kept: Bool? }
         let glad = filter.words.contains(Self.joy)
         var spoken: [Int: [(Double, Double, String)]] = [:], named: Set<Int> = []
         for word in Set(filter.words.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)) where word.count > 3 {
@@ -295,6 +334,7 @@ final class FootageStore: @unchecked Sendable {
             files = files.filter { !tagged.contains($0.key) && !holds($0.value.name) }
         }
 
+        let marks = try marks()
         // Every vector is read from disk for each search. That is fast enough for hundreds of hours and holds no memory.
         var seen: [Seen] = [], row = [Float](repeating: 0, count: FootageModel.size), against = without.map { _ in [Float]() }
         try rows("SELECT m.id, m.file, m.smile, m.laugh, m.start, m.end, iif(f.model IS ?, m.vector, NULL), m.at FROM moment m JOIN file f ON f.id = m.file", [model]) { r in
@@ -305,6 +345,8 @@ final class FootageStore: @unchecked Sendable {
                 if file == hit.file.id { if abs(r.number(7) - hit.at) <= 6 || r.number(4) <= hit.end && r.number(5) >= hit.start { return } } else if let hash = known.hash, hash == hit.file.hash { return }
             }
             var s = Seen(id: r.int(0), file: file, picture: -1, bonus: 0, why: 0)
+            s.kept = marks[known.hash ?? "\(file)"]?.first { abs($0.at - r.number(7)) < 0.5 }?.keep
+            if let kept = filter.kept, kept != s.kept { return }
             let raw = r.bytes(6), readable = raw.count == row.count * 2
             if like != nil, !readable { return }
             if !vectors.isEmpty || !without.isEmpty, readable {
@@ -335,14 +377,16 @@ final class FootageStore: @unchecked Sendable {
         if !ranked {
             seen.sort { a, b in
                 // By date there is no score to lower, so what clearly shows an excluded word comes last.
-                if (a.unwanted > 1) != (b.unwanted > 1) { return b.unwanted > 1 }
+                let (low, lower) = (a.unwanted > 1 || a.kept == false, b.unwanted > 1 || b.kept == false)
+                if low != lower { return lower }
+                if a.file == b.file, a.kept != b.kept { return a.kept == true }
                 return (files[a.file]!.taken, b.id) > (files[b.file]!.taken, a.id)
             }
         } else {
             for (i, z) in apart(seen.map(\.picture), unknown: -1).enumerated() { seen[i].bonus += z }
             // Without a vector of this model only names, tags and words that were said can be found.
             seen.removeAll { $0.picture == -1 && $0.bonus <= 0 }
-            for i in seen.indices { seen[i].bonus -= Self.push * seen[i].unwanted }
+            for i in seen.indices { seen[i].bonus += (seen[i].kept.map { $0 ? Self.rise : -Self.fall } ?? 0) - Self.push * seen[i].unwanted }
             seen.sort { $0.bonus > $1.bonus }
         }
 
@@ -350,9 +394,11 @@ final class FootageStore: @unchecked Sendable {
         var hits: [FootageHit] = [], taken: [String: [FootageHit]] = [:]
         for s in seen where hits.count < limit {
             let key = files[s.file]!.hash ?? "\(s.file)", mine = taken[key] ?? []
-            guard mine.count < (ranked ? 3 : 1) else { continue }
+            // All that were kept, when those are asked for.
+            guard filter.kept != nil || mine.count < (ranked ? 3 : 1) else { continue }
             var hit = try rows("SELECT start, end, at FROM moment WHERE id = ?", [s.id]) { FootageHit(id: s.id, file: files[s.file]!, start: $0.number(0), end: $0.number(1), at: $0.number(2), score: Double(s.bonus)) }[0]
-            guard mine.allSatisfy({ abs($0.at - hit.at) > 6 }) else { continue }
+            guard mine.allSatisfy({ abs($0.at - hit.at) > (filter.kept == nil ? 6 : 1) }) else { continue }
+            hit.kept = s.kept
             if s.why & 1 > 0 { hit.why.append("Smiling") }
             if s.why & 2 > 0 { hit.why.append("Laughter or cheers") }
             if s.why & 4 > 0, let line = spoken[s.file]!.first(where: { $0.0 < hit.end && $0.1 > hit.start }) { hit.why.append("“\(line.2)”") }
@@ -361,9 +407,9 @@ final class FootageStore: @unchecked Sendable {
             taken[key, default: []].append(hit)
         }
 
-        let shown = Array(Set(hits.map(\.file.id))), marks = shown.map { _ in "?" }.joined(separator: ", ")
-        let single = Set(try rows("SELECT f.id FROM file f WHERE f.id IN (\(marks)) AND \(Self.single)", shown) { $0.int(0) })
-        let copies = Dictionary(grouping: try rows("SELECT DISTINCT f.id, c.volume FROM file c JOIN file f ON c.bytes = f.bytes AND c.hash = f.hash AND c.volume <> f.volume WHERE f.id IN (\(marks)) AND c.gone = 0 ORDER BY 2", shown) { ($0.int(0), $0.text(1)!) }, by: \.0)
+        let shown = Array(Set(hits.map(\.file.id))), places = shown.map { _ in "?" }.joined(separator: ", ")
+        let single = Set(try rows("SELECT f.id FROM file f WHERE f.id IN (\(places)) AND \(Self.single)", shown) { $0.int(0) })
+        let copies = Dictionary(grouping: try rows("SELECT DISTINCT f.id, c.volume FROM file c JOIN file f ON c.bytes = f.bytes AND c.hash = f.hash AND c.volume <> f.volume WHERE f.id IN (\(places)) AND c.gone = 0 ORDER BY 2", shown) { ($0.int(0), $0.text(1)!) }, by: \.0)
         for i in hits.indices { (hits[i].single, hits[i].copies) = (single.contains(hits[i].file.id), copies[hits[i].file.id]?.map(\.1) ?? []) }
         return hits
     }
