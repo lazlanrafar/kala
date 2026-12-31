@@ -235,6 +235,8 @@ struct Clip: Codable, Identifiable, Hashable {
     var sourceIn = 0
     var speed = 1.0
     var volume = 1.0
+    /// How much of the sound is its cleaned copy, 0 to 1. nil is off.
+    var cleanVoice: Double?
     var scale = 1.0
     /// Offset from the canvas centre in canvas pixels, y up.
     var x = 0.0
@@ -635,6 +637,7 @@ extension Clip {
         sourceIn = try c.read(.sourceIn, sourceIn)
         speed = try c.read(.speed, speed)
         volume = try c.read(.volume, volume)
+        cleanVoice = try c.decodeIfPresent(Double.self, forKey: .cleanVoice)
         scale = try c.read(.scale, scale)
         x = try c.read(.x, x)
         y = try c.read(.y, y)

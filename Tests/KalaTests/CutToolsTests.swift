@@ -12,7 +12,7 @@ struct CutToolsTests {
         folder = FileManager.default.temporaryDirectory.appending(path: "kala-cut-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         editor = Editor(file: folder.appending(path: "project.json"))
-        Reverser.shared.folder = folder.appending(path: "reversed")
+        Reverser.shared.copies.folder = folder.appending(path: "reversed")
     }
 
     private func make(_ name: String, _ arguments: String...) async throws -> Media {

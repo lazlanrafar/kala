@@ -18,7 +18,7 @@ struct LiveAgentTests {
             ffmpeg.waitUntilExit()
         }
         let editor = Editor(file: folder.appending(path: "p.json"))
-        Reverser.shared.folder = folder.appending(path: "reversed")
+        Reverser.shared.copies.folder = folder.appending(path: "reversed")
         for media in await editor.importFiles(["jalan_kota.mp4", "pantai.mp4"].map { folder.appending(path: $0) }) { editor.add(media) }
         editor.setAgentPictures(.allowed)
         let session = AgentSession(editor: editor), start = Date()

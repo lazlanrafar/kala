@@ -7,7 +7,7 @@ struct Attributes: OptionSet, Hashable {
     static let sound = Attributes(rawValue: 8), text = Attributes(rawValue: 16), speed = Attributes(rawValue: 32)
     static let all: Attributes = [.placement, .color, .effects, .sound, .text, .speed]
     static let named: [(name: String, value: Attributes)] = [
-        ("Position, Size and Opacity", .placement), ("Color", .color), ("Effects", .effects), ("Volume and Fades", .sound), ("Text Style", .text), ("Speed", .speed),
+        ("Position, Size and Opacity", .placement), ("Color", .color), ("Effects", .effects), ("Volume, Clean Voice and Fades", .sound), ("Text Style", .text), ("Speed", .speed),
     ]
 }
 
@@ -157,8 +157,8 @@ extension Project {
         var made: Set<UUID> = []
         for picture in detachable(ids) {
             let sound = Clip(mediaID: picture.mediaID, start: picture.start, duration: picture.duration, sourceIn: picture.sourceIn, speed: picture.speed,
-                             volume: picture.volume, fadeIn: picture.fadeIn, fadeOut: picture.fadeOut, audioOnly: true)
-            update(picture.id) { $0.volume = 0 }
+                             volume: picture.volume, cleanVoice: picture.cleanVoice, fadeIn: picture.fadeIn, fadeOut: picture.fadeOut, audioOnly: true)
+            update(picture.id) { ($0.volume, $0.cleanVoice) = (0, nil) }
             // Voice gets its own track, right under the pictures, not a place between the music.
             let home = tracks.first { $0.kind == .audio && !$0.locked && $0.clips.allSatisfy { $0.audioOnly && ($0.end <= sound.start || $0.start >= sound.end) } }?.id
             place(sound, on: home, newTrackAt: home == nil ? mainIndex + 1 : nil)
@@ -173,7 +173,7 @@ extension Project {
         for sound in sounds(of: ids) {
             let silent = pictures(of: sound, in: syncs).filter { p in !tracks[locate(p.id)!.track].locked }
             guard !silent.isEmpty else { continue }
-            for picture in silent { update(picture.id) { ($0.volume, $0.fadeIn, $0.fadeOut) = (sound.volume, sound.fadeIn, sound.fadeOut) } }
+            for picture in silent { update(picture.id) { ($0.volume, $0.cleanVoice, $0.fadeIn, $0.fadeOut) = (sound.volume, sound.cleanVoice, sound.fadeIn, sound.fadeOut) } }
             remove([sound.id])
         }
     }
@@ -439,7 +439,7 @@ extension Project {
                 if which.contains(.color), sees { (c.look, c.grade, c.colorKeys) = (model.look, model.grade, model.colorKeys) }
                 if which.contains(.effects), sees { c.effects = model.effects.map { var e = $0; e.id = UUID(); if !c.frozen { e.held = nil }; return e } }
                 if which.contains(.sound) {
-                    if hears, model.text == nil, !c.frozen { c.volume = model.volume }
+                    if hears, model.text == nil, !c.frozen { (c.volume, c.cleanVoice) = (model.volume, model.cleanVoice) }
                     (c.fadeIn, c.fadeOut) = (min(model.fadeIn, c.duration), min(model.fadeOut, max(0, c.duration - model.fadeIn)))
                 }
                 if which.contains(.text), let words = c.text?.string, var style = model.text {
@@ -638,7 +638,7 @@ extension Project {
         }
         let kinds: [(name: String, differ: (Clip, Clip) -> Bool)] = [
             ("Change Text", { $0.text != $1.text }), ("Change Transition", { $0.transition != $1.transition }), ("Change Effects", { $0.effects != $1.effects }),
-            ("Change Color", { $0.look != $1.look || $0.grade != $1.grade || $0.colorKeys != $1.colorKeys }), ("Change Volume", { $0.volume != $1.volume }),
+            ("Change Color", { $0.look != $1.look || $0.grade != $1.grade || $0.colorKeys != $1.colorKeys }), ("Change Volume", { $0.volume != $1.volume }), ("Clean Voice", { $0.cleanVoice != $1.cleanVoice }),
             ("Change Fade", { ($0.fadeIn, $0.fadeOut) != ($1.fadeIn, $1.fadeOut) }), ("Crop", { ($0.crop, $0.corners) != ($1.crop, $1.corners) }), ("Mirror", { $0.mirrored != $1.mirrored }),
             ("Change Opacity", { $0.opacity != $1.opacity }), ("Change Animation", { $0.motion != $1.motion || $0.wordsOver != $1.wordsOver }), ("Change Keyframes", { $0.keys != $1.keys }),
             ("Change Beats", { $0.beats != $1.beats }), ("Rotate", { $0.rotation != $1.rotation }), ("Change Size", { $0.scale != $1.scale }), ("Change Position", { ($0.x, $0.y) != ($1.x, $1.y) }),

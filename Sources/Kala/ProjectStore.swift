@@ -166,10 +166,9 @@ struct ProjectStore {
 
     // MARK: Reversed files
 
-    /// Puts files in `folder` that no project and no older version of one uses in the Trash, a month after they were made: a deleted project may come back. When any of those cannot be read, everything stays.
+    /// Puts files in `folder` that no project and no older version of one uses in the Trash, a month after they were made, or sooner when they take too much room: a deleted project may come back. When any of those cannot be read, everything stays.
     func sweep(_ folder: URL) throws {
-        let made = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard !made.isEmpty else { return }
+        guard try !files.contentsOfDirectory(atPath: folder.path).isEmpty else { return }
         struct Used: Decodable { struct Media: Decodable { var url: URL }; var media: [Media]? }
         var broken: (any Error)?
         guard let all = files.enumerator(at: self.folder, includingPropertiesForKeys: nil, errorHandler: { broken = $1; return false }) else { return }
@@ -178,7 +177,7 @@ struct ProjectStore {
             used.formUnion((try JSONDecoder().decode(Used.self, from: Data(contentsOf: file)).media ?? []).map(\.url.lastPathComponent))
         }
         if let broken { throw broken }
-        for file in made where !used.contains(file.lastPathComponent) && date(file).map({ Date.now.timeIntervalSince($0) > 30 * 86400 }) == true { try trash(file) }
+        try Copies.clean(folder, used: used, remove: trash)
     }
 
     // MARK: Cover

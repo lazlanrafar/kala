@@ -79,6 +79,7 @@ struct Inspector: View {
             let volume = clips[0].volume
             row("Volume", \.volume, clips, 0...4, reset: 1)
             Text("100% is the original level. " + (clips.differ(\.volume) ? "These clips have different levels." : "Now " + (volume > 0 ? String(format: "%+.1f dB.", 20 * log10(volume)) : "silent."))).foregroundStyle(Theme.dim)
+            CleanVoice(editor: editor, clips: clips)
             FadeRows(editor: editor, clips: clips)
             if editor.showsBeats != nil {
                 Divider()
@@ -195,6 +196,34 @@ struct Inspector: View {
     private func row(_ name: String, _ value: String) -> some View {
         GridRow { Text(name).foregroundStyle(Theme.dim); Text(value) }
     }
+}
+
+/// Takes away what is around a voice.
+private struct CleanVoice: View {
+    let editor: Editor
+    let clips: [Clip]
+
+    var body: some View {
+        let on = clips.allSatisfy { $0.cleanVoice != nil }
+        Toggle("Clean Voice", isOn: Binding(get: { on }, set: { set($0 ? Clip.cleanStrength : nil) })).help("Lower wind, traffic and other noise around speech")
+        if on {
+            ValueRow("Strength", Binding(get: { clips[0].cleanVoice ?? 0 }, set: { set($0) }), 0...1, reset: Clip.cleanStrength, units: Units(factor: 100), unit: "%", mixed: clips.differ(\.cleanVoice))
+            let ids = Set(clips.compactMap(\.mediaID)), files = Set(editor.project.media.filter { ids.contains($0.id) }.map(\.url)), states = files.compactMap { editor.preview.voice.states[$0] }
+            let shares = states.compactMap { if case .working(let share) = $0 { share } else { nil } }, reason = states.compactMap { if case .failed(let reason) = $0 { reason } else { nil } }.first
+            if let share = shares.min() {
+                HStack(spacing: 10) {
+                    Text("Cleaning \(Int(share * 100))%").monospacedDigit().foregroundStyle(Theme.dim)
+                    ProgressView(value: share).controlSize(.small).accessibilityLabel("Cleaning the voice")
+                    Button("Cancel") { set(nil) }.buttonStyle(.pointing).accessibilityLabel("Cancel cleaning the voice")
+                }
+            } else if let reason {
+                Label("The voice could not be cleaned, so the original sound plays. \(reason)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                Button("Try Again") { editor.preview.cleanAgain(files) }.buttonStyle(.pointing).foregroundStyle(Theme.accent).accessibilityLabel("Try to clean the voice again")
+            }
+        }
+    }
+
+    private func set(_ strength: Double?) { editor.updateSelection("clean voice") { $0.cleanVoice = strength } }
 }
 
 /// The diamond that sets a keyframe at the playhead, and arrows to the ones beside it.
