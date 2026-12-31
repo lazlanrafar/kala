@@ -6,13 +6,14 @@ swift build -c release
 app=build/Goenting.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp -R Sources/Goenting/Fonts "$app/Contents/Resources/"
+cp -R Sources/Goenting/Fonts logo/AppIcon.icns "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/Goenting" "$app/Contents/MacOS/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.lazlanrafar.goenting</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Goenting</string>
 <key>CFBundleExecutable</key><string>Goenting</string>
 <key>CFBundlePackageType</key><string>APPL</string>
