@@ -8,7 +8,7 @@ struct EffectsPanel: View {
         let clips = editor.pictures
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if clips.isEmpty { Text(editor.pictureHint("an effect")).foregroundStyle(Theme.dim).frame(maxWidth: .infinity) }
+                if clips.isEmpty { Text(editor.pictureHint("an effect") + ". Or drag it onto one").foregroundStyle(Theme.dim).frame(maxWidth: .infinity) }
                 if let clip = editor.selected, clip.mediaID != nil || clip.adjustment, !clip.effects.isEmpty {
                     Text("On this clip").fontWeight(.semibold)
                     ForEach(clip.effects) { EffectControls(editor: editor, clip: clip, effect: $0) }
@@ -16,7 +16,7 @@ struct EffectsPanel: View {
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
                     ForEach(Effect.Kind.allCases, id: \.self) { kind in
-                        Button { add(kind, to: Set(clips.map(\.id))) } label: {
+                        Button { editor.addEffect(kind, to: Set(clips.map(\.id))) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Theme.control.aspectRatio(16 / 9, contentMode: .fit)
                                     .overlay { if let image = EffectSample.images[kind] { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
@@ -25,27 +25,14 @@ struct EffectsPanel: View {
                             }
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain).accessibilityLabel("Add \(kind.name)")
+                        .buttonStyle(.plain).accessibilityLabel("Add \(kind.name)").disabled(clips.isEmpty)
+                        .onDrag { LibraryCard.effect(kind).provider }
                     }
                 }
-                .disabled(clips.isEmpty).opacity(clips.isEmpty ? 0.5 : 1)
                 Text("Scribble is a drawing style. It follows a face, but it does not guarantee that a person cannot be recognised.").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 Text("An effect runs from the start to the end of its clip. Split the clip to use it on a part.").font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
             .padding(14)
-        }
-    }
-
-    private func add(_ kind: Effect.Kind, to ids: Set<UUID>) {
-        guard kind == .scribble else {
-            editor.edit { p in ids.forEach { p.update($0) { $0.effects.append(Effect(kind: kind, amount: kind == .punchIn ? 0.15 : 0.5)) } } }
-            return
-        }
-        // An adjustment layer has no picture with a face to follow.
-        for id in ids where editor.project.clip(id)?.adjustment == false {
-            let effect = Effect(kind: .scribble, color: "#FFFFFF")
-            editor.edit("drag:scribble-\(effect.id)") { $0.update(id) { $0.effects.append(effect) } }
-            FaceSearch.shared.start(editor, clip: id, effect: effect.id)
         }
     }
 }

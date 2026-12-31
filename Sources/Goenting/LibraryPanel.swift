@@ -92,18 +92,20 @@ func fileThumbnail(_ url: URL) async -> NSImage? {
     return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
 }
 
-private struct MediaGrid<Side: View>: View {
+struct MediaGrid<Side: View>: View {
     let editor: Editor
     let audio: Bool
     @ViewBuilder let side: Side
     @State private var missing: Set<UUID> = []
     @State private var search = ""
+    @State var shelf = MediaShelf()
 
     var body: some View {
-        let used = Set(editor.project.tracks.flatMap(\.clips).compactMap(\.mediaID))
+        let used = editor.project.usedParts
         let items = editor.project.media.filter {
             ($0.kind == .audio) == audio && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
         }
+        let _ = shelf.items = items
         HStack(spacing: 0) {
             VStack(spacing: 2) {
                 side
@@ -137,9 +139,13 @@ private struct MediaGrid<Side: View>: View {
                     }
                     .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
-                            ForEach(items) { MediaCard(editor: editor, media: $0, used: used.contains($0.id), missing: missing.contains($0.id)) }
+                    GeometryReader { box in
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
+                                ForEach(items) { MediaCard(editor: editor, media: $0, shelf: shelf, picked: shelf.picks.contains($0.id), used: used[$0.id], missing: missing.contains($0.id)) }
+                            }
+                            .frame(minHeight: box.size.height, alignment: .top)
+                            .background { ShelfGround.View(shelf: shelf) }
                         }
                     }
                 }
@@ -167,42 +173,64 @@ private struct MediaGrid<Side: View>: View {
 private struct MediaCard: View {
     let editor: Editor
     let media: Media
-    let used: Bool
+    let shelf: MediaShelf
+    let picked: Bool
+    /// The parts in the timeline. nil when the file is not used.
+    let used: [Span]?
     var missing = false
     @State private var image: NSImage?
-    @State private var hovering = false
+    @State private var skimmer: Skimmer?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             Theme.control
                 .aspectRatio(1.45, contentMode: .fit)
                 .overlay {
                     if let image { Image(nsImage: image).resizable().scaledToFit() }
                     else { Image(systemName: media.kind == .audio ? "waveform" : "photo").font(.title2).foregroundStyle(Theme.dim) }
                 }
-                .overlay(alignment: .topLeading) { if missing { badge("Missing").foregroundStyle(.orange) } else if used { badge("Added") } }
-                .overlay(alignment: .topTrailing) { if media.seconds > 0 { badge(length) } }
-                .overlay(alignment: .bottomTrailing) {
-                    Button { editor.add(media) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
-                        .buttonStyle(.plain).padding(5).opacity(hovering ? 1 : 0)
-                        .accessibilityLabel("Add \(media.name) to timeline")
+                .overlay { if let skimmer, media.seconds > 0 { SkimView(skimmer: skimmer, seconds: media.seconds) } }
+                .overlay(alignment: .bottom) {
+                    if let range = LibraryRanges.shared.ranges[media.id] { PartBars(parts: [range], seconds: media.seconds).fill(Theme.color(0xF2D64B)).frame(height: 4).padding(.bottom, 2) }
                 }
+                .overlay(alignment: .topLeading) { if missing { badge("Missing").foregroundStyle(.orange) } else if used != nil { badge("Added") } }
+                .overlay(alignment: .topTrailing) { if media.seconds > 0 { badge(length) } }
                 .clipShape(.rect(cornerRadius: 5))
-            Text(media.name).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(picked ? Theme.accent : .clear, lineWidth: 2) }
+            PartBars(parts: used ?? [], seconds: media.seconds).fill(Theme.accent).frame(height: 2)
+            Text(media.name).font(.system(size: 11)).foregroundStyle(picked ? Theme.accent : Theme.dim).lineLimit(1).truncationMode(.middle)
         }
-        .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { editor.add(media) }
-        .onDrag { NSItemProvider(object: media.url as NSURL) }
-        .help(media.url.path)
+        .overlay { MediaSurface.View(media: media, shelf: shelf, picture: image, add: { editor.add(media) }, hover: hover) }
+        .overlay(alignment: .top) {
+            Color.clear.aspectRatio(1.45, contentMode: .fit).allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
+                Button { editor.add(media) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.black, Theme.accent) }
+                    .buttonStyle(.plain).padding(5).opacity(skimmer != nil ? 1 : 0)
+                    .accessibilityLabel("Add \(media.name) to timeline")
+            }
+        }
         .contextMenu {
-            Button("Add to Timeline") { editor.add(media) }
-            if missing { Button("Find Missing Files…") { Task { await Relinker.run(editor) } } }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([media.url]) }
-            Button("Remove from Project") { editor.edit { p in p.media.removeAll { $0.id == media.id } } }.disabled(used)
+            MediaMenu(editor: editor, media: media, shelf: shelf, missing: missing)
         }
         .task(id: media.url) { image = await fileThumbnail(media.url) }
+        .onDisappear { hover(nil) }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityAction { shelf.click(media.id) }
         .accessibilityAction(named: "Add to timeline") { editor.add(media) }
+    }
+
+    private func hover(_ part: Double?) {
+        let ranges = LibraryRanges.shared
+        guard let part else {
+            skimmer?.stop()
+            skimmer = nil
+            if ranges.pointer?.media == media.id { ranges.pointer = nil }
+            return
+        }
+        ranges.pointer = (media.id, part * media.seconds)
+        let now = skimmer ?? Skimmer(media)
+        if skimmer == nil { skimmer = now }
+        now.show(part * media.seconds)
     }
 
     private var length: String {
@@ -213,6 +241,39 @@ private struct MediaCard: View {
     private func badge(_ text: String) -> some View {
         Text(text).font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
             .background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(4)
+    }
+}
+
+/// Its own view, so that it is only worked out when it opens.
+private struct MediaMenu: View {
+    let editor: Editor
+    let media: Media
+    let shelf: MediaShelf
+    let missing: Bool
+    var body: some View {
+        let files = shelf.targets(media)
+        Button(files.count > 1 ? "Add \(files.count) Files to Timeline" : "Add to Timeline") { editor.add(files) }
+        if missing { Button("Find Missing Files…") { Task { await Relinker.run(editor) } } }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(files.map(\.url)) }
+        let unused = editor.unused(files)
+        Button(files.count > 1 ? "Remove \(unused.count) Unused File\(unused.count == 1 ? "" : "s") from Project" : "Remove from Project") { editor.remove(files) }.disabled(unused.isEmpty)
+    }
+}
+
+/// The picture, line and time under the pointer. Its own view, so that a move draws nothing else again.
+private struct SkimView: View {
+    let skimmer: Skimmer
+    let seconds: Double
+    var body: some View {
+        GeometryReader { box in
+            if let image = skimmer.image { Theme.control; Image(nsImage: image).resizable().scaledToFit().frame(width: box.size.width, height: box.size.height) }
+            Rectangle().fill(.white).frame(width: 1).shadow(color: .black, radius: 1).offset(x: min(skimmer.seconds / seconds * box.size.width, box.size.width - 1))
+            Text(String(format: "%02d:%04.1f", Int(skimmer.seconds) / 60, (skimmer.seconds * 10).rounded(.down).truncatingRemainder(dividingBy: 600) / 10))
+                .font(.system(size: 10)).monospacedDigit().padding(.horizontal, 4).padding(.vertical, 1)
+                .background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(.leading, 4).padding(.bottom, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -236,6 +297,7 @@ private struct TextPresets: View {
                 Card(name: name, action: { editor.addText(style) }) {
                     TextSample(style: style)
                 }
+                .onDrag { LibraryCard.text(style).provider }
             }
         }
     }
@@ -271,6 +333,7 @@ private struct EmojiPanel<Side: View>: View {
                         ForEach(Self.all, id: \.self) { emoji in
                             Button { add(emoji) } label: { Text(emoji).font(.system(size: 30)).frame(maxWidth: .infinity).frame(height: 48).background(Theme.control, in: .rect(cornerRadius: 5)) }
                                 .buttonStyle(.plain).accessibilityLabel("Add \(emoji)")
+                                .onDrag { LibraryCard.text(style(emoji)).provider }
                         }
                     }
                 }
@@ -279,7 +342,8 @@ private struct EmojiPanel<Side: View>: View {
         }
     }
 
-    private func add(_ emoji: String) { editor.addText(TextStyle(string: emoji, size: 260)) }
+    private func style(_ emoji: String) -> TextStyle { TextStyle(string: emoji, size: 260) }
+    private func add(_ emoji: String) { editor.addText(style(emoji)) }
 }
 
 private struct AdjustmentPanel: View {
@@ -290,7 +354,8 @@ private struct AdjustmentPanel: View {
                 Image(systemName: "slider.horizontal.3").font(.system(size: 26)).foregroundStyle(Theme.dim)
             }
             .frame(width: 132)
-            Text("A layer over all pictures, at the playhead. Its color, filter and effects apply to everything under it. Text stays as it is.")
+            .onDrag { LibraryCard.adjustment.provider }
+            Text("A layer over all pictures, at the playhead or where you drop it. Its color, filter and effects apply to everything under it. Text stays as it is.")
                 .foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14) }
@@ -307,22 +372,23 @@ private struct FilterGrid: View {
     var body: some View {
         let visual = !editor.pictures.isEmpty
         VStack(spacing: 0) {
-            if !visual { Text(editor.pictureHint("a filter")).foregroundStyle(Theme.dim).padding(.top, 14) }
+            if !visual { Text(editor.pictureHint("a filter") + ". Or drag it onto one").foregroundStyle(Theme.dim).padding(.top, 14) }
             CardGrid {
                 ForEach(looks, id: \.0) { look, name, colors in
                     Card(name: name, active: visual && editor.selected?.look == look, action: { editor.updateSelection("look") { $0.look = look } }) {
                         LinearGradient(colors: colors.map(Theme.color), startPoint: .bottomLeading, endPoint: .topTrailing)
                     }
+                    .disabled(!visual)
+                    .onDrag { LibraryCard.filter(look).provider }
                 }
             }
-            .disabled(!visual).opacity(visual ? 1 : 0.5)
         }
     }
 }
 
 extension Editor {
     /// The selected video and image clips that can be changed.
-    var pictures: [Clip] { free.filter { ($0.mediaID != nil || $0.adjustment) && project.trackKind(for: $0) == .video } }
+    var pictures: [Clip] { free.filter(isPicture) }
     /// What to do first when `pictures` is empty.
     func pictureHint(_ use: String) -> String {
         selection.isEmpty || !free.isEmpty ? "Select a video or image clip to use \(use)" : "This track is locked. Unlock it in the timeline to use \(use)"
