@@ -27,6 +27,8 @@ final class Footage {
     private(set) var now: String?
     var problem: String?
     var filter = FootageFilter()
+    /// Takes the place of the words while it is set. Not part of a collection.
+    private(set) var like: FootageLike?
     /// Kept over restarts.
     var paused = UserDefaults.standard.bool(forKey: "footagePaused") { didSet { UserDefaults.standard.set(paused, forKey: "footagePaused"); paused ? job?.cancel() : work() } }
     var listens = UserDefaults.standard.bool(forKey: "footageListens") { didSet {
@@ -190,14 +192,15 @@ final class Footage {
 
     // MARK: Search
 
-    /// `also` are other wordings of the same wish, such as its English translation.
-    func find(_ filter: FootageFilter, also: [String] = [], in project: Project, limit: Int = 60) async throws -> [FootageHit] {
-        let store = try open(), words = ([filter.words] + also).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let model = words.isEmpty || !download.ready ? nil : try await loaded(), media = project.media.map(\.url.path), used = filter.used
+    /// `also` are other wordings of the same wish, such as its English translation. `like` takes the place of all words.
+    func find(_ filter: FootageFilter, also: [String] = [], like: FootageLike? = nil, in project: Project, limit: Int = 60) async throws -> [FootageHit] {
+        let store = try open(), excluded = filter.excluded, words = (like == nil ? [filter.words] + also : []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let model = words.isEmpty && excluded.isEmpty || !download.ready ? nil : try await loaded(), media = project.media.map(\.url.path), used = filter.used
         var filter = filter
         filter.words = words.joined(separator: " ")
         return try await Task.detached { [filter] in
-            try store.search(filter, vectors: try words.map { try model?.vector(for: $0) }.compactMap { $0 }, limit: limit) { file in
+            func vectors(_ texts: [String]) throws -> [[Float]] { try model.map { model in try texts.map { try model.vector(for: $0) } } ?? [] }
+            return try store.search(filter, vectors: try vectors(words), without: try vectors(excluded), like: like, limit: limit) { file in
                 used == nil || media.contains { $0.hasSuffix("/" + file.path) } == used
             }
         }.value
@@ -214,9 +217,20 @@ final class Footage {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             do {
-                let found = try await find(filter, in: project)
+                let found = try await find(filter, like: like, in: project)
                 if !Task.isCancelled { (hits, groups) = (found, nil) }
             } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        }
+    }
+
+    /// nil goes back to the words.
+    func findSimilar(to hit: FootageHit?) {
+        attempt {
+            like = try hit.map { hit in
+                guard let vector = try open().vector(of: hit) else { throw EngineError("“\(hit.file.name)” cannot be compared until it has been read again.") }
+                return FootageLike(hit: hit, vector: vector)
+            }
+            search()
         }
     }
 

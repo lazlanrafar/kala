@@ -8,6 +8,7 @@ struct FootagePanel<Side: View>: View {
     @ViewBuilder let side: Side
     @State private var shown: FootageHit?
     @State private var naming = false
+    @State private var filtering = false
     @State private var name = ""
 
     var body: some View {
@@ -21,7 +22,7 @@ struct FootagePanel<Side: View>: View {
                     SideButton(name: "+ Add Folder…", active: false, action: choose)
                     if !footage.collections.isEmpty { heading("Collections").padding(.top, 8) }
                     ForEach(footage.collections, id: \.name) { item in
-                        SideButton(name: item.name, active: footage.filter == item.filter) { footage.filter = item.filter }
+                        SideButton(name: item.name, active: footage.like == nil && footage.filter == item.filter) { footage.filter = item.filter; footage.findSimilar(to: nil) }
                             .contextMenu { Button("Delete Collection") { footage.remove(collection: item.name) } }
                     }
                     SideButton(name: "Duplicates", active: footage.groups != nil) { footage.groups == nil ? footage.findDuplicates() : footage.search(in: editor.project) }.padding(.top, 8)
@@ -74,16 +75,27 @@ struct FootagePanel<Side: View>: View {
 
     private var bar: some View {
         HStack(spacing: 8) {
-            TextField("Describe a moment: senang di pantai", text: $footage.filter.words).textFieldStyle(.plain)
-                .padding(.horizontal, 10).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
-            Menu { filters } label: { Label("Filter", systemImage: plain ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") }
-                .menuIndicator(.hidden).fixedSize().foregroundStyle(plain ? Theme.text : Theme.accent)
+            Group {
+                if let hit = footage.like?.hit {
+                    HStack(spacing: 6) {
+                        Label("Similar to \(hit.file.name)" + (hit.file.kind == .image ? "" : ", \(clock(hit.at))"), systemImage: "square.stack.3d.down.right").lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Button("Clear Similar Search", systemImage: "xmark.circle.fill") { footage.findSimilar(to: nil) }.labelStyle(.iconOnly).buttonStyle(.pointing).foregroundStyle(Theme.dim).help("Clear")
+                    }
+                } else {
+                    TextField("Describe a moment: senang di pantai", text: $footage.filter.words).textFieldStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 28).background(Theme.control, in: .rect(cornerRadius: 4))
+            Button { filtering.toggle() } label: { Label("Filter", systemImage: plain ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") }
+                .buttonStyle(.pointing).fixedSize().foregroundStyle(plain ? Theme.text : Theme.accent)
+                .popover(isPresented: $filtering, arrowEdge: .bottom) { filters }
             Menu("More", systemImage: "ellipsis") {
                 Button("Look for New Files") { footage.rescan() }.disabled(footage.places.isEmpty)
                 Toggle("Pause Reading", isOn: $footage.paused)
                 Toggle("Also Listen to Speech (slower)", isOn: $footage.listens).disabled(!Captioner.shared.ready)
                 Divider()
-                Button("Save as Collection…") { name = footage.filter.words; naming = true }.disabled(footage.filter.isEmpty)
+                Button("Save as Collection…") { name = footage.filter.words; naming = true }.disabled(footage.filter.isEmpty || footage.like != nil)
                 Divider()
                 Menu("Tidy Files") {
                     ForEach(footage.places.filter { $0.url != nil }) { place in Button(place.name + "…") { footage.startTidying(place) } }
@@ -99,18 +111,24 @@ struct FootagePanel<Side: View>: View {
 
     private var plain: Bool { var f = footage.filter; f.words = ""; f.folder = nil; return f.isEmpty }
 
-    @ViewBuilder private var filters: some View {
-        pick("Kind", $footage.filter.kind, [("Video", .video), ("Photo", .image), ("Sound", .audio)])
-        pick("Taken", $footage.filter.days, [("Last 7 days", 7), ("Last 30 days", 30), ("Last year", 365)])
-        pick("Size", $footage.filter.lines, [("4K and larger", 2160), ("1080p and larger", 1080)])
-        pick("Frame rate", $footage.filter.rate, [("50 fps and more (slow motion)", 49), ("100 fps and more", 99)])
-        pick("Speech", $footage.filter.speech, [("With speech", true), ("Without speech", false)])
-        pick("In this project", $footage.filter.used, [("Used", true), ("Not used", false)])
-        pick("Camera", $footage.filter.camera, choices("camera"))
-        pick("Colour profile", $footage.filter.profile, choices("profile"))
-        pick("Tag", $footage.filter.tag, choices("tag"))
-        Divider()
-        Button("Clear Filters") { footage.filter = FootageFilter(words: footage.filter.words) }.disabled(plain)
+    /// A popover, as a menu cannot hold a text field.
+    var filters: some View {
+        Form {
+            TextField("Exclude", text: Binding(get: { footage.filter.without ?? "" }, set: { footage.filter.without = $0.isEmpty ? nil : $0 }), prompt: Text("orang, mobil"))
+                .help("What must not be in the picture. Separate with commas.")
+            pick("Kind", $footage.filter.kind, [("Video", .video), ("Photo", .image), ("Sound", .audio)])
+            pick("Taken", $footage.filter.days, [("Last 7 days", 7), ("Last 30 days", 30), ("Last year", 365)])
+            pick("Size", $footage.filter.lines, [("4K and larger", 2160), ("1080p and larger", 1080)])
+            pick("Frame rate", $footage.filter.rate, [("50 fps and more (slow motion)", 49), ("100 fps and more", 99)])
+            pick("Speech", $footage.filter.speech, [("With speech", true), ("Without speech", false)])
+            pick("In this project", $footage.filter.used, [("Used", true), ("Not used", false)])
+            pick("Camera", $footage.filter.camera, choices("camera"))
+            pick("Colour profile", $footage.filter.profile, choices("profile"))
+            pick("Tag", $footage.filter.tag, choices("tag"))
+            pick("Copies", $footage.filter.single, [("On one drive only", true)])
+            Button("Clear Filters") { footage.filter = FootageFilter(words: footage.filter.words) }.disabled(plain)
+        }
+        .padding(16).frame(width: 320)
     }
 
     private func choices(_ column: String) -> [(String, String)] { (footage.choices[column] ?? []).map { ($0, $0) } }
@@ -190,7 +208,7 @@ struct FootagePanel<Side: View>: View {
             }
             .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if footage.hits.isEmpty {
-            empty("sparkle.magnifyingglass", footage.filter.isEmpty ? "Nothing has been read yet" : "Nothing fits this search")
+            empty("sparkle.magnifyingglass", footage.filter.isEmpty && footage.like == nil ? "Nothing has been read yet" : "Nothing fits this search")
         } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 128, maximum: 168), spacing: 12)], alignment: .leading, spacing: 14) {
@@ -200,6 +218,7 @@ struct FootagePanel<Side: View>: View {
                             .contextMenu {
                                 Button("Add to Timeline") { Task { await footage.add(hit, to: editor) } }
                                 Button("Add to Project") { Task { _ = await footage.import(hit, to: editor) } }
+                                Button("Find Similar") { footage.findSimilar(to: hit) }.disabled(hit.file.kind == .audio)
                                 Button("Show in Finder") { footage.url(hit.file).map { NSWorkspace.shared.activateFileViewerSelecting([$0]) } }.disabled(!here)
                             }
                     }
@@ -244,6 +263,11 @@ private struct FolderRow: View {
     }
 }
 
+@MainActor private func copies(_ hit: FootageHit, _ footage: Footage) -> String? {
+    if !hit.copies.isEmpty { return "Also on " + hit.copies.map { footage.drives[$0] ?? "an unknown drive" }.formatted(.list(type: .and).locale(Locale(identifier: "en"))) }
+    return hit.single ? "On one drive only" : nil
+}
+
 private func clock(_ t: Double) -> String { String(format: "%02d:%02d", Int(t) / 60, Int(t) % 60) }
 
 private struct MomentCard: View {
@@ -274,13 +298,13 @@ private struct MomentCard: View {
                 .buttonStyle(.pointing).padding(.bottom, 24).padding(.trailing, 5).opacity(hovering && here ? 1 : 0).disabled(!here).accessibilityLabel("Add \(hit.file.name) to timeline")
         }
         .onHover { hovering = $0 }
-        .help("\(hit.file.path)\n\(footage.drives[hit.file.volume] ?? "")")
+        .help([hit.file.path, footage.drives[hit.file.volume], copies(hit, footage)].compactMap(\.self).joined(separator: "\n"))
         .accessibilityLabel(spoken(here))
         .task(id: hit.id) { image = (try? footage.open().picture(hit.id)).flatMap { NSImage(data: $0) } }
     }
 
     private func spoken(_ here: Bool) -> String {
-        ([hit.file.name, clock(hit.at)] + hit.why + (here ? [] : ["drive not connected"])).joined(separator: ", ")
+        ([hit.file.name, clock(hit.at)] + hit.why + (here ? [] : ["drive not connected"]) + [copies(hit, footage)].compactMap(\.self)).joined(separator: ", ")
     }
 
     private func badge(_ text: String) -> some View {
@@ -352,7 +376,7 @@ struct MomentView: View {
         var parts = [f.taken.formatted(date: .abbreviated, time: .shortened)]
         if f.width > 0 { parts.append("\(f.width) x \(f.height)") }
         if f.fps > 0 { parts.append(f.fps.formatted(.number.precision(.fractionLength(0...2))) + " fps") }
-        parts += [f.camera, f.profile, drive].compactMap { $0 }
+        parts += [f.camera, f.profile, drive, copies(hit, footage)].compactMap { $0 }
         return parts.joined(separator: "  ·  ")
     }
 
