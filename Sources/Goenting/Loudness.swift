@@ -144,17 +144,30 @@ struct VolumeCurve: Hashable, Sendable {
     /// Silence between clips that do not play on into each other, so that no cut clicks.
     static let cut = 0.01
 
-    init(_ clips: [Clip], _ rate: FrameRate, _ ducked: [UUID: [Duck]]) {
+    /// Seconds before and after the cut in which the sound of a clip comes in or goes out over its neighbour.
+    struct Cross { var into, out: (before: Double, after: Double)? }
+
+    init(_ clips: [Clip], _ rate: FrameRate, _ ducked: [UUID: [Duck]], _ cross: [UUID: Cross] = [:]) {
         func joined(_ a: Clip, _ b: Clip) -> Bool {
             a.mediaID == b.mediaID && a.end == b.start && a.speed == 1 && b.speed == 1 && a.sourceIn + a.duration == b.sourceIn && a.fadeOut == 0 && b.fadeIn == 0
         }
         for (i, clip) in clips.enumerated() {
-            let start = rate.time(clip.start).seconds, end = rate.time(clip.end).seconds, level = Float(clip.volume)
+            var start = rate.time(clip.start).seconds, end = rate.time(clip.end).seconds
+            let level = Float(clip.volume)
+            // A fade that the user set stays, and only a side without one crosses over.
+            let into = clip.fadeIn > 0 ? nil : cross[clip.id]?.into, out = clip.fadeOut > 0 ? nil : cross[clip.id]?.out
             let before = i > 0 && joined(clips[i - 1], clip) ? clips[i - 1] : nil, plays = i + 1 < clips.count && joined(clip, clips[i + 1])
             var fadeIn = max(rate.time(clip.fadeIn).seconds, Self.cut), fadeOut = plays ? 0 : max(rate.time(clip.fadeOut).seconds, Self.cut)
+            if let into { fadeIn = into.after; if out == nil { fadeOut = min(fadeOut, end - start - fadeIn) } }
+            if let out { fadeOut = out.before; if into == nil { fadeIn = min(fadeIn, end - start - fadeOut) } }
             let room = min(1, (end - start) / (fadeIn + fadeOut))
             (fadeIn, fadeOut) = (fadeIn * room, fadeOut * room)
-            let own = VolumeCurve(points: [(start, before.map { Float($0.volume) } ?? 0), (start + fadeIn, level), (end - fadeOut, level), (end, plays ? level : 0)])
+            var rise: [(Double, Float)] = [(start, before.map { Float($0.volume) } ?? 0), (start + fadeIn, level)], fall: [(Double, Float)] = [(end - fadeOut, level), (end, plays ? level : 0)]
+            // Quarter waves, so that two different sounds stay as loud together as each is alone.
+            func wave(_ part: Int) -> Float { level * Float(sin(Double(part) / 8 * .pi / 2)) }
+            if let into { rise = (0...8).map { (start - into.before + (into.before + into.after) * Double($0) / 8, wave($0)) }; start -= into.before }
+            if let out { fall = (0...8).map { (end - out.before + (out.before + out.after) * Double($0) / 8, wave(8 - $0)) }; end += out.after }
+            let own = VolumeCurve(points: rise + fall)
             guard let ducks = ducked[clip.id], !ducks.isEmpty else {
                 times += own.times
                 gains += own.gains

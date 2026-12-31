@@ -100,9 +100,9 @@ struct WindowTests {
             if kind == "video" { editor.edit { $0.update(id) { $0.volume = 2; MotionPreset.driftIn.apply(to: &$0, size: CGSize(width: 1920, height: 1080), canvas: CGSize(width: 1920, height: 1080), rate: .r30) } } }
             for tab in tabs { try await shot(Inspector(editor: editor, tab: tab), "inspector-\(kind)-\(tab)", 300, 760) }
         }
-        editor.edit { p in p.update(main) { $0.keys = [Key(t: 0), Key(t: 1, scale: 2)] } }
+        editor.edit { p in p.update(main) { $0.keys = [Key(t: 0), Key(t: 1, scale: 2)]; $0.colorKeys = [ColorKey(t: 0), ColorKey(t: 2)]; $0.corners = 0.3 } }
         editor.selection = [main]
-        for tab in ["Video", "Animation"] { try await shot(Inspector(editor: editor, tab: tab), "inspector-keys-\(tab)", 300, 760) }
+        for tab in ["Video", "Animation", "Color"] { try await shot(Inspector(editor: editor, tab: tab), "inspector-keys-\(tab)", 300, 760) }
         try await shot(LibraryPanel(editor: editor, memes: memes, tab: .stickers, emoji: true), "library-emoji", 420, 560)
         let raw = (1...30).map { FootageFile(id: $0, volume: "v", path: "Footage/Bali 2026/C\(1000 + $0).MP4", taken: Date(timeIntervalSince1970: 1.78e9 + Double($0) * 20000)) }
         let wishes = raw.map { (file: $0, folder: "Footage/Bali 2026/Pantai", name: String?.some("ombak"), problem: String?.none) }
@@ -110,6 +110,9 @@ struct WindowTests {
         try await shot(CropView(editor: editor, clip: p.tracks[p.mainIndex].clips[0]), "crop", 720, 640)
         editor.selection = [main, p.tracks[p.mainIndex].clips[2].id]
         try await shot(Inspector(editor: editor), "inspector-several", 300, 760)
+        editor.edit { p in let c = p.tracks[p.mainIndex].clips[2].id; p.update(c) { $0.transition = Transition(kind: .dissolve, sound: true) } }
+        editor.selection = [p.tracks[p.mainIndex].clips[2].id]
+        try await shot(LibraryPanel(editor: editor, memes: memes, tab: .transitions), "library-crossing", 420, 560)
         try await shot(ExportPanel(editor: editor) { _ in }, "export", 460, 420)
     }
 
@@ -134,7 +137,7 @@ struct WindowTests {
                     editor.edit { p in for c in p.tracks[p.mainIndex].clips.indices { p.tracks[p.mainIndex].clips[c].transition = Transition(kind: .push, seconds: 1) } }
                     editor.addAdjustment()
                     editor.selection = [clip(.video, main: true)]
-                    editor.edit { $0.update(clip(.video, main: true)) { $0.keys = [Key(t: 0.1), Key(t: 0.5, scale: 2), Key(t: 0.9)] } }
+                    editor.edit { $0.update(clip(.video, main: true)) { $0.keys = [Key(t: 0.1), Key(t: 0.5, scale: 2), Key(t: 0.9)]; $0.colorKeys = [ColorKey(t: 0.2), ColorKey(t: 0.7)]; $0.corners = 0.4 } }
                 }),
                 ("open", { $0.edit { $0 = p }; $0.selection = [clip(.video, main: true)] }),
             ] as [(String, (Editor) -> Void)] {

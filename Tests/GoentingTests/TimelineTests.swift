@@ -125,6 +125,33 @@ struct TimelineCanvasTests {
     }
 
     /// The large preview takes the timeline out of the window for a while.
+    @Test func keyframesAreDraggedAndClicked() throws {
+        let (editor, view) = setUp()
+        let id = editor.project.tracks[0].clips[0].id
+        editor.snapping = false
+        editor.edit { $0.update(id) { $0.keys = [Key(t: 0), Key(t: 1, x: 50)]; $0.colorKeys = [ColorKey(t: 1)] } }
+        let l = TimelineLayout(project: editor.project, zoom: editor.zoom, offset: .zero, size: view.bounds.size), clip = editor.project.clip(id)!
+        let place = l.keyPoint(clip, track: 0, .place, 30), color = l.keyPoint(clip, track: 0, .color, 30)
+        #expect(l.hit(place) == .clip(id, nil), "only on the selected clip")
+        #expect(l.hit(place, selected: [id]) == .key(id, .place, 30) && l.hit(color, selected: [id]) == .key(id, .color, 30))
+        func drag(_ from: CGPoint, _ frame: Int) {
+            view.mouseDown(with: mouse(.leftMouseDown, view, from))
+            view.mouseDragged(with: mouse(.leftMouseDragged, view, CGPoint(x: l.x(frame), y: from.y)))
+            view.mouseUp(with: mouse(.leftMouseUp, view, CGPoint(x: l.x(frame), y: from.y)))
+        }
+        editor.selection = [id]
+        drag(place, 60)
+        #expect(editor.project.clip(id)!.keyFrames(.place, .r30) == [0, 60] && editor.project.clip(id)!.keyFrames(.color, .r30) == [30])
+        #expect(editor.project.clip(id)!.start == 0 && editor.project.clip(id)!.duration == 100)
+        drag(color, 10)
+        #expect(editor.project.clip(id)!.keyFrames(.color, .r30) == [10])
+        editor.undo()
+        #expect(editor.project.clip(id)!.keyFrames(.color, .r30) == [30])
+        view.mouseDown(with: mouse(.leftMouseDown, view, color))
+        view.mouseUp(with: mouse(.leftMouseUp, view, color))
+        #expect(editor.preview.frame == 30)
+    }
+
     @Test func theTimelineComesBackWhereItWas() async throws {
         let editor = setUp().0, places = AgentPlaces()
         editor.zoom = 40

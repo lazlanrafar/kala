@@ -100,6 +100,8 @@ struct TransitionsPanel: View {
                     ValueRow("Duration", Binding(get: { current.seconds }, set: { seconds in
                         editor.edit("transition-length") { p in places.forEach { p.update($0) { $0.transition?.seconds = seconds } } }
                     }), 0.1...3, reset: 0.5, units: Units(digits: 2), unit: "s")
+                    Toggle("Cross over the sound too", isOn: Binding(get: { current.sound }, set: { on in editor.edit { p in places.forEach { p.update($0) { $0.transition?.sound = on } } } }))
+                        .toggleStyle(.checkbox).help("Plays a little of each file past the cut. A word that was cut out can come back.")
                     HStack {
                         Button("Remove") { editor.setTransition(nil, on: places) }
                         Button("Use on all cuts of the main track") {
@@ -110,7 +112,7 @@ struct TransitionsPanel: View {
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 12)], alignment: .leading, spacing: 14) {
                     ForEach(Transition.Kind.allCases, id: \.self) { kind in
-                        Button { editor.setTransition(Transition(kind: kind, seconds: current?.seconds ?? 0.5), on: places.isEmpty ? editor.transitionPlaces(near: editor.preview.frame) : places) } label: {
+                        Button { editor.setTransition(Transition(kind: kind, seconds: current?.seconds ?? 0.5, sound: current?.sound ?? false), on: places.isEmpty ? editor.transitionPlaces(near: editor.preview.frame) : places) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Theme.control.aspectRatio(16 / 9, contentMode: .fit)
                                     .overlay { if let image = TransitionSample.images[kind] { Image(decorative: image, scale: 1).resizable().scaledToFill() } }

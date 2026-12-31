@@ -343,12 +343,14 @@ extension Project {
     mutating func paste(_ which: Attributes, of model: Clip, to ids: Set<UUID>) {
         for (t, clip) in free(ids) where clip.id != model.id {
             let sees = tracks[t].kind != .audio, hears = tracks[t].kind != .text
+            // First, since a change of speed moves keyframes, and the pasted ones have their times already.
+            if which.contains(.speed), source(clip) != nil, model.mediaID != nil, clip.speed != model.speed { setSpeed(clip.id, model.speed) }
             update(clip.id) { c in
                 if which.contains(.placement), sees, !model.audioOnly, !c.adjustment, !model.adjustment {
                     (c.scale, c.x, c.y, c.rotation, c.opacity, c.mirrored, c.motion, c.keys) = (model.scale, model.x, model.y, model.rotation, model.opacity, model.mirrored, model.motion, model.keys)
-                    if c.text == nil { c.crop = model.crop }
+                    if c.text == nil, model.text == nil { (c.crop, c.corners) = (model.crop, model.corners) }
                 }
-                if which.contains(.color), sees { (c.look, c.grade) = (model.look, model.grade) }
+                if which.contains(.color), sees { (c.look, c.grade, c.colorKeys) = (model.look, model.grade, model.colorKeys) }
                 if which.contains(.effects), sees { c.effects = model.effects.map { var e = $0; e.id = UUID(); if !c.frozen { e.held = nil }; return e } }
                 if which.contains(.sound) {
                     if hears, model.text == nil, !c.frozen { c.volume = model.volume }
@@ -359,7 +361,6 @@ extension Project {
                     c.text = style
                 }
             }
-            if which.contains(.speed), source(clip) != nil, model.mediaID != nil, clip.speed != model.speed { setSpeed(clip.id, model.speed) }
         }
     }
 
@@ -394,6 +395,36 @@ extension Project {
         return layer.id
     }
 
+    // MARK: Split screen
+
+    /// The pictures that can share the screen, from the main track up: two to four that run at the same moment.
+    func sharers(_ ids: Set<UUID>) -> [Clip]? {
+        let clips = tracks.reversed().flatMap { track in track.kind == .video && !track.locked ? track.clips.filter { ids.contains($0.id) && media($0.mediaID).map { $0.width > 0 && $0.height > 0 } ?? false } : [] }
+        guard (2...4).contains(clips.count), clips.count == ids.count, clips.map(\.start).max()! < clips.map(\.end).min()! else { return nil }
+        return clips
+    }
+
+    /// Puts pictures beside each other, each cropped to fill its part: two or three in a row along the long side, four in a square. The main track comes first.
+    mutating func splitScreen(_ ids: Set<UUID>) {
+        guard let clips = sharers(ids) else { return }
+        let canvas = ratio.size, wide = canvas.width >= canvas.height
+        let (across, down) = clips.count == 4 ? (2, 2) : wide ? (clips.count, 1) : (1, clips.count)
+        let cell = CGSize(width: canvas.width / Double(across), height: canvas.height / Double(down))
+        for (i, clip) in clips.enumerated() {
+            let media = media(clip.mediaID)!, shape = (cell.width / cell.height) / (media.width / media.height)
+            // What is left of the picture has the shape of the cell.
+            let side = max(0, 1 - shape) / 2, edge = max(0, 1 - 1 / shape) / 2
+            let kept = CGSize(width: media.width * (1 - 2 * side), height: media.height * (1 - 2 * edge))
+            update(clip.id) { c in
+                // A picture that fades in stays visible.
+                c.opacity = (c.stops.map(\.opacity) + [c.motion?.opacity ?? 0]).max()!
+                (c.crop, c.motion, c.keys, c.rotation) = (side + edge > 0 ? Crop(left: side, top: edge, right: side, bottom: edge) : nil, nil, [], 0)
+                c.scale = cell.width / kept.width / Clip.fit(kept, in: canvas)
+                (c.x, c.y) = ((Double(i % across) + 0.5) * cell.width - canvas.width / 2, canvas.height / 2 - (Double(i / across) + 0.5) * cell.height)
+            }
+        }
+    }
+
     // MARK: Freeze
 
     /// Holds the frame at `frame` for `duration` frames. What comes after moves back. Returns the new clip.
@@ -406,7 +437,7 @@ extension Project {
         (plain.fadeIn, plain.fadeOut) = (0, 0)
         var still = plain.moved(at: into, rate)
         (still.id, still.start, still.duration, still.sourceIn, still.frozen, still.volume) = (UUID(), frame, max(1, duration), clip.source(at: into), true, 0)
-        (still.motion, still.keys) = (nil, [])
+        (still.motion, still.keys, still.grade, still.colorKeys) = (nil, [], clip.graded(at: into, rate), [])
         for e in still.effects.indices where still.effects[e].held == nil { still.effects[e].held = Effect.Held(time: Double(into) / rate.fps, progress: EffectMoment.progress(into, clip.duration)) }
         // Detached sound waits with its picture. At the first frame there is nothing to cut, and it follows like in any other edit.
         let later = into > 0 && linked ? sounds(of: [id]).filter { $0.id != id && $0.end > frame }.map { sound -> (clip: Clip, track: UUID?) in

@@ -6,7 +6,7 @@ Efek khas channel acuan, dimulai dari uji pada footage asli.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| epic | medium | planned | 2027-01-13 | 2027-02-26 |
+| epic | medium | in progress | 2027-01-13 | 2027-02-26 |
 
 ## Story
 
@@ -23,40 +23,40 @@ Efek khas channel acuan, dimulai dari uji pada footage asli.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-01-18 | 2027-01-25 |
+| story | high | in progress | 2027-01-18 | 2027-01-25 |
 
-- [ ] Font berlisensi SIL Open Font License disertakan bersama lisensinya
-- [ ] Kata muncul satu per satu
+- [x] Font berlisensi SIL Open Font License disertakan bersama lisensinya
+- [x] Kata muncul satu per satu
 - [ ] Teks kiri dan kanan bisa ditambahkan sekaligus
 
 ### [Style Effects] : Konversi log dan LUT per klip
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-01-25 | 2027-02-03 |
+| story | high | done | 2027-01-25 | 2027-02-03 |
 
-- [ ] Tiap klip ditandai Rec.709 atau jenis log
-- [ ] File .cube bisa dimuat, file rusak ditolak dengan pesan
-- [ ] Grade gelap diproses 10-bit
+- [x] Tiap klip ditandai Rec.709 atau jenis log
+- [x] File .cube bisa dimuat, file rusak ditolak dengan pesan
+- [x] Grade gelap diproses 10-bit
 
 ### [Style Effects] : Coretan wajah yang mengikuti gerakan
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-02-01 | 2027-02-12 |
+| story | high | done | 2027-02-01 | 2027-02-12 |
 
-- [ ] Tiga gambar coretan berputar sekitar 5,5 kali per detik
-- [ ] Coretan mengikuti wajah di setiap frame
-- [ ] Posisi bisa diperbaiki dengan keyframe manual
+- [x] Tiga gambar coretan berputar sekitar 5,5 kali per detik
+- [x] Coretan mengikuti wajah di setiap frame
+- [x] Posisi bisa diperbaiki dengan keyframe manual
 
 ### [Style Effects] : Bingkai membulat, split screen, dan mask
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | medium | planned | 2027-02-10 | 2027-02-17 |
+| story | medium | done | 2027-02-10 | 2027-02-17 |
 
-- [ ] Bingkai membulat, layar terbagi dua, dan mask bulat tersedia
-- [ ] Preview dan export sama
+- [x] Bingkai membulat, layar terbagi dua, dan mask bulat tersedia
+- [x] Preview dan export sama
 
 ### [Style Effects] : Cutout orang di atas hitam
 

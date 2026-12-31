@@ -115,12 +115,13 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         let kept = clip.crop?.kept(of: box) ?? box, place = clip.place(of: kept, on: canvas, shrink: effects?.shrink ?? 1)
         var image = (effects?.drawn(source, place) ?? (clip.crop == nil ? source : source.cropped(to: kept)).put(place)).cropped(to: canvas)
         guard !image.extent.isEmpty else { return image }
-        image = layer.color.apply(to: image, primaries: primaries, transfer: transfer)
+        image = (clip.colorKeys.isEmpty ? layer.color : layer.color.with(clip.graded(at: into, rate))).apply(to: image, primaries: primaries, transfer: transfer)
         if let effects {
             image = effects.scribbled(image, box, place)
             if clip.crop != nil { image = image.masked(to: kept, place) }
             image = effects.flashed(image).cropped(to: canvas)
         }
+        if clip.corners > 0, clip.text == nil, !clip.adjustment { image = image.rounded(clip.corners, kept, place) }
         return clip.opacity < 1 ? image.faded(clip.opacity) : image
     }
 
@@ -151,6 +152,16 @@ extension CIImage {
         let filter = CIFilter.colorMatrix()
         filter.inputImage = self
         filter.aVector = CIVector(x: 0, y: 0, z: 0, w: opacity)
+        return filter.outputImage ?? self
+    }
+
+    /// `box`, once `place` has moved it, with round corners.
+    func rounded(_ corners: Double, _ box: CGRect, _ place: CGAffineTransform) -> CIImage {
+        // Drawn on the canvas when the sides are level, so a small picture gets a sharp edge too.
+        let area = place.level ? box.applying(place) : box, shape = CIFilter.roundedRectangleGenerator(), filter = CIFilter.sourceInCompositing()
+        (shape.extent, shape.radius, shape.color) = (area, Float(min(corners, 1) * min(area.width, area.height) / 2), .white)
+        filter.inputImage = self
+        filter.backgroundImage = place.level ? shape.outputImage : shape.outputImage?.transformed(by: place, highQualityDownsample: true)
         return filter.outputImage ?? self
     }
 

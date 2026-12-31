@@ -52,8 +52,12 @@ struct ColorPanel: View {
         HStack {
             Text("Primaries").fontWeight(.semibold)
             Spacer()
-            Button("Reset all") { editor.updateSelection("grade") { $0.grade = ColorGrade() } }
-                .buttonStyle(.plain).foregroundStyle(Theme.dim).disabled(grade == ColorGrade()).help("Reset wheels, sliders and LUT")
+            if editor.selection.count == 1 { KeyframeButtons(editor: editor, clip: clip, row: .color) }
+            Button("Reset all") { editor.updateSelection("grade") { $0.grade = ColorGrade(); $0.colorKeys = [] } }
+                .buttonStyle(.plain).foregroundStyle(Theme.dim).disabled(grade == ColorGrade() && clip.colorKeys.isEmpty).help("Reset wheels, sliders, LUT and colour keyframes")
+        }
+        if let first = clip.colorKeys.first {
+            EasePicker(name: "Between keyframes", ease: Binding(get: { first.ease }, set: { ease in editor.updateSelection("color-ease") { for k in $0.colorKeys.indices { $0.colorKeys[k].ease = ease } } }))
         }
         input
         Divider()
@@ -61,6 +65,8 @@ struct ColorPanel: View {
             GridRow { wheel("Lift", \.lift, 0, reach: 0.15, range: -0.5...0.5); wheel("Gamma", \.gamma, 0, reach: 0.3, range: -1...1) }
             GridRow { wheel("Gain", \.gain, 1, reach: 0.5, range: 0...2); wheel("Offset", \.offset, 0, reach: 0.15, range: -0.5...0.5, .offset) }
         }
+        // While playing the panel shows the first frame, and a wheel writes all its numbers at once.
+        .disabled(editor.preview.isPlaying && !clip.colorKeys.isEmpty)
         Divider()
         row("Contrast", \.contrast, 0...2, .contrast)
         row("Pivot", \.pivot, 0...1, .contrast)
@@ -114,7 +120,7 @@ struct ColorPanel: View {
                 .foregroundStyle(grade.lut == nil ? Theme.dim : Theme.text).help(grade.lut?.path ?? "")
             Spacer()
             Button(grade.lut == nil ? "Import .cube…" : "Replace…", action: importLUT)
-            if grade.lut != nil { Button("Remove") { editor.updateSelection("lut") { $0.grade.lut = nil; $0.grade.lutAmount = 1 } } }
+            if grade.lut != nil { Button("Remove") { setLUT(nil) } }
         }
         .controlSize(.small)
         if grade.lut != nil {
@@ -129,9 +135,18 @@ struct ColorPanel: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             _ = try CubeFile(url)
-            editor.updateSelection("lut") { $0.grade.lut = url }
+            setLUT(url)
         } catch {
             editor.alert = "\(url.lastPathComponent) cannot be used: \(error.localizedDescription)"
+        }
+    }
+
+    /// Two LUT files cannot be mixed, so all keyframes of a clip share one.
+    private func setLUT(_ url: URL?) {
+        func set(_ grade: inout ColorGrade) { grade.lut = url; if url == nil { grade.lutAmount = 1 } }
+        editor.updateSelection("lut") { clip in
+            set(&clip.grade)
+            for k in clip.colorKeys.indices { set(&clip.colorKeys[k].grade) }
         }
     }
 }

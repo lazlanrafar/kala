@@ -206,6 +206,11 @@ final class Editor {
     /// The single selected picture that can be cropped.
     var croppable: Clip? { free.count == 1 && selection.count == 1 ? free.first { $0.mediaID != nil && project.trackKind(for: $0) == .video } : nil }
 
+    func splitScreen() {
+        let ids = selection
+        edit { $0.splitScreen(ids) }
+    }
+
     func addAdjustment() {
         let frame = preview.frame
         var made: UUID?
@@ -313,16 +318,21 @@ final class Editor {
 
     /// The place of a clip at the playhead, as the player shows it. Only a clip with keys follows the playhead, and only while it stands still.
     func atPlayhead(_ clip: Clip) -> Clip {
-        guard !clip.keys.isEmpty else { return clip }
-        return clip.placed(at: preview.isPlaying ? 0 : min(max(preview.frame - clip.start, 0), clip.duration - 1), project.rate)
+        guard !clip.keys.isEmpty || !clip.colorKeys.isEmpty else { return clip }
+        return clip.shown(at: preview.isPlaying ? 0 : min(max(preview.frame - clip.start, 0), clip.duration - 1), project.rate)
     }
 
     /// Adds a keyframe at the playhead, or takes the one there away.
-    func toggleKey(_ clip: Clip) {
-        let into = preview.frame - clip.start
+    func toggleKey(_ clip: Clip, _ row: KeyRow = .place) {
+        let into = preview.frame - clip.start, rate = project.rate
         guard (0..<clip.duration).contains(into) else { return }
+        if clip.keyFrames(row, rate).contains(into) { return removeKey(clip.id, row, at: into) }
+        edit { $0.update(clip.id) { row == .place ? $0.addKey(at: into, rate) : $0.addColorKey(at: into, rate) } }
+    }
+
+    func removeKey(_ id: UUID, _ row: KeyRow, at frame: Int) {
         let rate = project.rate
-        edit { $0.update(clip.id) { $0.key(at: into, rate) == nil ? $0.addKey(at: into, rate) : $0.removeKey(at: into, rate) } }
+        edit { $0.update(id) { row == .place ? $0.removeKey(at: frame, rate) : $0.removeColorKey(at: frame, rate) } }
     }
 
     /// Whether any selected clip can be changed.

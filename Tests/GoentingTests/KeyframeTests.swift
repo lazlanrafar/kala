@@ -144,6 +144,139 @@ struct KeyframeTests {
         #expect(!(await tools.call("set_keyframes", ["clips": [["clip": id, "keys": [] as [Any]]]])).failed && editor.project.clip(clip.id)!.keys.isEmpty)
     }
 
+    @Test func colourChangesFromKeyToKeyAndStaysWithThePicture() {
+        let media = Media(url: URL(filePath: "/v.mov"), kind: .video, seconds: 100)
+        var clip = Clip(mediaID: media.id, duration: 91, sourceIn: 60)
+        clip.addColorKey(at: 0, rate)
+        clip.addColorKey(at: 60, rate)
+        clip.colorKeys[1].grade.saturation = 0
+        clip.colorKeys[1].grade.gain.r = 2
+        #expect(clip.graded(at: 30, rate).saturation == 0.5 && clip.graded(at: 30, rate).gain.r == 1.5 && clip.graded(at: 90, rate).saturation == 0)
+        let whole = clip, p = Project(media: [media], tracks: [Track(kind: .video, isMain: true, clips: [clip])])
+        func check(_ p: Project, _ what: String) {
+            for c in p.tracks[0].clips { for f in 0..<c.duration {
+                let into = Int((Double(c.sourceIn - 60) + Double(f) * c.speed).rounded())
+                if (0..<91).contains(into) { #expect(abs(c.graded(at: f, p.rate).saturation - whole.graded(at: into, p.rate).saturation) < 0.02, "\(what) \(f)") }
+            } }
+        }
+        var q = p
+        q.split(at: 25, ids: [])
+        check(q, "split")
+        #expect(q.shots().count == 1)
+        q = p
+        q.trim(clip.id, .leading, by: 20)
+        check(q, "trim")
+        q.setSpeed(clip.id, 0.5)
+        check(q, "speed")
+        q = p
+        let held = q.freeze(clip.id, at: 30, for: 20)!, still = q.clip(held)!
+        #expect(still.grade.saturation == 0.5 && still.colorKeys.isEmpty)
+        #expect(try! JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p)) == p)
+    }
+
+    @Test func aGradeGoesIntoTheColourKeyAndAMoveDoesNot() {
+        let editor = Editor(file: FileManager.default.temporaryDirectory.appending(path: "color-\(UUID().uuidString).json"))
+        defer { editor.close() }
+        let media = Media(url: URL(filePath: "/v.mov"), kind: .video, seconds: 100), clip = Clip(mediaID: media.id, duration: 100, motion: Motion(scale: 2))
+        editor.edit { $0.media = [media]; $0.tracks[0].clips = [clip] }
+        editor.selection = [clip.id]
+        func now() -> Clip { editor.project.clip(clip.id)! }
+        editor.updateSelection("a") { $0.grade.saturation = 0.8 }
+        #expect(now().colorKeys.isEmpty)
+        editor.toggleKey(now(), .color)
+        editor.preview.seek(50)
+        editor.updateSelection("b") { $0.grade.saturation = 0.2 }
+        #expect(now().colorKeys.map(\.grade.saturation) == [0.8, 0.2] && now().grade.saturation == 0.8)
+        editor.preview.seek(25)
+        #expect(abs(editor.atPlayhead(now()).grade.saturation - 0.5) < 1e-9)
+        #expect(editor.atPlayhead(now()).scale == 1, "a plain move shows its own place, not where it is now")
+        editor.updateSelection("c") { $0.x = 40 }
+        #expect(now().colorKeys.count == 2 && now().x == 40 && now().motion != nil)
+        editor.toggleKey(now(), .color)
+        #expect(now().colorKeys.count == 3)
+        editor.toggleKey(now(), .color)
+        #expect(now().colorKeys.count == 2)
+        editor.updateSelection("d") { $0.grade = ColorGrade(); $0.colorKeys = [] }
+        #expect(now().colorKeys.isEmpty && now().grade == ColorGrade())
+    }
+
+    @Test func aDraggedKeyStopsAtItsNeighbours() {
+        var clip = Clip(duration: 91)
+        clip.keys = [Key(t: 0, x: 0), Key(t: 1, x: 5), Key(t: 2, x: 9)]
+        clip.moveKey(.place, from: 30, to: 45, rate)
+        #expect(clip.keyFrames(.place, rate) == [0, 45, 60])
+        clip.moveKey(.place, from: 45, to: 80, rate)
+        #expect(clip.keyFrames(.place, rate) == [0, 59, 60] && clip.keys.map(\.x) == [0, 5, 9])
+        clip.moveKey(.place, from: 60, to: 500, rate)
+        clip.moveKey(.place, from: 0, to: -30, rate)
+        #expect(clip.keyFrames(.place, rate) == [0, 59, 90])
+        // A key that a trim has cut off is not the way to a place before the clip.
+        clip.keys[0].t = -1
+        clip.moveKey(.place, from: 59, to: -5, rate)
+        #expect(clip.keyFrames(.place, rate) == [0, 90] && clip.keys.count == 3)
+    }
+
+    /// Bugs that a review found.
+    @Test func keysBetweenTwoFramesCanBeChanged() {
+        let media = Media(url: URL(filePath: "/v.mov"), kind: .video, seconds: 100)
+        var clip = Clip(mediaID: media.id, duration: 120)
+        clip.keys = [Key(t: 0), Key(t: 0.5, x: 90)]
+        clip.colorKeys = [ColorKey(t: 10.0 / 30), ColorKey(t: 40.0 / 30)]
+        clip.colorKeys[0].grade.contrast = 1.5
+        var p = Project(media: [media], tracks: [Track(kind: .video, isMain: true, clips: [clip])])
+        p.setSpeed(clip.id, 2)
+        var fast = p.clip(clip.id)!
+        #expect(fast.keyFrames(.place, rate) == [0, 8])
+        fast.removeKey(at: 8, rate)
+        #expect(fast.keys.count == 1)
+        p.setSpeed(clip.id, 1.5)
+        var odd = p.clip(clip.id)!
+        #expect(odd.keyFrames(.color, rate) == [7, 27])
+        let before = odd.graded(at: 7, rate).contrast
+        for i in 1...100 { odd.change(at: 7, rate) { $0.grade.saturation = Double(i) / 100 } }
+        #expect(odd.colorKeys.count == 2 && abs(odd.graded(at: 7, rate).contrast - before) < 1e-9 && odd.graded(at: 7, rate).saturation == 1)
+        // Away from the playhead a change counts for the whole clip.
+        odd.change(at: 5000, rate) { $0.grade.tint = 0.3 }
+        #expect(odd.colorKeys.map(\.grade.tint) == [0.3, 0.3])
+        // Two keys on one frame never change places.
+        clip.keys = [Key(t: 0.21), Key(t: 0.22, x: 5), Key(t: 1)]
+        clip.change(at: 7, rate) { $0.x = 60 }
+        #expect(clip.keys.map(\.t) == clip.keys.map(\.t).sorted() && clip.placed(at: 7, rate).x == 60)
+    }
+
+    @Test func aRemovedLUTIsGoneAndPastedKeysKeepTheirTimes() {
+        let media = Media(url: URL(filePath: "/v.mov"), kind: .video, seconds: 100, width: 1920, height: 1080)
+        var model = Clip(mediaID: media.id, duration: 60, speed: 2)
+        model.grade.lut = URL(filePath: "/gone.cube")
+        model.addColorKey(at: 30, rate)
+        model.keys = [Key(t: 1, x: 7)]
+        var p = Project(media: [media], tracks: [Track(kind: .video, isMain: true, clips: [model, Clip(mediaID: media.id, start: 60, duration: 100, sourceIn: 500)])])
+        #expect(p.lutProblems.count == 1)
+        p.paste(.all, of: model, to: [p.tracks[0].clips[1].id])
+        #expect(p.tracks[0].clips[1].keys == model.keys && p.tracks[0].clips[1].colorKeys == model.colorKeys && p.tracks[0].clips[1].speed == 2)
+        for c in 0...1 { p.tracks[0].clips[c].colorKeys[0].grade.lut = nil }
+        #expect(p.lutProblems.isEmpty)
+    }
+
+    @Test func agentGradesOverTime() async throws {
+        let editor = Editor(), tools = AgentTools(editor: editor)
+        let a = Media(url: URL(filePath: "/a.mov"), kind: .video, seconds: 100, width: 1920, height: 1080)
+        let main = Clip(mediaID: a.id, duration: 90), over = Clip(mediaID: a.id, start: 30, duration: 90)
+        editor.edit { $0.media = [a]; $0.tracks[0].clips = [main]; $0.tracks.insert(Track(kind: .video, clips: [over]), at: 0) }
+        let id = main.id.short
+        let r = await tools.call("set_color", ["clips": [["clip": id, "at": 0.0, "saturation": 1.0], ["clip": id, "at": 2.0, "saturation": 0.0]]])
+        #expect(!r.failed && r.text.contains("color_keys"), "\(r.text)")
+        #expect(editor.project.clip(main.id)?.colorKeys.map(\.grade.saturation) == [1, 0])
+        #expect(await tools.call("set_color", ["clips": [["clip": id, "at": 9.0, "saturation": 1.0]]]).failed)
+        #expect(!(await tools.call("set_color", ["clips": [["clip": id, "look": "amber"]]])).failed && editor.project.clip(main.id)!.colorKeys.count == 2)
+        #expect(!(await tools.call("set_color", ["clips": [["clip": id, "contrast": 1.2]]])).failed)
+        #expect(editor.project.clip(main.id)!.colorKeys.isEmpty && editor.project.clip(main.id)!.grade.contrast == 1.2)
+        #expect(!(await tools.call("split_screen", ["clips": [id, over.id.short]])).failed)
+        #expect(editor.project.clip(main.id)!.x == -480 && editor.project.clip(over.id)!.x == 480)
+        #expect(await tools.call("split_screen", ["clips": [id, id]]).failed)
+        #expect(!(await tools.call("set_clips", ["clips": [["clip": id, "corners": 0.2]]])).failed && editor.project.clip(main.id)!.corners == 0.2)
+    }
+
     @Test func emojiAreDrawnInColour() throws {
         let image = try #require(TextStyle(string: "🔴", size: 200).image), context = CIContext()
         var p = [UInt8](repeating: 0, count: 4)

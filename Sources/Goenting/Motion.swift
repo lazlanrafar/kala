@@ -1,5 +1,67 @@
 import Foundation
 
+/// A value at one moment of a clip.
+protocol Keyframe {
+    /// Seconds since the start of the clip.
+    var t: Double { get set }
+    /// On the way to the next one.
+    var ease: Motion.Ease { get }
+    /// The value `part` of the way to the next one.
+    func mixed(_ next: Self, _ part: Double) -> Self
+}
+
+enum KeyRow: CaseIterable { case place, color }
+
+extension Array where Element: Keyframe {
+    /// The value at `t`: held before the first and after the last. nil when there are none.
+    func value(at t: Double) -> Element? {
+        guard let first, t > first.t, let next = firstIndex(where: { $0.t > t }) else { return first.map { t > $0.t ? self[count - 1] : $0 } }
+        let (a, b) = (self[next - 1], self[next])
+        return a.mixed(b, a.ease.part((t - a.t) / (b.t - a.t)))
+    }
+
+    /// The one on a frame. A change of speed or frame rate leaves some between two frames, and those count as the one they are drawn on.
+    func index(at frame: Int, _ rate: FrameRate) -> Int? { firstIndex { Int(($0.t * rate.fps).rounded()) == frame } }
+
+    /// Puts `new` in the place of the one on a frame, exactly on that frame: from beside it, every step of a slider would mix it with its neighbour again.
+    mutating func write(_ new: Element, at frame: Int, _ rate: FrameRate) {
+        guard let k = index(at: frame, rate) else { return }
+        self[k] = new
+        self[k].t = Double(frame) / rate.fps
+        while k + 1 < count, self[k + 1].t <= self[k].t { remove(at: k + 1) }
+    }
+
+    mutating func shift(_ frames: Int, _ rate: FrameRate) { for k in indices { self[k].t += Double(frames) / rate.fps } }
+
+    /// Moves the one at `from` to another frame of the clip. It stops a frame before its neighbours, so their order never changes.
+    mutating func move(from: Int, to: Int, _ duration: Int, _ rate: FrameRate) {
+        guard let k = index(at: from, rate) else { return }
+        func frame(_ i: Int) -> Int { Int((self[i].t * rate.fps).rounded()) }
+        let low = Swift.max(0, k > 0 ? frame(k - 1) + 1 : 0), high = Swift.min(duration - 1, k + 1 < count ? frame(k + 1) - 1 : duration - 1)
+        if low <= high { self[k].t = Double(Swift.min(Swift.max(to, low), high)) / rate.fps }
+    }
+}
+
+private func between(_ a: Double, _ b: Double, _ part: Double) -> Double { a + (b - a) * part }
+
+extension Key: Keyframe {
+    func mixed(_ b: Key, _ part: Double) -> Key {
+        Key(t: between(t, b.t, part), scale: between(scale, b.scale, part), x: between(x, b.x, part), y: between(y, b.y, part), rotation: between(rotation, b.rotation, part), opacity: between(opacity, b.opacity, part))
+    }
+}
+
+extension ColorKey: Keyframe {
+    /// A LUT file cannot be mixed, so the one of the key before stays until the next.
+    func mixed(_ b: ColorKey, _ part: Double) -> ColorKey {
+        var g = grade
+        for path in [\ColorGrade.contrast, \.pivot, \.saturation, \.hue, \.temperature, \.tint, \.shadows, \.highlights, \.lutAmount] { g[keyPath: path] = between(g[keyPath: path], b.grade[keyPath: path], part) }
+        for path in [\ColorGrade.lift, \.gamma, \.gain, \.offset] {
+            for one in [\Wheel.r, \.g, \.b, \.master] { g[keyPath: path][keyPath: one] = between(g[keyPath: path][keyPath: one], b.grade[keyPath: path][keyPath: one], part) }
+        }
+        return ColorKey(t: between(t, b.t, part), grade: g)
+    }
+}
+
 extension Clip {
     /// The clip as it is at one frame since its start: on its way, and faded.
     func moved(at frame: Int, _ rate: FrameRate) -> Clip {
@@ -13,12 +75,8 @@ extension Clip {
     /// Its place, size, turn and opacity between two keys, or on the way from its own values to those of `motion`.
     func placed(at frame: Int, _ rate: FrameRate) -> Clip {
         var clip = self
-        if let first = keys.first, let last = keys.last {
-            let t = Double(frame) / rate.fps, next = keys.firstIndex { $0.t > t }
-            guard t > first.t, let next else { clip.key = t > first.t ? last : first; return clip }
-            let (a, b) = (keys[next - 1], keys[next]), part = a.ease.part((t - a.t) / (b.t - a.t))
-            func between(_ path: KeyPath<Key, Double>) -> Double { a[keyPath: path] + (b[keyPath: path] - a[keyPath: path]) * part }
-            clip.key = Key(t: t, scale: between(\.scale), x: between(\.x), y: between(\.y), rotation: between(\.rotation), opacity: between(\.opacity))
+        if let key = keys.value(at: Double(frame) / rate.fps) {
+            clip.key = key
         } else if let motion {
             let length = motion.seconds > 0 ? motion.seconds * rate.fps : Double(duration - 1)
             let t = length > 0 ? min(max((Double(frame) + (motion.seconds > 0 ? motion.into * rate.fps : 0)) / length, 0), 1) : 1
@@ -39,10 +97,48 @@ extension Clip {
         set { (scale, x, y, rotation, opacity) = (newValue.scale, newValue.x, newValue.y, newValue.rotation, newValue.opacity) }
     }
 
-    /// The key at a frame, to half a frame.
-    func key(at frame: Int, _ rate: FrameRate) -> Int? { keys.firstIndex { abs($0.t * rate.fps - Double(frame)) < 0.5 } }
+    /// Its grade at one frame since the start.
+    func graded(at frame: Int, _ rate: FrameRate) -> ColorGrade { colorKeys.value(at: Double(frame) / rate.fps)?.grade ?? grade }
 
-    mutating func shiftKeys(_ frames: Int, _ rate: FrameRate) { for k in keys.indices { keys[k].t += Double(frames) / rate.fps } }
+    func key(at frame: Int, _ rate: FrameRate) -> Int? { keys.index(at: frame, rate) }
+
+    mutating func shiftKeys(_ frames: Int, _ rate: FrameRate) {
+        keys.shift(frames, rate)
+        colorKeys.shift(frames, rate)
+    }
+
+    mutating func moveKey(_ row: KeyRow, from: Int, to: Int, _ rate: FrameRate) {
+        switch row {
+        case .place: keys.move(from: from, to: to, duration, rate)
+        case .color: colorKeys.move(from: from, to: to, duration, rate)
+        }
+    }
+
+    /// The frames of the keyframes inside the clip.
+    func keyFrames(_ row: KeyRow, _ rate: FrameRate) -> [Int] {
+        (row == .place ? keys.map(\.t) : colorKeys.map(\.t)).map { Int(($0 * rate.fps).rounded()) }.filter { (0..<duration).contains($0) }
+    }
+
+    /// Adds a colour keyframe with the grade of that frame.
+    mutating func addColorKey(at frame: Int, _ rate: FrameRate) {
+        guard colorKeys.index(at: frame, rate) == nil else { return }
+        let t = Double(frame) / rate.fps, at = colorKeys.firstIndex { $0.t > t } ?? colorKeys.count
+        colorKeys.insert(ColorKey(t: t, grade: graded(at: frame, rate), ease: at > 0 ? colorKeys[at - 1].ease : .linear), at: at)
+    }
+
+    mutating func setColorKey(_ grade: ColorGrade, at frame: Int, _ rate: FrameRate) {
+        addColorKey(at: frame, rate)
+        var key = colorKeys[colorKeys.index(at: frame, rate)!]
+        key.grade = grade
+        colorKeys.write(key, at: frame, rate)
+    }
+
+    /// Without its last one the clip keeps the grade that one had.
+    mutating func removeColorKey(at frame: Int, _ rate: FrameRate) {
+        guard let k = colorKeys.index(at: frame, rate) else { return }
+        if colorKeys.count == 1 { grade = colorKeys[0].grade }
+        colorKeys.remove(at: k)
+    }
 
     /// Adds a key with the values of that frame. The first one turns a move into its two ends.
     mutating func addKey(at frame: Int, _ rate: FrameRate) {
@@ -75,6 +171,11 @@ extension Clip {
             var after = stop
             change(&after)
             return after.key != stop.key
+        } || colorKeys.contains { key in
+            var after = self
+            after.grade = key.grade
+            change(&after)
+            return after.grade != key.grade
         }
     }
 
@@ -90,20 +191,43 @@ extension Clip {
 
     /// Runs a change of a clip as the user sees it at `frame`. When that moved a clip with keys, the new place goes into the key there.
     mutating func change(at frame: Int, _ rate: FrameRate, _ change: (inout Clip) -> Void) {
-        guard !keys.isEmpty else { return change(&self) }
-        let frame = min(max(frame, 0), duration - 1), own = key, before = placed(at: frame, rate)
+        guard !keys.isEmpty || !colorKeys.isEmpty else { return change(&self) }
+        let outside = !(0..<duration).contains(frame), frame = min(max(frame, 0), duration - 1), own = (key, grade), before = shown(at: frame, rate)
         var after = before
         change(&after)
-        let place = after.key
+        let place = after.key, shade = after.grade
         self = after
-        // The change took the keys away, so its place counts for the whole clip.
-        guard !keys.isEmpty else { return }
-        key = own
-        guard place != before.key, keys == before.keys else { return }
-        addKey(at: frame, rate)
-        let k = key(at: frame, rate)!, old = keys[k]
-        keys[k] = place
-        (keys[k].t, keys[k].ease) = (old.t, old.ease)
+        // A change that took the keys away counts for the whole clip.
+        if !keys.isEmpty {
+            key = own.0
+            if place != before.key, keys == before.keys {
+                addKey(at: frame, rate)
+                var new = place
+                new.ease = keys[key(at: frame, rate)!].ease
+                keys.write(new, at: frame, rate)
+            }
+        }
+        if !colorKeys.isEmpty {
+            grade = own.1
+            if shade != before.grade, colorKeys == before.colorKeys {
+                if outside {
+                    // Nobody sees this clip now, so the change counts for all of it and not for a new key at its edge.
+                    for k in colorKeys.indices {
+                        var stop = self
+                        stop.grade = colorKeys[k].grade
+                        change(&stop)
+                        colorKeys[k].grade = stop.grade
+                    }
+                } else { setColorKey(shade, at: frame, rate) }
+            }
+        }
+    }
+
+    /// The clip with the place and grade its keyframes give it at one frame. A move without keyframes stays a move.
+    func shown(at frame: Int, _ rate: FrameRate) -> Clip {
+        var clip = keys.isEmpty ? self : placed(at: frame, rate)
+        clip.grade = graded(at: frame, rate)
+        return clip
     }
 
     /// The move as a part of this clip shows it, `frames` after its start. Each part keeps its share, so nothing jumps at a cut.

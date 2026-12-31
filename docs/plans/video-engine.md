@@ -14,11 +14,11 @@ Membuktikan preview tetap mulus, lalu memakai renderer yang sama untuk export.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | urgent | in progress | 2026-12-31 | 2027-01-05 |
+| story | urgent | done | 2026-12-31 | 2027-01-05 |
 
-- [ ] Video, gambar, dan teks dari beberapa track tampil dalam urutan yang benar
-- [ ] Klip dengan rotasi kamera tampil tegak
-- [ ] Warna preview dan hasil export sama pada frame yang sama
+- [x] Video, gambar, dan teks dari beberapa track tampil dalam urutan yang benar
+- [x] Klip dengan rotasi kamera tampil tegak
+- [x] Warna preview dan hasil export sama pada frame yang sama
 
 ### [Video Engine] : Bukti preview mulus saat klip diubah beruntun
 
@@ -34,27 +34,27 @@ Membuktikan preview tetap mulus, lalu memakai renderer yang sama untuk export.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | in progress | 2026-12-31 | 2027-01-12 |
+| story | high | done | 2026-12-31 | 2027-01-12 |
 
-- [ ] File MP4 jadi dengan durasi dan suara yang benar
-- [ ] Export bisa dibatalkan tanpa merusak file lama
-- [ ] Media yang hilang disebutkan sebelum export dimulai
+- [x] File MP4 jadi dengan durasi dan suara yang benar
+- [x] Export bisa dibatalkan tanpa merusak file lama
+- [x] Media yang hilang disebutkan sebelum export dimulai
 
 ### [Video Engine] : Pengaman untuk export yang macet
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | medium | planned | 2027-01-12 | 2027-01-14 |
+| story | medium | in progress | 2027-01-12 | 2027-01-14 |
 
-- [ ] Export tanpa kemajuan selama dua menit dihentikan dengan pesan jelas
+- [x] Export tanpa kemajuan selama dua menit dihentikan dengan pesan jelas
 - [ ] Editing tetap bisa dilakukan selama export
 
 ### [Video Engine] : Frame rate project 24 dan 25 fps
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-01-14 | 2027-01-20 |
+| story | high | done | 2027-01-14 | 2027-01-20 |
 
-- [ ] Project bisa memakai 24, 25, atau 30 fps
-- [ ] Preview dan export memakai frame rate project
-- [ ] Project lama tetap terbuka dengan 30 fps
+- [x] Project bisa memakai 24, 25, atau 30 fps
+- [x] Preview dan export memakai frame rate project
+- [x] Project lama tetap terbuka dengan 30 fps

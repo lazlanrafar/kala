@@ -34,6 +34,8 @@ struct TimelineLayout {
         case toggle(track: Int, Toggle)
         case clip(UUID, Edge?)
         case fade(UUID, Edge)
+        /// A keyframe, by its frame since the start of the clip.
+        case key(UUID, KeyRow, Int)
         case marker(UUID)
         case header
     }
@@ -98,7 +100,13 @@ struct TimelineLayout {
         return CGPoint(x: edge == .leading ? r.minX + max(12, faded) : r.maxX - max(12, faded), y: r.minY + 8)
     }
 
-    /// `selected` clips show their fade handles, so only those can be hit.
+    /// The middle of a keyframe's diamond. Colour has its own row.
+    func keyPoint(_ clip: Clip, track t: Int, _ row: KeyRow, _ frame: Int) -> CGPoint {
+        let r = rect(clip, track: t)
+        return CGPoint(x: r.minX + CGFloat(Double(frame) * zoom), y: r.maxY - (row == .place ? 9 : 22))
+    }
+
+    /// `selected` clips show their fade handles, so only those can be hit. The same goes for keyframes, since a click on any other clip is meant for that clip.
     func hit(_ p: CGPoint, selected: Set<UUID> = []) -> Hit {
         if p.y < Self.ruler {
             if p.x < Self.header { return .header }
@@ -114,6 +122,14 @@ struct TimelineLayout {
         if selected.contains(clip.id) {
             for edge in [Edge.leading, .trailing] {
                 if let dot = fadeHandle(clip, track: t, edge), hypot(dot.x - p.x, dot.y - p.y) <= 6 { return .fade(clip.id, edge) }
+            }
+            if !project.tracks[t].locked {
+                var near: (hit: Hit, distance: CGFloat)?
+                for row in KeyRow.allCases { for frame in clip.keyFrames(row, project.rate) {
+                    let dot = keyPoint(clip, track: t, row, frame), distance = abs(dot.x - p.x)
+                    if distance <= 6, abs(dot.y - p.y) <= 6, distance < near?.distance ?? 7 { near = (.key(clip.id, row, frame), distance) }
+                } }
+                if let near { return near.hit }
             }
         }
         if project.tracks[t].locked || r.width < Self.edge * 3 { return .clip(clip.id, nil) }
@@ -204,12 +220,13 @@ final class TimelineCanvas: NSView {
         case roll(UUID, from: Int)
         case slip(UUID)
         case fade(UUID, Edge)
+        case key(UUID, KeyRow, from: Int)
         case marquee(adding: Set<UUID>)
 
         /// The clip the drag is about.
         var clip: UUID? {
             switch self {
-            case .move(let id, _), .trim(let id, _, _), .roll(let id, _), .slip(let id), .fade(let id, _): id
+            case .move(let id, _), .trim(let id, _, _), .roll(let id, _), .slip(let id), .fade(let id, _), .key(let id, _, _): id
             case .scrub, .scrollbar, .marquee: nil
             }
         }
@@ -459,6 +476,9 @@ final class TimelineCanvas: NSView {
         case .toggle(let t, let toggle): flip(toggle, track: editor.project.tracks[t].id)
         case .header: break
         case .fade(let id, let edge): drag = .fade(id, edge)
+        case .key(let id, let row, let frame):
+            drag = .key(id, row, from: frame)
+            click = { [editor] in if let clip = editor.project.clip(id) { editor.preview.seek(clip.start + frame) } }
         case .clip(let id, let edge):
             if !event.modifierFlags.isDisjoint(with: [.shift, .command]) {
                 let toggle = { [editor] in _ = editor.selection.formSymmetricDifference([id]) }
@@ -487,7 +507,7 @@ final class TimelineCanvas: NSView {
             let view = bounds.width - TimelineLayout.header
             offset.x = (pointer.x - grab - TimelineLayout.header) / view * scrollWidth
             refresh()
-        case .move, .trim, .roll, .slip, .fade, .marquee:
+        case .move, .trim, .roll, .slip, .fade, .key, .marquee:
             dragging = dragging || hypot(pointer.x - downAt.x, pointer.y - downAt.y) > 3
             if dragging {
                 updateDrag()
@@ -609,6 +629,16 @@ final class TimelineCanvas: NSView {
             change = { $0.setFade(id, edge, fade) }
             let now = shown.clip(id).map { edge == .leading ? $0.fadeIn : $0.fadeOut } ?? 0
             badge = String(format: "Fade %.1f s", project.rate.time(now).seconds)
+        case .key(let id, let row, let from):
+            guard let clip = project.clip(id), clip.keyFrames(row, project.rate).contains(from) else { return cancelDrag() }
+            var to = frame
+            if editor.snapping {
+                let snap = TimelineLayout.snap([to], to: snapPoints(), zoom: editor.zoom)
+                to += snap.shift
+                snapLine = snap.line
+            }
+            change = { p in let rate = p.rate; p.update(id) { $0.moveKey(row, from: from, to: to - $0.start, rate) } }
+            badge = timecode(min(max(to, clip.start), clip.end - 1), project.rate)
         case .marquee(let adding):
             editor.selection = adding.union(l.clips(in: marquee))
         default: break
@@ -678,7 +708,7 @@ final class TimelineCanvas: NSView {
         let cursor: NSCursor = switch layout(editor.project).hit(p, selected: editor.selection) {
         case .clip(let id, .some(let edge)): flags.contains(.command) && rollable(id, edge) != nil ? Self.rollCursor : .resizeLeftRight
         case .clip(_, nil) where flags.contains(.option): Self.slipCursor
-        case .fade, .marker: .pointingHand
+        case .fade, .key, .marker: .pointingHand
         default: .arrow
         }
         cursor.set()
@@ -719,7 +749,10 @@ final class TimelineCanvas: NSView {
     // MARK: Menu
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        let hit = layout(editor.project).hit(convert(event.locationInWindow, from: nil))
+        let l = layout(editor.project), p = convert(event.locationInWindow, from: nil), hit = l.hit(p)
+        if case .key(let id, let row, let frame) = l.hit(p, selected: editor.selection) {
+            return menu([("Delete Keyframe", true, { [editor] in editor.removeKey(id, row, at: frame) })])
+        }
         if case .marker(let id) = hit, let marker = editor.project.markers.first(where: { $0.id == id }) {
             return menu([("Name…", true, { [editor] in nameMarker(marker, editor) }), ("Delete Marker", true, { [editor] in editor.remove(marker: id) })])
         }
@@ -737,7 +770,7 @@ final class TimelineCanvas: NSView {
             ("Delete left", cuts, { [editor] in editor.splitAndDelete(.leading) }), ("Delete right", cuts, { [editor] in editor.splitAndDelete(.trailing) }), nil,
             ("Cut", open, editor.cutSelection), ("Copy", true, editor.copySelection), ("Duplicate", true, editor.duplicate), ("Paste Attributes", open && editor.copied != nil, {}), nil,
             ("Freeze Frame", editor.freezable != nil, editor.freeze), ("Reverse", free.contains { editor.project.reversal(of: $0) != nil }, { [editor] in Reverser.shared.start(editor) }),
-            ("Crop…", editor.croppable != nil, { [editor] in editor.cropping = editor.croppable?.id }), nil,
+            ("Crop…", editor.croppable != nil, { [editor] in editor.cropping = editor.croppable?.id }), ("Split Screen", editor.project.sharers(editor.selection) != nil, editor.splitScreen), nil,
             ("Detach Audio", editor.project.canDetach(editor.selection), editor.detachSound), ("Reattach Audio", editor.project.canAttach(editor.selection), editor.attachSound), nil,
             ("Select All to the Right", true, editor.selectToTheRight),
         ])
@@ -940,17 +973,15 @@ final class TimelineCanvas: NSView {
         context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
         context.addPath(shade)
         context.fillPath()
-        for key in clip.keys {
-            let x = full.minX + CGFloat(key.t * editor.project.rate.fps * editor.zoom), y = r.maxY - 9
-            guard x >= r.minX - 1, x <= r.maxX + 1 else { continue }
-            let diamond = CGMutablePath()
+        for row in KeyRow.allCases { for frame in clip.keyFrames(row, l.project.rate) {
+            let p = l.keyPoint(clip, track: t, row, frame), (x, y) = (p.x, p.y), diamond = CGMutablePath()
             diamond.addLines(between: [CGPoint(x: x - 5, y: y), CGPoint(x: x, y: y - 5), CGPoint(x: x + 5, y: y), CGPoint(x: x, y: y + 5)])
             diamond.closeSubpath()
             context.addPath(diamond)
-            context.setFillColor(NSColor.white.cgColor)
+            context.setFillColor((row == .place ? NSColor.white : .systemOrange).cgColor)
             context.setStrokeColor(NSColor.black.cgColor)
             context.drawPath(using: .fillStroke)
-        }
+        } }
         // The name stays readable while the clip's start is scrolled out of view.
         if seen.width > 20 {
             let name = gone ? "Media not found" : clip.text?.string.replacingOccurrences(of: "\n", with: " ") ?? (clip.adjustment ? "Adjustment" : clip.frozen ? "Freeze  " + (media?.name ?? "") : media?.name ?? "")

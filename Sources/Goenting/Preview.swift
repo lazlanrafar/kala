@@ -227,7 +227,7 @@ extension Project {
 
     /// Why the .cube files in use cannot be applied, one text per file.
     var lutProblems: [String] {
-        Set(tracks.flatMap(\.clips).compactMap(\.grade.lut)).sorted { $0.path < $1.path }.compactMap { url in
+        Set(tracks.flatMap(\.clips).flatMap { $0.colorKeys.isEmpty ? [$0.grade] : $0.colorKeys.map(\.grade) }.compactMap(\.lut)).sorted { $0.path < $1.path }.compactMap { url in
             do { _ = try CubeFile.cached(url); return nil } catch { return error.localizedDescription }
         }
     }
@@ -250,6 +250,8 @@ struct Timing: Hashable, Sendable {
         var before = 0, after = 0
         /// The two pictures of a transition are on different composition tracks.
         var lane = 0
+        /// The same for sound that crosses over.
+        var early = 0, late = 0, side = 0
     }
     var rate: FrameRate
     var duration: Int
@@ -265,16 +267,17 @@ struct Timing: Hashable, Sendable {
         media = Set(clips.compactMap { $0.mediaID.flatMap { byID[$0] } }.map { var m = $0; m.input = .rec709; return m })
         for track in project.tracks {
             var pieces: [Piece] = []
-            let lanes = track.lanes(rate)
+            let lanes = track.lanes(rate), sides = track.lanes(rate, sound: true)
             for (c, clip) in track.clips.enumerated() {
                 guard let media = clip.mediaID.flatMap({ byID[$0] }), media.kind != .image else { continue }
                 let next = Piece(url: media.url, start: clip.start, duration: clip.duration, sourceIn: clip.sourceIn, speed: clip.speed, audioOnly: clip.audioOnly,
-                                 frozen: clip.frozen, before: track.blend(into: c, rate)?.before ?? 0, after: track.blend(into: c + 1, rate)?.after ?? 0, lane: lanes[c])
+                                 frozen: clip.frozen, before: track.blend(into: c, rate)?.before ?? 0, after: track.blend(into: c + 1, rate)?.after ?? 0, lane: lanes[c],
+                                 early: track.crossing(into: c, rate)?.before ?? 0, late: track.crossing(into: c + 1, rate)?.after ?? 0, side: sides[c])
                 // A plain split plays the same, so it needs no rebuild.
                 if let last = pieces.last, last.url == next.url, last.speed == 1, next.speed == 1, last.lane == next.lane, !last.frozen, !next.frozen,
                    last.start + last.duration == next.start, last.sourceIn + last.duration == next.sourceIn {
                     pieces[pieces.count - 1].duration += next.duration
-                    pieces[pieces.count - 1].after = next.after
+                    (pieces[pieces.count - 1].after, pieces[pieces.count - 1].late) = (next.after, next.late)
                 } else {
                     pieces.append(next)
                 }
@@ -285,11 +288,18 @@ struct Timing: Hashable, Sendable {
 }
 
 extension Track {
-    /// The composition track of each clip's picture: it changes at every transition.
-    func lanes(_ rate: FrameRate) -> [Int] {
+    /// The transition into clip `c` when its sound crosses over. A plain split plays on instead: the same sound twice would be louder.
+    func crossing(into c: Int, _ rate: FrameRate) -> (before: Int, after: Int)? {
+        guard c > 0, clips.indices.contains(c), clips[c].transition?.sound == true else { return nil }
+        let (a, b) = (clips[c - 1], clips[c])
+        return a.mediaID == b.mediaID && a.speed == b.speed && abs(a.sourceIn + a.sourceLength - b.sourceIn) <= 1 ? nil : blend(into: c, rate)
+    }
+
+    /// The composition track of each clip's picture, or of its sound: it changes at every transition.
+    func lanes(_ rate: FrameRate, sound: Bool = false) -> [Int] {
         var lane = 0
         return clips.indices.map { c in
-            if blend(into: c, rate) != nil { lane = 1 - lane }
+            if (sound ? crossing(into: c, rate) : blend(into: c, rate)) != nil { lane = 1 - lane }
             return lane
         }
     }
@@ -397,7 +407,7 @@ struct Cut: @unchecked Sendable {
                     try Self.insert(piece, timing.rate, of: track, source.videoRange, into: &picture[piece.lane]) { try newTrack(.video) }
                 }
                 if let track = source.audio, !piece.frozen {
-                    try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed)]) { try newTrack(.audio) }
+                    try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed, piece.side)]) { try newTrack(.audio) }
                 }
             }
             video[id] = picture.mapValues(\.trackID)
@@ -413,15 +423,17 @@ struct Cut: @unchecked Sendable {
         /// Sound that plays faster or slower. macOS stretches it to a slightly wrong length, up to a few ms per clip, and all that
         /// follows on the same track is late by the sum. Four tracks share what is left of that among those clips.
         let stretched: Int
+        /// The two sounds of a transition.
+        let side: Int
 
-        init(_ source: Source, _ start: Int, _ speed: Double) { (format, stretched) = (source.audioFormat, speed == 1 ? 0 : 1 + start % 4) }
+        init(_ source: Source, _ start: Int, _ speed: Double, _ side: Int) { (format, stretched, self.side) = (source.audioFormat, speed == 1 ? 0 : 1 + start % 4, side) }
     }
 
     /// `target` is made when there is something to put on it: macOS plays no composition that has an empty track.
     private static func insert(_ piece: Timing.Piece, _ rate: FrameRate, of track: AVAssetTrack, _ available: CMTimeRange,
                                into target: inout AVMutableCompositionTrack?, new: () throws -> AVMutableCompositionTrack) throws {
         // Many files round the times of their frames, so asking for exactly the start of a frame can give the one before.
-        let moment = CMTime(value: 1, timescale: 1000), video = track.mediaType == .video, (before, after) = video ? (piece.before, piece.after) : (0, 0)
+        let moment = CMTime(value: 1, timescale: 1000), video = track.mediaType == .video, (before, after) = video ? (piece.before, piece.after) : (piece.early, piece.late)
         let first = rate.time(piece.start - before), end = rate.time(piece.start + piece.duration + after)
         // Exact, not in whole source frames: a composition longer than its instructions does not play, a shorter one ends in black.
         let wanted = CMTimeRange(start: rate.time(piece.sourceIn) + (video ? moment : .zero) - CMTimeMultiplyByFloat64(rate.time(before), multiplier: piece.speed),
@@ -508,8 +520,18 @@ struct Cut: @unchecked Sendable {
         let ducked = project.ducks()
         let media = Dictionary(project.media.map { ($0.id, $0.url) }, uniquingKeysWith: { a, _ in a })
         return project.tracks.reduce(into: [:]) { result, track in
-            let clips = Dictionary(grouping: track.clips) { clip in clip.mediaID.flatMap { media[$0] }.flatMap { sources[$0] }.map { Lane($0, clip.start, clip.speed) } }
-            for (lane, id) in audio[track.id] ?? [:] { result[id] = track.muted ? VolumeCurve(points: [(0, 0)]) : VolumeCurve(clips[lane] ?? [], rate, ducked) }
+            let sides = track.lanes(rate, sound: true)
+            var clips: [Lane: [Clip]] = [:], cross: [UUID: VolumeCurve.Cross] = [:]
+            for (c, clip) in track.clips.enumerated() {
+                guard let source = clip.mediaID.flatMap({ media[$0] }).flatMap({ sources[$0] }) else { continue }
+                clips[Lane(source, clip.start, clip.speed, sides[c]), default: []].append(clip)
+                // Only as far as the file has sound, or it would stop in the middle of its fade.
+                let first = (rate.time(clip.sourceIn) - source.audioRange.start).seconds / clip.speed, last = (source.audioRange.end - rate.time(clip.sourceIn)).seconds / clip.speed - rate.time(clip.duration).seconds
+                func seconds(_ frames: Int, _ room: Double) -> Double { min(rate.time(frames).seconds, max(0, room)) }
+                let into = track.crossing(into: c, rate).map { (seconds($0.before, first), rate.time($0.after).seconds) }, out = track.crossing(into: c + 1, rate).map { (rate.time($0.before).seconds, seconds($0.after, last)) }
+                if into != nil || out != nil { cross[clip.id] = VolumeCurve.Cross(into: into, out: out) }
+            }
+            for (lane, id) in audio[track.id] ?? [:] { result[id] = track.muted ? VolumeCurve(points: [(0, 0)]) : VolumeCurve(clips[lane] ?? [], rate, ducked, cross) }
         }
     }
 

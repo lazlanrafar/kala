@@ -46,12 +46,14 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 
 **Alat potong**
 
-- Transisi (`Transitions.swift`) disimpan di clip yang masuk. Letaknya setengah sebelum dan setengah sesudah cut, dan tidak menggeser clip. Dua gambar dipasang di dua track komposisi (`Track.lanes`). Kalau file habis, frame pertama atau terakhirnya ditahan.
+- Transisi (`Transitions.swift`) disimpan di clip yang masuk. Letaknya setengah sebelum dan setengah sesudah cut, dan tidak menggeser clip. Dua gambar dipasang di dua track komposisi (`Track.lanes`). Kalau file habis, frame pertama atau terakhirnya ditahan. Dengan `Transition.sound` suaranya juga melebur, memakai suara di luar cut. Bawaannya mati, karena kata yang sudah dipotong bisa terdengar lagi.
 - Freeze adalah clip video biasa dengan `frozen`. Ia menampilkan satu frame dan tidak bersuara.
 - Reverse (`Reverse.swift`) menulis file baru yang diputar mundur ke folder `reversed`, karena macOS tidak bisa memutar mundur di dalam komposisi. Reverse lagi memakai file aslinya.
 - Crop dihitung sebagai bagian dari gambar. Yang tersisa dipaskan lagi ke kanvas.
 - Adjustment layer adalah clip tanpa gambar. Warna, filter, dan efeknya mengenai semua gambar di bawahnya, bukan teks.
 - Keyframe (`Clip.keys`) menggantikan nilai clip dan `motion` selama ada. Waktunya dihitung dari awal clip dalam detik, dan ikut bergeser saat clip dipotong. Mengubah clip di player atau inspector menulis ke keyframe di playhead (`Clip.change`).
+- Keyframe warna (`Clip.colorKeys`) terpisah dari keyframe posisi, jadi warna pada clip yang bergerak tetap berlaku untuk seluruh clip. LUT tidak bisa dicampur, jadi semua keyframe satu clip memakai LUT yang sama.
+- Sudut membulat (`Clip.corners`) dihitung dari sisi pendek gambar setelah crop. Split screen hanya mengisi crop, ukuran, dan posisi, jadi hasilnya bisa diubah seperti clip biasa.
 - Rekam suara (`VoiceRecorder.swift`) mulai dari playhead dan menyimpan ke folder `recordings`. Video dibisukan selama merekam.
 
 **Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
@@ -78,7 +80,6 @@ Rinciannya ada di `agentic_editing.md` di folder riset yang sama.
 
 - Merapikan file hanya memindahkan di drive yang sama. Folder yang kosong setelahnya tidak dihapus.
 - Warna belum dibandingkan dengan DaVinci Resolve asli.
-- Keyframe mengatur posisi, ukuran, putaran, dan opacity. Warna dan efek belum bisa. Titiknya belum bisa digeser di timeline.
+- Kekuatan efek belum bisa diberi keyframe.
 - Cutout hanya mengenali orang, bukan benda.
-- Suara tidak ikut melebur di transisi. Pakai fade in dan fade out.
 - Efek dan flash mulai lagi dari awal di potongan kanan setelah split. Gerakan clip tidak.

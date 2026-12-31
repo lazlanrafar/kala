@@ -500,7 +500,7 @@ enum ReferenceTools {
         // The user may have stopped the agent meanwhile.
         try Task.checkCancellation()
         try editor.agentEdit { p in
-            for (id, grade) in grades { p.update(id) { let lut = ($0.grade.lut, $0.grade.lutAmount); $0.grade = grade; ($0.grade.lut, $0.grade.lutAmount) = lut; $0.look = .none } }
+            for (id, grade) in grades { p.update(id) { let old = $0.colorKeys.first?.grade ?? $0.grade, lut = (old.lut, old.lutAmount); ($0.grade, $0.colorKeys) = (grade, []); ($0.grade.lut, $0.grade.lutAmount) = lut; $0.look = .none } }
         }
         editor.agent.touched = (Set(grades.keys), editor.agent.touched.serial + 1)
         editor.agent.messages.append(AgentMessage(role: .action, text: "Matched the colour of \(grades.count) clip\(grades.count == 1 ? "" : "s")"))

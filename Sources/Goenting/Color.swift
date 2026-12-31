@@ -14,9 +14,16 @@ struct ColorWork: @unchecked Sendable {
     var cube: CubeFile?
 
     init(_ clip: Clip = Clip(), _ media: Media? = nil) {
-        (input, grade, look) = (media?.input ?? .rec709, clip.grade, clip.look)
+        (input, grade, look) = (media?.input ?? .rec709, clip.colorKeys.first?.grade ?? clip.grade, clip.look)
         // A file that cannot be read is reported by `Project.lutProblems`.
-        cube = clip.grade.lut.flatMap { try? CubeFile.cached($0) }
+        cube = grade.lut.flatMap { try? CubeFile.cached($0) }
+    }
+
+    func with(_ new: ColorGrade) -> ColorWork {
+        var work = self
+        work.grade = new
+        if new.lut != grade.lut { work.cube = new.lut.flatMap { try? CubeFile.cached($0) } }
+        return work
     }
 
     /// `primaries` and `transfer` are the tags of the source frame. They count only when the clip has no camera input set.

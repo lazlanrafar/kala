@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import AVFoundation
 import SwiftUI
@@ -122,6 +123,42 @@ struct SoundTests {
         let step = zip(cut[71000..<73000], cut[71001..<73001]).map { abs($0 - $1) }.max()!, own = zip(plain[71000..<73000], plain[71001..<73001]).map { abs($0 - $1) }.max()!
         #expect(step <= own * 1.05, "\(step) \(own)")
         #expect(abs(peak(cut, 1.4, 1.489) - 0.1) < 0.001 && abs(peak(cut, 1.511, 1.6) - 0.1) < 0.001, "the dip is 10 ms on each side")
+    }
+
+    @Test func aTransitionCanCrossOverTheSound() async throws {
+        func video(_ a: Clip, _ b: Clip) -> Project { Project(media: [f.sine, f.high], tracks: [Track(kind: .video, isMain: true, clips: [a, b])]) }
+        func rms(_ s: [Float], _ from: Double, _ to: Double) -> Float { vDSP.rootMeanSquare(s[Int(from * 48000)..<Int(to * 48000)]) }
+        let a = Clip(mediaID: f.sine.id, duration: 45, sourceIn: 10)
+        var b = Clip(mediaID: f.high.id, start: 45, duration: 45, sourceIn: 30)
+        let hard = try await mix(video(a, b))
+        b.transition = Transition(kind: .dissolve, seconds: 1)
+        #expect(try await mix(video(a, b)) == hard, "without the switch the sound is cut as before")
+        b.transition?.sound = true
+        let soft = try await mix(video(a, b)), before = rms(soft, 0.5, 0.9), after = rms(soft, 2.1, 2.5)
+        #expect(soft.count == hard.count && abs(before - rms(hard, 0.5, 0.9)) < 0.001)
+        for at in stride(from: 1.0, to: 1.95, by: 0.1) {
+            let level = rms(soft, at, at + 0.1)
+            #expect(level > min(before, after) * 0.9 && level < max(before, after) * 1.1, "\(at): \(level), \(before), \(after)")
+        }
+        // A long fade beside it neither clicks nor gets lost.
+        var faded = b
+        (faded.fadeOut, faded.duration) = (30, 40)
+        let p = video(a, faded), curve = VolumeCurve([faded], .r30, [:], [faded.id: .init(into: (0.5, 0.5), out: nil)])
+        #expect(curve.times == curve.times.sorted() && curve.gains.max() == 1, "\(curve)")
+        #expect(p.tracks[0].crossing(into: 1, .r30) != nil)
+        faded.fadeIn = 20
+        #expect(VolumeCurve([faded], .r30, [:], [faded.id: .init(into: (0.5, 0.5), out: nil)]) == VolumeCurve([faded], .r30, [:]))
+        // On a plain split both sides are the same sound, which plays on.
+        var split = video(Clip(mediaID: f.sine.id, duration: 45, sourceIn: 10), Clip(mediaID: f.sine.id, start: 45, duration: 45, sourceIn: 55))
+        let whole = try await mix(split)
+        split.tracks[0].clips[1].transition = b.transition
+        #expect(try await mix(split) == whole)
+        // Where a file has no more sound, the fade ends with it instead of clicking.
+        let end = Int(f.sine.seconds * 30)
+        b.sourceIn = 0
+        let short = try await mix(video(Clip(mediaID: f.sine.id, duration: 45, sourceIn: end - 45), b))
+        let steps = zip(short[66000..<78000], short[66001..<78001]).map { abs($0 - $1) }.max()!, own = zip(hard, hard.dropFirst()).map { abs($0 - $1) }.max()!
+        #expect(steps < own * 1.5, "\(steps) \(own)")
     }
 
     @Test func volumeAndFades() async throws {

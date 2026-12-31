@@ -113,6 +113,8 @@ extension Project {
                     if let next = top.motion { before.motion?.into = next.into; before.motion?.seconds = next.seconds }
                     before.keys = top.keys
                 }
+                if before.colorKeys.map(\.grade) == top.colorKeys.map(\.grade), let a = before.colorKeys.first, let b = top.colorKeys.first,
+                   abs(a.t - b.t - Double(top.start - last.clip.start) / rate.fps) * rate.fps < 0.5 { before.colorKeys = top.colorKeys }
                 before.transition = top.transition
                 if runsOn && before == top { result[result.count - 1].range = last.range.lowerBound..<to; continue }
             }

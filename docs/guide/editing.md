@@ -39,7 +39,11 @@
 - Transisi masuk ke cut terdekat dari playhead, atau ke awal clip yang dipilih.
 - Freeze menahan frame di playhead selama 3 detik. Tarik ujungnya untuk mengubah lama.
 - Adjustment layer cocok untuk satu warna di banyak clip sekaligus.
-- Keyframe: tekan tanda belah ketupat di Transform, geser playhead, lalu ubah posisi atau ukuran.
+- Keyframe: tekan tanda belah ketupat di Transform, geser playhead, lalu ubah posisi atau ukuran. Untuk warna, pakai belah ketupat di tab Color.
+- Titik keyframe bisa ditarik di timeline saat clipnya dipilih. Putih untuk gerakan, oranye untuk warna. Klik kanan untuk menghapus.
+- Split screen: pilih 2 sampai 4 clip yang tampil bersamaan di track berbeda, klik kanan, lalu Split Screen.
+- Corners di tab Video membulatkan bingkai. Tombol lingkaran di sebelahnya membuat gambar bulat.
+- Cross over the sound too di Transitions meleburkan suara dua clip. Dengarkan hasilnya, karena kata yang sudah dipotong bisa muncul lagi.
 - Cut Out Person di Effects menaruh orang di atas gambar lain. Letakkan clipnya di track atas.
 - Rekam suara dengan tombol mic. Video tidak bersuara selama merekam.
 

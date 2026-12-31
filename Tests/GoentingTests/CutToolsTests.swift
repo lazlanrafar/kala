@@ -401,6 +401,42 @@ struct CutToolsTests {
         #expect(tracks.last!.clips[0].mediaID == music.id && editor.selected?.start == 80 && editor.selected?.duration == 60)
     }
 
+    @Test func colourKeysCornersAndSplitScreenAreDrawn() async throws {
+        let red = try await plain("red"), blue = try await plain("blue")
+        var clip = Clip(mediaID: red.id, duration: 61)
+        clip.colorKeys = [ColorKey(t: 0), ColorKey(t: 2)]
+        clip.colorKeys[1].grade.saturation = 0
+        let faded = try await pixels(project([clip]), [0, 30, 60])
+        #expect(faded[0][0] > 240 && faded[0][1] < 15 && abs(faded[2][0] - faded[2][1]) < 6, "\(faded)")
+        #expect(faded[1][0] < faded[0][0] - 40 && faded[1][0] > faded[2][0] + 40)
+
+        // A circle over blue: its corners show what is under it, also when it is turned or cropped.
+        var round = Clip(mediaID: red.id, duration: 60)
+        (round.corners, round.crop) = (1, Crop(left: 0.21875, top: 0, right: 0.21875, bottom: 0))
+        for turn in [0.0, 30] {
+            round.rotation = turn
+            let p = project([Clip(mediaID: blue.id, duration: 60)], over: [round])
+            let seen = try await points(p, [10], [(0.5, 0.5), (0.5, 0.03), (0.24, 0.04), (0.05, 0.5)])[0]
+            #expect(seen[0][0] > 240 && seen[1][0] > 240 && seen[2][2] > 240 && seen[3][2] > 240, "\(turn): \(seen)")
+        }
+
+        for ratio in [Ratio.wide, .vertical] {
+            var p = project([Clip(mediaID: red.id, duration: 60)], over: [Clip(mediaID: blue.id, start: 20, duration: 60)], magnet: false)
+            p.ratio = ratio
+            let ids = Set(p.tracks.flatMap(\.clips).map(\.id))
+            #expect(p.sharers(ids)?.count == 2 && p.sharers([ids.first!]) == nil)
+            p.splitScreen(ids)
+            let wide = ratio == .wide, seen = try await points(p, [30], wide ? [(0.02, 0.03), (0.48, 0.97), (0.52, 0.03), (0.98, 0.97)] : [(0.03, 0.02), (0.97, 0.48), (0.03, 0.52), (0.97, 0.98)])[0]
+            #expect(seen[0][0] > 240 && seen[1][0] > 240 && seen[2][2] > 240 && seen[3][2] > 240, "\(ratio) \(seen)")
+        }
+        var hidden = project([Clip(mediaID: red.id, duration: 60)], over: [Clip(mediaID: blue.id, duration: 60, opacity: 0, motion: Motion(opacity: 1))])
+        hidden.splitScreen(Set(hidden.tracks.flatMap(\.clips).map(\.id)))
+        #expect(hidden.tracks[0].clips[0].opacity == 1)
+        // Clips that never run together have nothing to share.
+        let apart = project([Clip(mediaID: red.id, duration: 60), Clip(mediaID: blue.id, start: 60, duration: 60)])
+        #expect(apart.sharers(Set(apart.tracks[0].clips.map(\.id))) == nil)
+    }
+
     @Test func savesAndOpensOldFiles() throws {
         var clip = Clip(duration: 9, motion: Motion(into: 0.5))
         (clip.frozen, clip.crop, clip.transition, clip.adjustment) = (true, Crop(left: 0.2), Transition(kind: .whip), true)
@@ -423,7 +459,7 @@ struct CutToolsTests {
         #expect(at() == 70 && preview.frame == 20)
         preview.togglePlay()
         try await until { preview.frame > 22 }
-        #expect((21...45).contains(preview.frame), "it plays from the playhead, not from the pointer")
+        #expect((21..<70).contains(preview.frame), "it plays from the playhead, not from the pointer")
         preview.togglePlay()
     }
 

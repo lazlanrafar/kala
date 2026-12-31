@@ -115,12 +115,13 @@ final class AgentTools {
         ])),
         Tool(name: "set_transitions", label: "Adding a transition", about: "How a clip comes in from the clip that ends where it starts. Moves nothing: it lies half before and half after the cut.", input: list("clips", [
             ("clip", .string("Id of the clip that comes in"), true), ("kind", .string("none removes it. whip is a fast pan", options: ["none"] + Transition.Kind.allCases.map(\.rawValue)), true),
-            ("seconds", .number(0.1...3, "Default 0.5"), false),
+            ("seconds", .number(0.1...3, "Default 0.5"), false), ("sound", .bool("Crossfades the sound too. Cut words can come back"), false),
         ])),
-        Tool(name: "freeze_frames", label: "Freezing", about: "Holds one frame of a video clip, without sound. What comes after moves back.", input: list("clips", [
+        Tool(name: "split_screen", label: "Splitting the screen", about: "Puts 2 to 4 clips that run at the same time side by side.", input: .object([("clips", .array(clip, 2...4, "Ids"), true)])),
+        Tool(name: "freeze_frames", label: "Freezing", about: "Holds one frame of a video clip, silent. Later clips move back.", input: list("clips", [
             ("clip", clip, true), ("at", .number(seconds, "Timeline second of the frame"), true), ("duration", .number(0.02...600, "Default 3"), false),
         ])),
-        Tool(name: "reverse_clips", label: "Reversing", about: "Plays clips backwards, sound included. Again on a reversed clip brings the original back. Takes a while for long clips.", input: .object([("clips", .array(clip, 1...100, "Ids"), true)])),
+        Tool(name: "reverse_clips", label: "Reversing", about: "Plays clips backwards, sound included. Again brings the original back. Slow for long clips.", input: .object([("clips", .array(clip, 1...100, "Ids"), true)])),
         Tool(name: "add_adjustments", label: "Adding a layer", about: "Adds adjustment layers over all pictures. Give them colour and effects with set_color and set_effects: these then apply to every picture under the layer.", input: list("layers", [
             ("start", .number(seconds, "Timeline start"), true), ("duration", .number(0.02...86400, ""), true),
         ])),
@@ -137,7 +138,7 @@ final class AgentTools {
         ] + bare(place) + [
             ("scale", .number(0.01...10, "1 fits the canvas"), false), ("rotation", .number(-360...360, "Degrees, clockwise"), false),
             ("opacity", .number(0...1, ""), false), ("mirrored", .bool("Flip left and right"), false),
-            ("crop", .array(.number(0...0.95, ""), 4...4, "Shares cut off: [left, top, right, bottom]. What stays fits the canvas. Zeros remove it"), false), ("volume", .number(0...4, "1 is as recorded"), false),
+            ("crop", .array(.number(0...0.95, ""), 4...4, "Shares cut off: [left, top, right, bottom]. What stays fits the canvas. Zeros remove it"), false), ("corners", .number(0...1, "Round corners. 1 on a square is a circle"), false), ("volume", .number(0...4, "1 is as recorded"), false),
             ("motion", .string("Replaces the move of the clip", options: MotionPreset.allCases.map(\.rawValue)), false),
         ] + bare(textStyle))),
         Tool(name: "set_keyframes", label: "Animating", about: "Replaces the keyframes of clips, for moves with more than a start and an end. The clip moves from one to the next. An empty list removes them.", input: list("clips", [
@@ -148,7 +149,7 @@ final class AgentTools {
             ]), 0...60, "In order of time"), true),
         ])),
         Tool(name: "set_color", label: "Grading", about: "Colour of video and image clips. Only the given fields change. 1 is neutral for contrast, saturation and gain, 0 for the rest.", input: list("clips", [
-            ("clip", clip, true), ("look", .string("A ready-made style", options: Look.allCases.map(\.rawValue)), false),
+            ("clip", clip, true), ("at", .number(seconds, "Colour keyframe at this timeline second. Default: one colour throughout"), false), ("look", .string("A ready-made style", options: Look.allCases.map(\.rawValue)), false),
             ("temperature", .number(-1...1, "Higher is warmer"), false), ("tint", .number(-1...1, ""), false),
             ("contrast", .number(0...2, ""), false), ("saturation", .number(0...2, "0 is monochrome"), false),
             ("hue", .number(-180...180, "Degrees"), false), ("shadows", .number(-1...1, ""), false), ("highlights", .number(-1...1, ""), false),
@@ -255,6 +256,13 @@ final class AgentTools {
             case "set_transitions": return try edit("Set the transition of", items, transition)
             case "freeze_frames": return try edit("Froze", items, freeze)
             case "reverse_clips": return try await reverse(input["clips"] as! [String])
+            case "split_screen":
+                return try edit("Split the screen", [input]) { p, item in
+                    let ids = try (item["clips"] as! [String]).map { try writable(p, ["clip": $0]).clip.id }
+                    guard p.sharers(Set(ids)) != nil else { throw AgentError("These clips cannot share the screen. They must be pictures on different tracks that run at the same time.") }
+                    p.splitScreen(Set(ids))
+                    return nil
+                }
             case "add_adjustments":
                 return try edit("Added", input["layers"] as! [Item]) { p, item in
                     guard let id = p.adjust(from: frame(item["start"], in: p)!, for: frame(item["duration"], in: p)!) else { throw AgentError("The video ends at \(sec(p.duration, p)), and a layer needs pictures under it.") }
@@ -486,7 +494,7 @@ final class AgentTools {
 
     private func transition(_ p: inout Project, _ item: Item) throws -> UUID? {
         let (t, clip) = try writable(p, item), kind = Transition.Kind(rawValue: item["kind"] as! String)
-        p.update(clip.id) { $0.transition = kind.map { Transition(kind: $0, seconds: item["seconds"] as? Double ?? 0.5) } }
+        p.update(clip.id) { $0.transition = kind.map { Transition(kind: $0, seconds: item["seconds"] as? Double ?? 0.5, sound: item["sound"] as? Bool ?? false) } }
         if kind != nil, let at = p.locate(clip.id), p.tracks[t].kind != .video || p.tracks[t].blend(into: at.clip, p.rate) == nil {
             throw AgentError("Clip \(clip.id.short) has no picture right before it on its track, so there is nothing to come from.")
         }
@@ -571,6 +579,10 @@ final class AgentTools {
             let crop = Crop(left: c[0], top: c[1], right: c[2], bottom: c[3])
             clip.crop = crop == Crop() ? nil : crop
         }
+        if let corners = item["corners"] as? Double {
+            guard clip.mediaID != nil else { throw AgentError("Clip \(clip.id.short) has no picture with corners.") }
+            clip.corners = corners
+        }
         if let name = item["motion"] as? String, let size = baseSize(of: clip, in: p) {
             MotionPreset(rawValue: name)!.apply(to: &clip, size: size, canvas: p.ratio.size, rate: p.rate)
             // Some moves enlarge the clip a little each time they are set.
@@ -585,6 +597,10 @@ final class AgentTools {
         guard item.count > 1 else { throw AgentError("Give at least one field to change.") }
         guard p.tracks[t].kind == .video else { throw AgentError("Clip \(clip.id.short) is not video or an image.") }
         if let look = item["look"] as? String { clip.look = Look(rawValue: look)! }
+        let at = frame(item["at"], in: p).map { $0 - clip.start }
+        if let at, !(0..<clip.duration).contains(at) { throw AgentError("Clip \(clip.id.short) runs from \(sec(clip.start, p)) to \(sec(clip.end, p)).") }
+        let own = clip.grade
+        clip.grade = clip.graded(at: at ?? 0, p.rate)
         for (key, path) in [("temperature", \ColorGrade.temperature), ("tint", \.tint), ("contrast", \.contrast), ("saturation", \.saturation),
                             ("hue", \.hue), ("shadows", \.shadows), ("highlights", \.highlights)] {
             if let value = item[key] as? Double { clip.grade[keyPath: path] = value }
@@ -595,6 +611,11 @@ final class AgentTools {
             (wheel.r, wheel.g, wheel.b, wheel.master) = (v[0], v[1], v[2], v[3])
             clip.grade[keyPath: path] = wheel
         }
+        if let at {
+            let new = clip.grade
+            clip.grade = own
+            clip.setColorKey(new, at: at, p.rate)
+        } else if item.keys.allSatisfy({ ["clip", "look"].contains($0) }) { clip.grade = own } else { clip.colorKeys = [] }
         p.update(clip.id) { $0 = clip }
         return clip.id
     }
@@ -912,7 +933,8 @@ final class AgentTools {
         if clip.adjustment { d["adjustment_layer"] = true }
         if clip.frozen { d["frozen"] = true }
         if let c = clip.crop { d["crop"] = [c.left, c.top, c.right, c.bottom].map { Self.short($0) } }
-        if let transition = clip.transition { d["transition_in"] = ["kind": transition.kind.rawValue, "seconds": Self.short(transition.seconds)] as Item }
+        if clip.corners > 0 { d["corners"] = Self.short(clip.corners) }
+        if let transition = clip.transition { d["transition_in"] = ["kind": transition.kind.rawValue, "seconds": Self.short(transition.seconds)].merging(transition.sound ? ["sound": true] : [:]) { a, _ in a } as Item }
         if clip.fadeIn > 0 { d["fade_in"] = sec(clip.fadeIn, p) }
         if clip.fadeOut > 0 { d["fade_out"] = sec(clip.fadeOut, p) }
         if !clip.effects.isEmpty {
@@ -925,7 +947,10 @@ final class AgentTools {
             }
         }
         if clip.look != .none { d["look"] = clip.look.rawValue }
-        if clip.grade != ColorGrade(), let data = try? JSONEncoder().encode(clip.grade), let grade = try? JSONSerialization.jsonObject(with: data) { d["grade"] = grade }
+        func fields(_ grade: ColorGrade) -> Any? { (try? JSONEncoder().encode(grade)).flatMap { try? JSONSerialization.jsonObject(with: $0) } }
+        if !clip.colorKeys.isEmpty {
+            d["color_keys"] = clip.colorKeys.map { k -> Item in ["at": Self.short(p.rate.time(clip.start).seconds + k.t), "grade": fields(k.grade) ?? ""] }
+        } else if clip.grade != ColorGrade() { d["grade"] = fields(clip.grade) }
         return d
     }
 
@@ -991,7 +1016,7 @@ final class AgentTools {
         case "split_clips":
             let targets = ids("clip", clips, \.id), cuts = times("at")
             return pointer(zip(targets, cuts).map { .clipTime($0, frame: $1) })
-        case "delete_clips", "reverse_clips":
+        case "delete_clips", "reverse_clips", "split_screen":
             let found = input.matches(of: #/"([0-9A-Fa-f-]{8,36})"/#).compactMap { m in clips.first { $0.id.uuidString.lowercased().hasPrefix(m.1.lowercased()) }?.id }
             return pointer(found.map { .clip($0) })
         case "add_text", "add_adjustments": return pointer(times("start").map { .time($0) })

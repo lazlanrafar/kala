@@ -39,7 +39,7 @@ struct Inspector: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Text(editor.free.isEmpty ? "These tracks are locked. Unlock them in the timeline to change the clips." : "\(visuals.count) clips selected. Changes apply to all of them.").foregroundStyle(Theme.dim)
-                            ColorPanel(editor: editor, clip: first).disabled(editor.free.isEmpty)
+                            ColorPanel(editor: editor, clip: editor.atPlayhead(first)).disabled(editor.free.isEmpty)
                         }
                         .padding(16)
                     }
@@ -82,7 +82,7 @@ struct Inspector: View {
         case "Speed":
             SpeedSection(editor: editor, clip: clip)
         case "Animation": AnimationSection(editor: editor, clip: clip)
-        case "Color": ColorPanel(editor: editor, clip: clip)
+        case "Color": ColorPanel(editor: editor, clip: editor.atPlayhead(clip))
         case "Blend": blend(clip)
         default: transform(editor.atPlayhead(clip))
         }
@@ -92,7 +92,7 @@ struct Inspector: View {
         HStack {
             Text("Transform").fontWeight(.semibold)
             Spacer()
-            KeyframeButtons(editor: editor, clip: clip)
+            KeyframeButtons(editor: editor, clip: clip, row: .place)
             Button("Reset transform", systemImage: "arrow.counterclockwise") {
                 editor.updateSelection("reset") { $0.scale = 1; $0.x = 0; $0.y = 0; $0.rotation = 0; $0.mirrored = false; $0.keys = [] }
             }
@@ -118,8 +118,24 @@ struct Inspector: View {
             align("Bottom", "align.vertical.bottom", clip, y: -1)
         }
         .frame(height: 30).background(Theme.control, in: .rect(cornerRadius: 4))
+        if clip.mediaID != nil {
+            HStack(spacing: 10) {
+                ValueRow("Corners", bind("corners", clip.corners) { $0.corners = $1 }, 0...1, reset: 0, units: Units(factor: 100), unit: "%")
+                Button("Circle", systemImage: "circle") { circle() }.labelStyle(.iconOnly).buttonStyle(.plain).help("Crop to a circle")
+            }
+        }
         Divider()
         blend(clip)
+    }
+
+    /// The middle of the picture, as a circle.
+    private func circle() {
+        let media = Dictionary(editor.project.media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        editor.updateSelection("circle") { clip in
+            guard let m = clip.mediaID.flatMap({ media[$0] }), m.width > 0, m.height > 0 else { return }
+            let side = max(0, 1 - m.height / m.width) / 2, edge = max(0, 1 - m.width / m.height) / 2
+            (clip.crop, clip.corners) = (side + edge > 0 ? Crop(left: side, top: edge, right: side, bottom: edge) : nil, 1)
+        }
     }
 
     @ViewBuilder private func blend(_ clip: Clip) -> some View {
@@ -172,17 +188,18 @@ struct Inspector: View {
 }
 
 /// The diamond that sets a keyframe at the playhead, and arrows to the ones beside it.
-private struct KeyframeButtons: View {
+struct KeyframeButtons: View {
     let editor: Editor
     let clip: Clip
+    let row: KeyRow
 
     var body: some View {
         // While playing the playhead runs, and a click would hit another frame.
-        let playing = editor.preview.isPlaying, into = playing ? -1 : editor.preview.frame - clip.start, rate = editor.project.rate
-        let frames = clip.keys.map { Int(($0.t * rate.fps).rounded()) }.filter { (0..<clip.duration).contains($0) }, here = frames.contains(into)
+        let playing = editor.preview.isPlaying, into = playing ? -1 : editor.preview.frame - clip.start
+        let frames = clip.keyFrames(row, editor.project.rate), here = frames.contains(into)
         HStack(spacing: 2) {
             if !frames.isEmpty { step("Previous keyframe", "chevron.left", frames.last { $0 < into }) }
-            Button(here ? "Remove keyframe" : "Add keyframe", systemImage: here ? "diamond.fill" : "diamond") { editor.toggleKey(clip) }
+            Button(here ? "Remove keyframe" : "Add keyframe", systemImage: here ? "diamond.fill" : "diamond") { editor.toggleKey(clip, row) }
                 .foregroundStyle(here ? Theme.accent : Theme.text).disabled(!(0..<clip.duration).contains(into)).help(here ? "Remove the keyframe at the playhead" : "Add a keyframe at the playhead")
             if !frames.isEmpty { step("Next keyframe", "chevron.right", frames.first { $0 > into }) }
         }
@@ -191,6 +208,18 @@ private struct KeyframeButtons: View {
 
     private func step(_ name: String, _ icon: String, _ frame: Int?) -> some View {
         Button(name, systemImage: icon) { if let frame { editor.preview.seek(clip.start + frame) } }.disabled(frame == nil).opacity(frame == nil ? 0.3 : 1)
+    }
+}
+
+struct EasePicker: View {
+    let name: String
+    @Binding var ease: Motion.Ease
+    var body: some View {
+        Picker(name, selection: $ease) {
+            Text("Even").tag(Motion.Ease.linear)
+            Text("Slow down").tag(Motion.Ease.easeOut)
+            Text("Slow start and end").tag(Motion.Ease.easeInOut)
+        }
     }
 }
 
@@ -261,11 +290,7 @@ private struct AnimationSection: View {
         if !clip.keys.isEmpty {
             Divider()
             Text("\(clip.keys.count) keyframe\(clip.keys.count == 1 ? "" : "s")").fontWeight(.semibold)
-            Picker("Between them", selection: Binding(get: { clip.keys[0].ease }, set: { ease in editor.updateSelection("key-ease") { for k in $0.keys.indices { $0.keys[k].ease = ease } } })) {
-                Text("Even").tag(Motion.Ease.linear)
-                Text("Slow down").tag(Motion.Ease.easeOut)
-                Text("Slow start and end").tag(Motion.Ease.easeInOut)
-            }
+            EasePicker(name: "Between them", ease: Binding(get: { clip.keys[0].ease }, set: { ease in editor.updateSelection("key-ease") { for k in $0.keys.indices { $0.keys[k].ease = ease } } }))
             Text("Move the playhead, then drag the clip in the player or change its values. The diamond beside Transform adds and removes keyframes. A move above replaces them.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             Button("Remove All Keyframes") { let shown = editor.atPlayhead(clip); editor.edit { $0.update(clip.id) { $0 = shown; $0.keys = [] } } }
         } else if let motion = clip.motion {
@@ -285,11 +310,7 @@ private struct AnimationSection: View {
             ValueRow("Opacity", end(\.opacity), 0...1, reset: clip.opacity, units: Units(factor: 100), unit: "%")
             ValueRow("Seconds", end(\.seconds), 0...max(length, 0.1), reset: 0, units: Units(factor: 1), unit: "s")
             Text(motion.seconds == 0 ? "0 seconds means the whole clip." : "The clip rests at its end place after this.").foregroundStyle(Theme.dim)
-            Picker("Easing", selection: Binding(get: { motion.ease }, set: { ease in editor.updateSelection("ease") { $0.motion?.ease = ease } })) {
-                Text("Even").tag(Motion.Ease.linear)
-                Text("Slow down").tag(Motion.Ease.easeOut)
-                Text("Slow start and end").tag(Motion.Ease.easeInOut)
-            }
+            EasePicker(name: "Easing", ease: Binding(get: { motion.ease }, set: { ease in editor.updateSelection("ease") { $0.motion?.ease = ease } }))
             Text("The start is the clip's own place. Both boxes can be dragged in the player.").foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         Divider()

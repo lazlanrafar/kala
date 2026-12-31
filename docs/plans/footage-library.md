@@ -6,7 +6,7 @@ Mencari footage dengan kalimat biasa dan merapikannya dengan aman.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| epic | medium | planned | 2027-01-18 | 2027-03-12 |
+| epic | medium | in progress | 2027-01-18 | 2027-03-12 |
 
 ## Story
 
@@ -24,28 +24,28 @@ Mencari footage dengan kalimat biasa dan merapikannya dengan aman.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-01-26 | 2027-02-05 |
+| story | high | done | 2027-01-26 | 2027-02-05 |
 
-- [ ] Folder diindeks di latar belakang dan bisa dilanjutkan setelah berhenti
-- [ ] Indeks dan thumbnail disimpan di Mac
-- [ ] File asli tidak berubah
+- [x] Folder diindeks di latar belakang dan bisa dilanjutkan setelah berhenti
+- [x] Indeks dan thumbnail disimpan di Mac
+- [x] File asli tidak berubah
 
 ### [Footage Library] : Kotak pencarian dan alat pencarian agent
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-02-04 | 2027-02-12 |
+| story | high | done | 2027-02-04 | 2027-02-12 |
 
-- [ ] Hasil menunjuk rentang waktu dan bisa ditarik ke timeline
-- [ ] Agent memakai pencarian yang sama
+- [x] Hasil menunjuk rentang waktu dan bisa ditarik ke timeline
+- [x] Agent memakai pencarian yang sama
 
 ### [Footage Library] : Pengenalan external storage
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | high | planned | 2027-02-10 | 2027-02-18 |
+| story | high | in progress | 2027-02-10 | 2027-02-18 |
 
-- [ ] Pencarian jalan saat drive dilepas dan menyebut drive yang dibutuhkan
+- [x] Pencarian jalan saat drive dilepas dan menyebut drive yang dibutuhkan
 - [ ] Drive dikenali lagi setelah ganti nama, diuji pada exFAT dan APFS
 
 ### [Footage Library] : Penilaian ulang hasil berdasarkan emosi
@@ -61,18 +61,18 @@ Mencari footage dengan kalimat biasa dan merapikannya dengan aman.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | medium | planned | 2027-02-22 | 2027-03-01 |
+| story | medium | done | 2027-02-22 | 2027-03-01 |
 
-- [ ] Footage bisa dikelompokkan tanpa memindahkan file
-- [ ] Folder kartu kamera diperlakukan sebagai satu paket
+- [x] Footage bisa dikelompokkan tanpa memindahkan file
+- [x] Folder kartu kamera diperlakukan sebagai satu paket
 
 ### [Footage Library] : Pemindahan file lewat rencana yang disetujui
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | low | planned | 2027-03-01 | 2027-03-12 |
+| story | low | in progress | 2027-03-01 | 2027-03-12 |
 
-- [ ] Rencana menampilkan setiap perubahan sebelum dijalankan
+- [x] Rencana menampilkan setiap perubahan sebelum dijalankan
 - [ ] Antar drive: salin, cek checksum, lalu minta izin sebelum file lama masuk Trash
-- [ ] Perpindahan yang terputus bisa dilanjutkan atau dibatalkan
+- [x] Perpindahan yang terputus bisa dilanjutkan atau dibatalkan
 - [ ] Ada peringatan bahwa project di editor lain bisa kehilangan file

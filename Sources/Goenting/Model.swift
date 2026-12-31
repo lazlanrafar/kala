@@ -182,11 +182,20 @@ struct Key: Codable, Hashable {
     var ease = Motion.Ease.linear
 }
 
+/// The colour of a clip at one moment. Separate from `Key`, so that a grade on a moving clip still counts for all of it.
+struct ColorKey: Codable, Hashable {
+    var t: Double
+    var grade = ColorGrade()
+    var ease = Motion.Ease.linear
+}
+
 /// How a clip comes in from the one that ends where it starts. It lies half before and half after the cut and moves nothing.
 struct Transition: Codable, Hashable {
     enum Kind: String, Codable, CaseIterable { case dissolve, black, white, wipe, slide, push, whip, zoom, blur }
     var kind: Kind
     var seconds = 0.5
+    /// The sound of both clips crosses over too, with what lies past the cut in their files. Off, since that can be a word that was cut out.
+    var sound = false
 }
 
 /// What is cut off a picture, as shares of its width and height.
@@ -237,11 +246,15 @@ struct Clip: Codable, Identifiable, Hashable {
     var motion: Motion?
     /// In order of time. While there are any, they place the clip instead of its own values and `motion`.
     var keys: [Key] = []
+    /// In order of time. While there are any, they grade the clip instead of `grade`.
+    var colorKeys: [ColorKey] = []
     /// Words of a text clip appear one by one, evenly over this many seconds. 0 shows all at once.
     var wordsOver = 0.0
     /// Shows the frame at `sourceIn` for its whole length, without sound.
     var frozen = false
     var crop: Crop?
+    /// How round the corners of the picture are: 0 square, 1 half its short side, which makes a square a circle.
+    var corners = 0.0
     var transition: Transition?
     /// No picture of its own: its colour and effects apply to everything under it.
     var adjustment = false
@@ -476,7 +489,9 @@ struct Project: Codable, Hashable {
         let end = media(clip.mediaID).map { $0.kind == .image ? Int.max : max(1, frames($0) - clip.sourceIn) } ?? .max
         let source = min(clip.sourceLength, end)
         tracks[t].clips[c].speed = min(max(speed, 0.1), 10)
-        for k in tracks[t].clips[c].keys.indices { tracks[t].clips[c].keys[k].t *= clip.speed / tracks[t].clips[c].speed }
+        let change = clip.speed / tracks[t].clips[c].speed
+        for k in tracks[t].clips[c].keys.indices { tracks[t].clips[c].keys[k].t *= change }
+        for k in tracks[t].clips[c].colorKeys.indices { tracks[t].clips[c].colorKeys[k].t *= change }
         tracks[t].clips[c].duration = max(1, Int((Double(source) / tracks[t].clips[c].speed).rounded()))
         normalize()
     }
@@ -535,6 +550,15 @@ extension Effect {
         track = try c.read(.track, track)
         underGrade = try c.read(.underGrade, underGrade)
         held = try c.decodeIfPresent(Held.self, forKey: .held)
+    }
+}
+
+extension Transition {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(kind: try c.decode(Kind.self, forKey: .kind))
+        seconds = try c.read(.seconds, seconds)
+        sound = try c.read(.sound, sound)
     }
 }
 
@@ -598,9 +622,11 @@ extension Clip {
         audioOnly = try c.read(.audioOnly, audioOnly)
         motion = try c.decodeIfPresent(Motion.self, forKey: .motion)
         keys = try c.read(.keys, keys)
+        colorKeys = try c.read(.colorKeys, colorKeys)
         wordsOver = try c.read(.wordsOver, wordsOver)
         frozen = try c.read(.frozen, frozen)
         crop = try c.decodeIfPresent(Crop.self, forKey: .crop)
+        corners = try c.read(.corners, corners)
         transition = try c.decodeIfPresent(Transition.self, forKey: .transition)
         adjustment = try c.read(.adjustment, adjustment)
     }

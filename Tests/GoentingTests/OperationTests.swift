@@ -332,7 +332,7 @@ struct OperationTests {
         #expect(p.clip(ids[1])?.look == .mono && p.clip(ids[1])?.scale == 1 && p.clip(tune)?.look == Look.none)
         p.paste(.all, of: model, to: [ids[1], tune, words.id])
         #expect(p.clip(ids[1])?.scale == 2 && p.clip(ids[1])?.speed == 2 && p.clip(ids[1])?.duration == 50 && p.clip(ids[1])?.effects.count == 1)
-        #expect(p.clip(ids[1])?.effects[0].id != model.effects[0].id && p.clip(tune)?.volume == 0.5 && p.clip(tune)?.fadeOut == 40)
+        #expect(p.clip(ids[1])?.effects[0].id != model.effects[0].id && p.clip(tune)?.volume == 0.5 && p.clip(tune)?.duration == 20 && p.clip(tune)?.fadeOut == 20)
         #expect(p.clip(words.id)?.text == a)
         p.paste(.text, of: p.clip(words.id)!, to: [style.id, ids[2]])
         #expect(p.clip(style.id)?.text?.color == "#FF0000" && p.clip(style.id)?.text?.string == "two" && p.clip(ids[2])?.text == nil)

@@ -50,4 +50,21 @@ struct LiveAgentTests {
         print("LIVE \(Int(Date().timeIntervalSince(start))) s, \(clip.keys)")
         #expect(clip.keys.count >= 4 && at(0).x < -500 && abs(at(30).x) < 1 && at(89).x > 500 && at(89).scale > 1.8)
     }
+
+    @Test func splitsTheScreenAndGradesOverTime() async throws {
+        UserDefaults.standard.register(defaults: ["claudeConfigDir": ProcessInfo.processInfo.environment["GOENTING_AGENT"]!])
+        let editor = Editor(file: FileManager.default.temporaryDirectory.appending(path: "live-\(UUID().uuidString).json"))
+        let media = ["kiri", "kanan"].map { Media(url: URL(filePath: "/\($0).mov"), kind: .video, seconds: 20, width: 1920, height: 1080) }
+        let left = Clip(mediaID: media[0].id, duration: 120), right = Clip(mediaID: media[1].id, duration: 120)
+        editor.edit { $0.media = media; $0.tracks[0].clips = [left]; $0.tracks.insert(Track(kind: .video, clips: [right]), at: 0) }
+        let session = AgentSession(editor: editor), start = Date()
+        session.send("Jadikan dua clip ini split screen, sudutnya agak membulat, dan warna clip kiri berubah perlahan dari normal jadi hitam putih dari detik 1 sampai detik 3. Jangan lihat frame, filenya kosong.")
+        while editor.agent.status != .idle, Date().timeIntervalSince(start) < 60 { try await Task.sleep(for: .milliseconds(200)) }
+        session.stop()
+        for m in editor.agent.messages { print("LIVE \(m.role): \(m.text.replacing("\n", with: " "))") }
+        let a = editor.project.clip(left.id)!, b = editor.project.clip(right.id)!
+        print("LIVE \(Int(Date().timeIntervalSince(start))) s, \(a.colorKeys.map { ($0.t, $0.grade.saturation) })")
+        #expect(a.x == -480 && b.x == 480 && a.corners > 0 && b.corners > 0)
+        #expect(a.graded(at: 29, .r30).saturation == 1 && abs(a.graded(at: 60, .r30).saturation - 0.5) < 0.1 && a.graded(at: 100, .r30).saturation == 0)
+    }
 }
