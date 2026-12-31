@@ -232,7 +232,7 @@ private struct TransformBox: View {
 struct EdgeMark: View {
     let editor: Editor
     var body: some View {
-        if !editor.preview.isPlaying, editor.preview.problem == nil, editor.preview.edge == nil, let edge = editor.edgeFrame {
+        if !editor.preview.isPlaying, editor.preview.problem == nil, editor.preview.edge == nil, editor.preview.peeked == nil, let edge = editor.edgeFrame {
             Text(edge == .leading ? "First frame" : "Last frame").font(.system(size: 10)).foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.55), in: .rect(cornerRadius: 3)).padding(6)
         }

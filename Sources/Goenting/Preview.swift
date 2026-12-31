@@ -24,7 +24,7 @@ final class Preview {
     @ObservationIgnored private var seeks = 0
     @ObservationIgnored private var seeking = false
     /// The frame under the pointer, shown instead of the one at the playhead.
-    @ObservationIgnored private var peeked: Int?
+    private(set) var peeked: Int?
     @ObservationIgnored private var sound: [CMPersistentTrackID: VolumeCurve] = [:]
     @ObservationIgnored private var listening = false
     /// AVPlayer needs its time observer kept, and removed before the player goes away.
