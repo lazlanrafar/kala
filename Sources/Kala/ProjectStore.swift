@@ -13,6 +13,32 @@ struct ProjectCard: Identifiable, Hashable {
     var coverDate: Date?
     /// Why the file cannot be opened. nil when it is fine.
     var problem: String?
+    /// When the file last changed in any way. A rename keeps `edited`, but not this.
+    var stamp: Date?
+    /// `ExportLog.print`, once it was needed.
+    var print: String?
+    var frames = 0
+    /// The files that its clips play.
+    var media: Set<String> = []
+    /// Features that show in the file, by the id of `Feature`.
+    var features: Set<String> = []
+    // From here on filled in by `ProjectStore.look`.
+    var missing = 0
+    /// Some files are on a drive that is not connected.
+    var away = false
+    /// nil when that is not known.
+    var exported: ExportLog.State?
+    var versions = false
+    /// The frame at which it was left.
+    var left = 0
+    var state: WorkState {
+        if problem != nil { return WorkState(kind: .bad, text: "Cannot be read") }
+        if missing > 0 { return WorkState(kind: .warn, text: missing == 1 ? "1 file missing" : "\(missing) files missing") }
+        if away { return .away }
+        if frames == 0 { return WorkState(text: "Empty") }
+        return switch exported { case nil: WorkState(text: ""); case .never: WorkState(text: "Not exported"); case .changed: WorkState(text: "Changed since export"); case .done: WorkState(kind: .good, text: "Exported") }
+    }
+    var lengthText: String { Duration.seconds(seconds.rounded()).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)) }
     var id: URL { file }
     var cover: URL { ProjectStore.cover(file) }
 }
@@ -57,21 +83,32 @@ struct ProjectStore {
     /// Only the fields a card needs.
     private struct Head: Decodable {
         struct Track: Decodable { var clips: [Clip] }
-        struct Clip: Decodable { var start, duration: Int }
+        struct Clip: Decodable { var start, duration: Int; var mediaID: String?; var cleanVoice, denoise: Double?; var smooth, caption: Bool? }
+        struct Media: Decodable { var id: String; var url: URL; var reversed: Reversed? }
         var name: String
         var rate: FrameRate?
         var tracks: [Track]
+        var media: [Media]?
     }
 
-    /// Reads every file, so call it off the main thread.
-    func list() throws -> [ProjectCard] {
+    /// Reads every file that is not in `known` as it is now, so call it off the main thread.
+    func list(_ known: [ProjectCard] = []) throws -> [ProjectCard] {
         guard files.fileExists(atPath: folder.path) else { return [] }
-        return try files.contentsOfDirectory(atPath: folder.path)
-            .filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.map { card(folder.appending(path: $0)) }
+        let known = Dictionary(known.map { ($0.file.path, $0) }, uniquingKeysWith: { a, _ in a })
+        return try files.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.map { name in
+            let file = folder.appending(path: name)
+            guard var card = known[file.path], card.stamp != nil, card.stamp == stamp(file) else { return card(file) }
+            card.coverDate = date(card.cover)
+            return card
+        }
     }
+
+    private func stamp(_ file: URL) -> Date? { try? URL(filePath: file.path).resourceValues(forKeys: [.attributeModificationDateKey]).attributeModificationDate }
 
     func card(_ file: URL) -> ProjectCard {
         var card = ProjectCard(file: file, name: file.deletingPathExtension().lastPathComponent)
+        // Before the content is read: a change right after that must show the next time.
+        card.stamp = stamp(file)
         // A fresh URL: values cached on an old one would hide a later edit.
         let values = try? URL(filePath: file.path).resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         card.edited = values?.contentModificationDate ?? .distantPast
@@ -80,11 +117,39 @@ struct ProjectStore {
         do {
             let head = try JSONDecoder().decode(Head.self, from: Data(contentsOf: file))
             card.name = head.name
-            card.seconds = Double(head.tracks.flatMap(\.clips).map { $0.start + $0.duration }.max() ?? 0) / (head.rate ?? .r30).fps
+            let clips = head.tracks.flatMap(\.clips), used = Set(clips.compactMap(\.mediaID)), media = (head.media ?? []).filter { used.contains($0.id) }
+            card.frames = clips.map { $0.start + $0.duration }.max() ?? 0
+            card.seconds = Double(card.frames) / (head.rate ?? .r30).fps
+            card.media = Set(media.map(\.url.path))
+            for (feature, on) in [("voice", clips.contains { $0.cleanVoice != nil }), ("noise", clips.contains { $0.denoise != nil }), ("slow", clips.contains { $0.smooth == true }),
+                                  ("captions", clips.contains { $0.caption == true }), ("reverse", media.contains { $0.reversed != nil })] where on { card.features.insert(feature) }
         } catch {
             card.problem = "This project file cannot be read"
         }
         return card
+    }
+
+    var exports: ExportLog { ExportLog(folder: folder) }
+
+    /// Adds what a project file does not tell itself: missing files, exports and older versions.
+    func look(_ cards: [ProjectCard], _ drives: Drives = .now()) -> [ProjectCard] {
+        let book = try? exports.book(), left = Editor.left()
+        var known: [String: Drives.Found] = [:]
+        return cards.map { card in
+            var card = card
+            (card.missing, card.away) = (0, false)
+            for path in card.media {
+                let found = known[path] ?? drives.look(path)
+                known[path] = found
+                if found == .missing { card.missing += 1 } else if found == .away { card.away = true }
+            }
+            card.exported = book.flatMap { $0.state(&card) }
+            let versions = (try? files.contentsOfDirectory(atPath: Version.folder(card.file).path)) ?? []
+            card.versions = !versions.isEmpty
+            card.left = left[card.file.path] ?? 0
+            if versions.contains(where: { $0.contains("-agent") }) { card.features.insert("agent") }
+            return card
+        }
     }
 
     /// The whole project. Check with this before `Editor.open`, which moves a broken file aside.
@@ -135,6 +200,15 @@ struct ProjectStore {
     func delete(_ file: URL) throws {
         try trash(file)
         if files.fileExists(atPath: Self.cover(file).path) { try? trash(Self.cover(file)) }
+        try? exports.forget(file)
+    }
+
+    /// Puts an older version in the place of a project that is not open. What was there becomes a version itself.
+    func restore(_ version: Version, _ file: URL) throws {
+        var old = try read(version.url)
+        old.agentPictures = try read(file).agentPictures
+        try Version.keep(Data(contentsOf: file), of: file)
+        try JSONEncoder().encode(old).write(to: file, options: .atomic)
     }
 
     /// Moves the single project of version 0.1 into the list. If that fails, the old file stays where it is.
@@ -197,7 +271,8 @@ struct ProjectStore {
         guard cut.missing.isEmpty else { return false }
         let generator = AVAssetImageGenerator(asset: cut.composition)
         generator.videoComposition = cut.visuals(project).0
-        generator.maximumSize = CGSize(width: 480, height: 480)
+        // Enough for the large card of Home.
+        generator.maximumSize = CGSize(width: 960, height: 960)
         (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (.zero, .zero)
         // Many videos fade in from black, so the first frame says little.
         var best: (image: CGImage, light: Double)?

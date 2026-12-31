@@ -37,7 +37,7 @@ final class Intake {
             let store = try footage.open(), middle = "(SELECT m.id FROM moment m JOIN picture p ON p.moment = m.id JOIN file g ON g.id = m.file WHERE m.file = f.id ORDER BY abs(m.at - g.seconds / 2) LIMIT 1)"
             var flaws: [Int: [Flaw]] = [:], new: [Item] = [], bad: [Item] = []
             // A decision counts for every file with the same hash.
-            func undecided(_ table: String) -> String { "NOT EXISTS (SELECT 1 FROM \(table) t JOIN file c ON c.id = t.file WHERE t.name = s.name COLLATE NOCASE AND (c.id = f.id OR c.hash = f.hash))" }
+            let undecided = FootageStore.undecided
             try store.rows("SELECT x.kind, o.path, \(middle), \(FootageStore.fields) FROM flaw x JOIN file f ON f.id = x.file LEFT JOIN file o ON o.id = x.other WHERE f.gone = 0 ORDER BY f.taken DESC, f.id") { r in
                 let file = FootageStore.file(r, 3), flaw = Flaw(kind: Flaw.Kind(rawValue: r.text(0)!) ?? .twin, other: r.text(1).map { ($0 as NSString).lastPathComponent })
                 flaws[file.id, default: []].append(flaw)

@@ -560,6 +560,11 @@ final class Editor {
         set { UserDefaults.standard.set(Array(newValue.prefix(100)), forKey: "places") }
     }
 
+    /// The frames at which projects were left, by the path of their file.
+    nonisolated static func left() -> [String: Int] {
+        Dictionary((UserDefaults.standard.array(forKey: "places") as? [[String: Any]] ?? []).compactMap { place in (place["file"] as? String).flatMap { file in (place["frame"] as? Int).map { (file, $0) } } }, uniquingKeysWith: { new, _ in new })
+    }
+
     private func leave() {
         guard let file else { return }
         places = [["file": file.path, "frame": preview.frame, "zoom": zoom, "folded": folded.map(\.rawValue)]] + places.filter { $0["file"] as? String != file.path }

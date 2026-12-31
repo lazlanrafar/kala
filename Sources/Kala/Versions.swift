@@ -43,13 +43,15 @@ struct Version: Identifiable, Hashable {
     }
 }
 
-/// Opened from the "Auto saved" text in the top bar.
+/// Opened from the "Auto saved" text in the top bar, and from the menu of a project.
 struct VersionList: View {
-    let editor: Editor
+    let file: URL?
+    var about = "Restoring can be undone."
+    let restore: (Version) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let versions = editor.file.map(Version.all) ?? []
+        let versions = file.map(Version.all) ?? []
         VStack(alignment: .leading, spacing: 8) {
             Text("Earlier versions").font(.headline)
             if versions.isEmpty { Text("None yet. The app keeps one every 10 minutes and before each agent request.").foregroundStyle(.secondary) }
@@ -59,14 +61,18 @@ struct VersionList: View {
                         Text(version.date.formatted(date: .abbreviated, time: .shortened)).monospacedDigit()
                         if version.agent { Text("before an agent request").foregroundStyle(.secondary) }
                         Spacer()
-                        Button("Restore") { editor.restore(version); dismiss() }
+                        Button("Restore") { restore(version); dismiss() }
                     }
                     .padding(.vertical, 2)
                 }
             }
             .frame(maxHeight: 260)
-            Text("Restoring can be undone.").font(.caption).foregroundStyle(.secondary)
+            Text(about).font(.caption).foregroundStyle(.secondary)
         }
         .padding(16).frame(width: 380)
     }
+}
+
+extension VersionList {
+    init(editor: Editor) { self.init(file: editor.file, restore: editor.restore) }
 }

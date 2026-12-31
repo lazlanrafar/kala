@@ -10,6 +10,7 @@ struct WorkState: Hashable {
     enum Kind { case plain, good, warn, bad }
     var kind = Kind.plain
     let text: String
+    static let away = WorkState(kind: .warn, text: "Drive not connected")
     var icon: String? { switch kind { case .plain: nil; case .good: "checkmark"; case .warn, .bad: "exclamationmark.triangle" } }
     var color: Color { switch kind { case .plain: Theme.dim; case .good: Theme.good; case .warn: Theme.warn; case .bad: Theme.bad } }
 }
@@ -31,6 +32,8 @@ struct WorkCard<Actions: View>: View {
     var asList = false
     /// Fills the height it is given.
     var large = false
+    /// Size of the name.
+    var title = 13.0
     var selected = false
     let open: () -> Void
     @ViewBuilder let menu: Actions
@@ -41,7 +44,7 @@ struct WorkCard<Actions: View>: View {
             if asList { row } else {
                 VStack(alignment: .leading, spacing: 7) {
                     Button(action: open) {
-                        cover.aspectRatio(large ? nil : 1.6, contentMode: .fit).frame(maxHeight: large ? .infinity : nil)
+                        Group { if large { cover } else { cover.aspectRatio(1.6, contentMode: .fit) } }
                             .overlay(alignment: .topLeading) { if marked { tag { Label(part.rawValue, systemImage: part.icon).labelStyle(TagLabel()) } } }
                             .overlay(alignment: .bottomTrailing) { if let length { tag { Text(length).monospacedDigit() } } }
                             .overlay(alignment: .bottom) { if large, let played { progress(played) } }
@@ -49,17 +52,22 @@ struct WorkCard<Actions: View>: View {
                             .overlay { if hovering || selected { RoundedRectangle(cornerRadius: Theme.rPicture).strokeBorder(Theme.accent, lineWidth: 2) } }
                             .contentShape(.rect)
                     }
-                    .buttonStyle(.pointing)
+                    .buttonStyle(.pointing).accessibilityLabel("Open \(name)")
                     .overlay(alignment: .topTrailing) { more.padding(6).opacity(hovering ? 1 : 0) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(name).font(.system(size: large ? 17 : 13, weight: .semibold)).lineLimit(1)
-                        HStack(spacing: 6) { stateText; if !state.text.isEmpty { Text("·") }; Text(when).layoutPriority(1) }.font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+                        Text(name).font(.system(size: title, weight: .semibold)).lineLimit(1)
+                        // On a narrow card the state says more than the time.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { stateText; if !state.text.isEmpty, !when.isEmpty { Text("·") }; Text(when) }
+                            if state.text.isEmpty { Text(when) } else { stateText }
+                        }
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
                     }
                 }
             }
         }
-        .onHover { hovering = $0 }.help(name)
-        .accessibilityElement(children: .contain).accessibilityLabel("\(name), \(part.rawValue), \(state.text), \(when)")
+        .onHover { hovering = $0 }.help([name, when].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .accessibilityElement(children: .contain).accessibilityLabel([name, part.rawValue, state.text, when].filter { !$0.isEmpty }.joined(separator: ", "))
         .contextMenu { menu }
     }
 
@@ -103,7 +111,8 @@ struct WorkCard<Actions: View>: View {
     }
     @ViewBuilder private func cell(_ i: Int) -> some View { if pictures.indices.contains(i) { picture(i) } else { Theme.control } }
     @ViewBuilder private func picture(_ i: Int) -> some View {
-        if pictures.indices.contains(i), let image = pictures[i] { Image(nsImage: image).resizable().scaledToFill() } else { Theme.control.overlay { Image(systemName: part.icon).font(.title3).foregroundStyle(Theme.dim) } }
+        // Over a ground that takes the size: a picture that fills reports its own, and would stand off its middle.
+        Theme.control.overlay { if pictures.indices.contains(i), let image = pictures[i] { Image(nsImage: image).resizable().scaledToFill() } else { Image(systemName: part.icon).font(.title3).foregroundStyle(Theme.dim) } }.clipped()
     }
 
     private func tag(@ViewBuilder _ content: () -> some View) -> some View {
@@ -123,7 +132,7 @@ private struct TagLabel: LabelStyle {
 }
 
 extension Date {
-    /// "2 hours ago", "Yesterday", "Monday" or "24 Dec".
+    /// "2 hours ago", "Yesterday", "Monday" or "24 Dec", with the year when it was long ago.
     func ago(_ now: Date = .now) -> String {
         let calendar = Calendar.current, minutes = Int(now.timeIntervalSince(self) / 60)
         if minutes < 1 { return "Just now" }
@@ -132,6 +141,6 @@ extension Date {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: self), to: calendar.startOfDay(for: now)).day ?? 0
         if days == 1 { return "Yesterday" }
         if (2..<7).contains(days) { return formatted(.dateTime.weekday(.wide)) }
-        return calendar.component(.year, from: self) == calendar.component(.year, from: now) ? formatted(.dateTime.day().month(.abbreviated)) : formatted(.dateTime.day().month(.abbreviated).year())
+        return days < 300 ? formatted(.dateTime.day().month(.abbreviated)) : formatted(.dateTime.day().month(.abbreviated).year())
     }
 }

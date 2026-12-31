@@ -88,11 +88,16 @@ final class PhotoDesk {
         recent = store.recent()
     }
 
-    func choose() {
+    func choose() { ask() }
+    /// false when the user cancels.
+    @discardableResult
+    func ask() -> Bool {
         let panel = NSOpenPanel()
         (panel.canChooseFiles, panel.canChooseDirectories, panel.prompt) = (false, true, "Open")
         panel.message = "Choose a folder with photos. Kala only reads them: ratings and edits are kept in the app."
-        if panel.runModal() == .OK, let url = panel.url { open(url) }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        open(url)
+        return true
     }
 
     /// Takes a folder, or a photo: then its folder opens with that photo selected.
@@ -106,6 +111,7 @@ final class PhotoDesk {
     /// Back to the start page.
     func close() {
         guard saveNow() else { return }
+        note()
         reading?.cancel()
         large = false
         (folder, photos, records, selection, current, loading, missing) = (nil, [], [:], [], nil, false, false)
@@ -144,8 +150,27 @@ final class PhotoDesk {
             if let current, selection.isEmpty { selection = [current.url] }
             if current == nil { large = false }
             store.remember(url)
-            recent = store.recent()
+            note()
             await adopt()
+        }
+    }
+
+    /// The edits that the small pictures for Home show.
+    @ObservationIgnored private var carded: [Photo: PhotoEdit] = [:]
+    /// Keeps the card of the folder on Home up to date.
+    private func note() {
+        guard let folder, !missing, !loading else { return }
+        let cover = store.note(folder, photos, records)
+        recent = store.recent()
+        for photo in cover {
+            let record = records[photo.url], edit = record?.edit ?? PhotoEdit(), file = store.small(photo.url.path)
+            guard carded[photo] != edit else { continue }
+            carded[photo] = edit
+            Task.detached(priority: .utility) {
+                guard let image = try? await PhotoThumbs.shared.image(photo, record), let data = FootageIndexer.jpeg(image, CGFloat(PhotoThumbs.size), 0.8) else { return }
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: file, options: .atomic)
+            }
         }
     }
 
@@ -351,6 +376,7 @@ final class PhotoDesk {
                 alert = "The ratings and edits could not be saved. \(error.localizedDescription)"
             }
         }
+        if fine { note() }
         return fine
     }
 

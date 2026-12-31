@@ -1,13 +1,22 @@
 import SwiftUI
 
-/// The state of the home page.
+/// The state of Home and of the list of projects. Lives on while a project is open.
 @MainActor @Observable
 final class Home {
     @ObservationIgnored let store: ProjectStore
     /// Where version 0.1 kept its only project.
     @ObservationIgnored private let old: URL
+    @ObservationIgnored private let root: URL
     @ObservationIgnored private var covers: Task<Void, Never>?
+    /// Opened once there is an index, for Home alone: what it asks must not wait for a search.
+    @ObservationIgnored private var index: FootageStore?
+    @ObservationIgnored private let images = NSCache<NSString, NSImage>()
     private(set) var cards: [ProjectCard]?
+    /// Work of all parts, without what was taken off Home. nil until it was read once.
+    private(set) var works: [Work]?
+    private(set) var glimpse = FootageStore.Glimpse()
+    /// Ids of features that were used, as far as the files tell.
+    private(set) var used: Set<String> = []
     /// Kept here: the page goes away while a project is open.
     var module = Module.home
     /// The search over all of Kala is open.
@@ -15,36 +24,133 @@ final class Home {
     /// The feature whose card is open.
     var shown: Feature?
     var alert: String?
+    // Questions about projects, asked by the window for every page.
+    var deleting: [ProjectCard] = []
+    var renaming: ProjectCard?
+    var restoring: ProjectCard?
+    /// What was taken off Home last, to bring it back.
+    var removed: Work?
 
     init(root: URL) {
+        self.root = root
         store = ProjectStore(folder: root.appending(path: "projects"))
         old = root.appending(path: "project.json")
+        images.countLimit = 60
     }
 
     /// Reads the list again, then redraws covers that are out of date, one at a time.
     func reload() async {
         covers?.cancel()
-        let store = store, old = old
-        let (list, problem) = await Task.detached { () -> ([ProjectCard]?, String?) in
-            var problem: String?
-            do { try store.adopt(old) } catch { problem = "The project from the first version could not be moved. It is still at \(old.path). \(error.localizedDescription)" }
-            do { return (try store.list(), problem) } catch { return (nil, "The projects could not be listed. \(error.localizedDescription)") }
+        let (store, old, root, known, cards) = (store, old, root, index, self.cards ?? [])
+        // While footage is read, there is nothing to continue.
+        let reading = Footage.shared.now != nil
+        let new = await Task.detached { () -> Reading in
+            var new = Reading(index: known)
+            do { try store.adopt(old) } catch { new.problem = "The project from the first version could not be moved. It is still at \(old.path). \(error.localizedDescription)" }
+            let drives = Drives.now()
+            do { new.cards = store.look(try store.list(cards), drives) } catch { new.problem = "The projects could not be listed. \(error.localizedDescription)" }
+            let photos = PhotoStore(root: root.appending(path: "photos")), file = root.appending(path: "footage/index.sqlite")
+            new.photos = photos.recent().map { Work($0, photos, drives) }
+            // Archive tells itself what is wrong with its index.
+            if new.index == nil, FileManager.default.fileExists(atPath: file.path) { new.index = try? FootageStore(file) }
+            new.glimpse = (try? new.index?.glimpse(Volume.connected())) ?? new.glimpse
+            if FileManager.default.fileExists(atPath: root.appending(path: "footage/tidied.json").path) { new.glimpse.features.insert("tidy") }
+            return new
         }.value
-        cards = list ?? cards ?? []
-        if let problem { alert = problem }
-        let found = cards ?? []
+        index = new.index
+        let found = new.cards ?? cards
+        if self.cards != found { self.cards = found }
+        glimpse = new.glimpse
+        if reading { glimpse.waiting = 0 }
+        used = found.reduce(into: glimpse.features) { $0.formUnion($1.features) }
+        // A project without a clip is not work yet. One that cannot be read may hold some.
+        all = found.filter { $0.frames > 0 || $0.problem != nil }.map(Work.init) + new.photos + glimpse.works
+        if let problem = new.problem { alert = problem }
         covers = Task { [weak self] in
             for card in found where !Task.isCancelled {
-                let new = await Task.detached(priority: .utility) { (try? await store.refreshCover(card)) == true ? store.card(card.file) : nil }.value
-                if let new, let self, let i = self.cards?.firstIndex(where: { $0.file == card.file }) { self.cards![i] = new }
+                let date = await Task.detached(priority: .utility) { (try? await store.refreshCover(card)) == true ? .some(store.date(card.cover)) : Date??.none }.value
+                if let date, let self, let i = self.cards?.firstIndex(where: { $0.file == card.file }) {
+                    self.cards![i].coverDate = date
+                    if let j = self.all.firstIndex(where: { $0.place == .project(card) }) { self.all[j] = Work(self.cards![i]) }
+                }
             }
         }
     }
+    private struct Reading { var index: FootageStore?; var cards: [ProjectCard]?; var photos: [Work] = []; var glimpse = FootageStore.Glimpse(); var problem: String? }
 
     /// Runs a change to the files, shows what went wrong, and reads the list again.
     func change(_ work: @escaping (ProjectStore) throws -> Void) {
         do { try work(store) } catch { alert = error.localizedDescription }
         Task { await reload() }
+    }
+
+    // MARK: Work
+
+    private var all: [Work] = [] { didSet { sift() } }
+    private func sift() {
+        let hidden = hidden, new = all.filter { hidden[$0.id].map { [date = $0.date] in date ?? .distantPast > $0 } ?? true }
+        if works != new { works = new }
+    }
+
+    /// What was taken off Home, with the date the work had then: it comes back when it is worked on again.
+    private var hidden: [String: Date] {
+        get { (try? JSONDecoder().decode([String: Date].self, from: Data(contentsOf: root.appending(path: "home.json")))) ?? [:] }
+        set {
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            do { try JSONEncoder().encode(newValue).write(to: root.appending(path: "home.json"), options: .atomic) } catch { alert = error.localizedDescription }
+        }
+    }
+
+    func remove(_ work: Work) {
+        hidden[work.id] = work.date ?? .distantPast
+        removed = work
+        sift()
+    }
+
+    func bringBack() {
+        guard let work = removed else { return }
+        hidden[work.id] = nil
+        removed = nil
+        sift()
+    }
+
+    /// Opens a piece of work in its own place.
+    func open(_ work: Work, _ app: AppActions?) {
+        switch work.place {
+        case .project(let card): open(card, app)
+        case .folder(let folder):
+            // It may be open already, with things to undo.
+            if PhotoDesk.shared.folder?.path != folder.path { PhotoDesk.shared.open(folder) }
+            app?.go(.photo)
+        case .kept: archive(FootageFilter(kept: true), app)
+        case .collection(let filter): archive(filter, app)
+        case .footage(let folder, _): archive(FootageFilter(folder: folder), app)
+        }
+    }
+    private func archive(_ filter: FootageFilter, _ app: AppActions?) {
+        Footage.shared.show(filter)
+        app?.go(.archive)
+    }
+
+    func open(_ card: ProjectCard, _ app: AppActions?) {
+        do {
+            _ = try store.read(card.file)
+            app?.open(card.file)
+        } catch {
+            alert = "\"\(card.name)\" cannot be read, so it was not opened or changed. The file is at \(card.file.path)."
+        }
+    }
+
+    // MARK: Pictures
+
+    /// Those that were shown a moment ago, so that a page that comes back does not flicker.
+    func ready(_ picture: Work.Picture, _ size: Int) -> NSImage? { images.object(forKey: "\(picture) \(size)" as NSString) }
+    func image(_ picture: Work.Picture, _ size: Int) async -> NSImage? {
+        if let image = ready(picture, size) { return image }
+        let index = index
+        guard let image = await Task.detached(operation: { Work.image(picture, size, index) }).value else { return nil }
+        images.setObject(image, forKey: "\(picture) \(size)" as NSString)
+        return image
     }
 }
 
@@ -65,21 +171,12 @@ enum Module: String, CaseIterable {
 }
 
 struct HomeView: View {
-    let home: Home
+    @Bindable var home: Home
     /// An export goes on when its project is closed.
     var exporter: Exporter?
-    @Environment(\.app) private var app
-    @AppStorage("homeSort") private var sort = ProjectSort.edited
-    @AppStorage("homeList") private var asList = false
-    @State private var search = ""
-    @State private var selection: Set<URL> = []
-    @State private var deleting: [ProjectCard] = []
-    @State private var renaming: ProjectCard?
     @State private var newName = ""
-    @FocusState private var focus: URL?
 
     var body: some View {
-        let shown = sort.arrange(home.cards ?? [], search: search)
         VStack(spacing: 0) {
             topBar
             HStack(spacing: 0) {
@@ -87,13 +184,7 @@ struct HomeView: View {
                 Group {
                     switch home.module {
                     case .home: HomePage(home: home)
-                    case .studio:
-                        VStack(alignment: .leading, spacing: 24) {
-                            createButton
-                            bar(shown)
-                            content(shown)
-                        }
-                        .padding([.horizontal, .top], 24)
+                    case .studio: StudioHome(home: home)
                     case .photo: PhotoHome()
                     case .archive: ArchiveHome()
                     case .ai: AIHome()
@@ -110,20 +201,29 @@ struct HomeView: View {
         .font(.system(size: 13))
         .tint(Theme.accent)
         .ignoresSafeArea()
-        .task { await home.reload() }
-        .onChange(of: home.cards) { selection.formIntersection((home.cards ?? []).map(\.file)) }
-        .confirmationDialog(deleting.count == 1 ? "Move \"\(deleting[0].name)\" to the Trash?" : "Move \(deleting.count) projects to the Trash?",
-                            isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })) {
+        // Again whenever a page comes up that shows the list, for work in the other parts changes it.
+        .task(id: home.module) { if home.cards == nil || [.home, .studio].contains(home.module) { await home.reload() } }
+        .onChange(of: exporter?.target) { if exporter?.target == nil { Task { await home.reload() } } }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in Task { await home.reload() } }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in Task { await home.reload() } }
+        .confirmationDialog(home.deleting.count == 1 ? "Move \"\(home.deleting[0].name)\" to the Trash?" : "Move \(home.deleting.count) projects to the Trash?",
+                            isPresented: Binding(get: { !home.deleting.isEmpty }, set: { if !$0 { home.deleting = [] } })) {
             Button("Move to Trash", role: .destructive) {
-                let files = deleting.map(\.file)
+                let files = home.deleting.map(\.file)
                 home.change { store in try files.forEach(store.delete) }
-                selection = []
             }
         } message: { Text("Only the project is deleted. Your source videos, photos and audio are not touched.") }
-        .alert("Rename project", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { card in
+        .alert("Rename project", isPresented: Binding(get: { home.renaming != nil }, set: { if !$0 { home.renaming = nil } }), presenting: home.renaming) { card in
             TextField("Name", text: $newName)
             Button("Rename") { home.change { [newName] in try $0.rename(card.file, to: newName) } }
             Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: home.renaming) { if let card = home.renaming { newName = card.name } }
+        .sheet(item: $home.restoring) { card in
+            VStack(alignment: .trailing, spacing: 0) {
+                VersionList(file: card.file, about: "The project of now is kept as a version too.") { version in home.change { try $0.restore(version, card.file) } }
+                Button("Close") { home.restoring = nil }.buttonStyle(.quiet).keyboardShortcut(.cancelAction).padding([.horizontal, .bottom], 16)
+            }
         }
         .alert("Kala", isPresented: Binding(get: { home.alert != nil }, set: { if !$0 { home.alert = nil } })) {
             Button("OK") {}
@@ -164,211 +264,6 @@ struct HomeView: View {
     }
 
     private func item(_ module: Module) -> some View { SideItem(module: module, current: home.module == module) { home.module = module } }
-
-    private var createButton: some View {
-        Button { app?.create() } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "plus").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
-                    .frame(width: 26, height: 26).background(.white, in: .rect(cornerRadius: 6))
-                Text("Create project").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            }
-            .frame(maxWidth: .infinity).frame(height: 104)
-            .background(LinearGradient(colors: [0x0E8C96, 0x3D2A78, 0x15152E, 0x2B3FA8].map(Theme.color), startPoint: .bottomLeading, endPoint: .topTrailing))
-            .clipShape(.rect(cornerRadius: 10))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.pointing)
-    }
-
-    private func bar(_ shown: [ProjectCard]) -> some View {
-        HStack(spacing: 10) {
-            if selection.isEmpty {
-                Text("Projects (\(shown.count))").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                TextField("Search projects", text: $search).textFieldStyle(.plain).padding(.horizontal, 10).frame(width: 200, height: 28)
-                    .background(Theme.control, in: .rect(cornerRadius: 5))
-                Picker("Sort by", selection: $sort) { ForEach(ProjectSort.allCases, id: \.self) { Text($0.rawValue) } }
-                    .labelsHidden().fixedSize().help("Sort by")
-                Picker("View", selection: $asList) {
-                    Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(false)
-                    Image(systemName: "list.bullet").accessibilityLabel("List").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-            } else {
-                Text("\(selection.count) selected").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Button("Cancel") { selection = [] }.keyboardShortcut(.cancelAction)
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = shown.filter { selection.contains($0.file) } }
-            }
-        }
-        .frame(height: 30)
-    }
-
-    @ViewBuilder private func content(_ shown: [ProjectCard]) -> some View {
-        if home.cards == nil {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if shown.isEmpty {
-            VStack(spacing: 14) {
-                Image(systemName: search.isEmpty ? "timeline.selection" : "magnifyingglass").font(.system(size: 40, weight: .light))
-                Text(search.isEmpty ? "Projects are saved automatically. Start with your first video." : "No projects match \"\(search)\"")
-            }
-            .foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                if asList {
-                    LazyVStack(spacing: 4) { ForEach(shown) { item($0, shown) } }.padding(3)
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 178, maximum: 230), spacing: 18)], alignment: .leading, spacing: 22) {
-                        ForEach(shown) { item($0, shown) }
-                    }
-                    .padding(3)
-                }
-            }
-            .contentMargins(.bottom, 24)
-        }
-    }
-
-    private func item(_ card: ProjectCard, _ shown: [ProjectCard]) -> some View {
-        ProjectItem(card: card, asList: asList, selected: selection.contains(card.file), selecting: !selection.isEmpty,
-                    toggle: { selection.formSymmetricDifference([card.file]) }, menu: menu(card, shown))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(focus == card.file ? Theme.accent : .clear, lineWidth: 2) }
-            .contentShape(.rect)
-            .pointerStyle(.link)
-            .onTapGesture {
-                if NSEvent.modifierFlags.contains(.command) || !selection.isEmpty { selection.formSymmetricDifference([card.file]) } else { tryOpen(card) }
-            }
-            .contextMenu { menu(card, shown) }
-            .focusable()
-            .focusEffectDisabled()
-            .focused($focus, equals: card.file)
-            .onKeyPress(.return) { tryOpen(card); return .handled }
-            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-                guard let i = shown.firstIndex(of: card) else { return .ignored }
-                let next = i + (press.key == .rightArrow ? 1 : -1)
-                if shown.indices.contains(next) { focus = shown[next].file }
-                return .handled
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(card.name), \(card.problem ?? "\(card.lengthText), last edited \(card.dayText), \(card.sizeText)")")
-            .accessibilityAddTraits(selection.contains(card.file) ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { tryOpen(card) }
-            .accessibilityActions { menu(card, shown) }
-    }
-
-    @ViewBuilder private func menu(_ card: ProjectCard, _ shown: [ProjectCard]) -> some View {
-        Button("Open") { tryOpen(card) }.disabled(card.problem != nil)
-        Button("Rename…") { newName = card.name; renaming = card }.disabled(card.problem != nil)
-        Button("Duplicate") { home.change { try $0.duplicate(card.file) } }.disabled(card.problem != nil)
-        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([card.file]) }
-        Button(selection.contains(card.file) ? "Deselect" : "Select") { selection.formSymmetricDifference([card.file]) }
-        Divider()
-        Button("Delete…", role: .destructive) {
-            deleting = selection.contains(card.file) ? shown.filter { selection.contains($0.file) } : [card]
-        }
-    }
-
-    private func tryOpen(_ card: ProjectCard) {
-        do {
-            _ = try home.store.read(card.file)
-            app?.open(card.file)
-        } catch {
-            home.alert = "\"\(card.name)\" cannot be read, so it was not opened or changed. The file is at \(card.file.path)."
-        }
-    }
-}
-
-private struct ProjectItem<Actions: View>: View {
-    let card: ProjectCard
-    let asList: Bool
-    let selected: Bool
-    let selecting: Bool
-    let toggle: () -> Void
-    let menu: Actions
-    @State private var image: NSImage?
-    @State private var hovering = false
-
-    var body: some View {
-        Group {
-            if asList {
-                HStack(spacing: 14) {
-                    checkbox.opacity(hovering || selecting ? 1 : 0)
-                    cover.frame(width: 80, height: 50).clipShape(.rect(cornerRadius: 4))
-                    title.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(card.problem == nil ? card.lengthText : "").frame(width: 70, alignment: .trailing)
-                    Text(card.dayText).frame(width: 150, alignment: .trailing)
-                    Text(card.sizeText).frame(width: 70, alignment: .trailing)
-                    more
-                }
-                .foregroundStyle(Theme.dim).monospacedDigit()
-                .padding(.horizontal, 10).frame(height: 62)
-                .background(selected || hovering ? Theme.control : Theme.header, in: .rect(cornerRadius: 8))
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    cover.aspectRatio(1.6, contentMode: .fit)
-                        .overlay(alignment: .bottomTrailing) {
-                            if card.problem == nil {
-                                Text(card.lengthText).font(.system(size: 11)).monospacedDigit().padding(.horizontal, 5).padding(.vertical, 2)
-                                    .background(.black.opacity(0.6), in: .rect(cornerRadius: 3)).padding(6)
-                            }
-                        }
-                        .overlay(alignment: .topLeading) { checkbox.padding(6).opacity(hovering || selecting ? 1 : 0) }
-                        .overlay(alignment: .topTrailing) { more.padding(4).opacity(hovering ? 1 : 0) }
-                        .clipShape(.rect(cornerRadius: 6))
-                    title
-                    Text("\(card.dayText)  ·  \(card.sizeText)").font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
-                }
-                .padding(6)
-                .background(selected ? Theme.control : .clear, in: .rect(cornerRadius: 8))
-            }
-        }
-        .onHover { hovering = $0 }
-        .help(card.name)
-        .task(id: card.coverDate) {
-            let cover = card.cover
-            image = card.coverDate == nil ? nil : await Task.detached { NSImage(contentsOf: cover) }.value
-        }
-    }
-
-    private var title: some View {
-        Text(card.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
-    }
-
-    private var cover: some View {
-        Theme.control.overlay {
-            if card.problem != nil {
-                VStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.title3).foregroundStyle(.yellow)
-                    if !asList { Text(card.problem!).font(.system(size: 11)).multilineTextAlignment(.center) }
-                }
-                .padding(8)
-            } else if let image {
-                Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
-            } else {
-                Image(systemName: "film").font(.title2).foregroundStyle(Theme.dim)
-            }
-        }
-    }
-
-    private var checkbox: some View {
-        Button(action: toggle) {
-            Image(systemName: selected ? "checkmark.square.fill" : "square").font(.system(size: 16))
-                .foregroundStyle(selected ? Theme.accent : .white).background(.black.opacity(0.35), in: .rect(cornerRadius: 3))
-        }
-        .buttonStyle(.pointing)
-    }
-
-    private var more: some View {
-        Menu { menu } label: { Image(systemName: "ellipsis").frame(width: 24, height: 20).background(.black.opacity(0.55), in: .rect(cornerRadius: 4)) }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
-    }
-}
-
-private extension ProjectCard {
-    var lengthText: String {
-        Duration.seconds(seconds.rounded()).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond(padMinuteToLength: 2)))
-    }
-    var dayText: String { edited.formatted(date: .abbreviated, time: .shortened) }
-    var sizeText: String { bytes.formatted(.byteCount(style: .file)) }
 }
 
 private struct SideItem: View {
