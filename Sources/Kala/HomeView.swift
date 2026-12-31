@@ -44,7 +44,7 @@ final class Home {
     }
 }
 
-/// The pages beside the sidebar: Home for all of Kala, then its apps. Only Studio exists so far.
+/// The pages beside the sidebar: Home for all of Kala, then its apps.
 enum Module: String, CaseIterable {
     case home = "Home", studio = "Studio", photo = "Photo", archive = "Archive", ai = "AI"
 
@@ -89,17 +89,21 @@ struct HomeView: View {
             topBar
             HStack(spacing: 6) {
                 sidebar
-                VStack(alignment: .leading, spacing: 22) {
+                Group {
                     switch home.module {
-                    case .home: apps
+                    case .home: apps.padding([.horizontal, .top], 22)
                     case .studio:
-                        createButton
-                        bar(shown)
-                        content(shown)
-                    default: comingSoon
+                        VStack(alignment: .leading, spacing: 22) {
+                            createButton
+                            bar(shown)
+                            content(shown)
+                        }
+                        .padding([.horizontal, .top], 22)
+                    case .photo: PhotoHome()
+                    case .archive: ArchiveHome()
+                    case .ai: AIHome()
                     }
                 }
-                .padding([.horizontal, .top], 22)
                 .modifier(PanelStyle())
             }
         }
@@ -172,7 +176,7 @@ struct HomeView: View {
                             }
                             Text(module.about).foregroundStyle(Theme.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
-                            pill(module == .studio ? "Open" : "Coming soon").frame(maxWidth: .infinity, alignment: .trailing)
+                            pill("Open").frame(maxWidth: .infinity, alignment: .trailing)
                         }
                         .padding(14).frame(height: 144)
                         .background(Theme.header, in: .rect(cornerRadius: 8)).contentShape(.rect)
@@ -186,16 +190,6 @@ struct HomeView: View {
 
     private func pill(_ text: String) -> some View {
         Text(text).font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).frame(height: 22).background(Theme.control, in: .capsule)
-    }
-
-    private var comingSoon: some View {
-        VStack(spacing: 10) {
-            Image(systemName: home.module.icon).font(.system(size: 40, weight: .light)).foregroundStyle(Theme.dim).padding(.bottom, 4)
-            Text("KALA \(home.module.rawValue)").font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            Text(home.module.about).foregroundStyle(Theme.dim)
-            pill("Coming soon")
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var createButton: some View {

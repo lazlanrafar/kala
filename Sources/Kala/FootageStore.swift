@@ -106,6 +106,10 @@ final class FootageStore: @unchecked Sendable {
             "said (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, start REAL, end REAL, text TEXT)",
             "tag (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (file, name))",
             "collection (name TEXT PRIMARY KEY, filter TEXT NOT NULL)",
+            // Tags that were suggested and turned down, so that they do not come back.
+            "declined (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (file, name))",
+            // Moments the user has kept (1) or turned down (0), by time, since ids of moments change when a file is read again.
+            "mark (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, at REAL NOT NULL, keep INTEGER NOT NULL, PRIMARY KEY (file, at))",
         ] { try run("CREATE TABLE IF NOT EXISTS " + table) }
         for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
         // Before 2027 one model was noted for the whole index.
