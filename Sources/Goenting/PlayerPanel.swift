@@ -4,26 +4,48 @@ import SwiftUI
 struct PlayerPanel: View {
     let editor: Editor
     @Binding var full: Bool
+    /// Screen pixels per pixel of the video. nil fits the panel. Only the view: nothing of it is saved.
+    @State var zoom: Double?
+    @State private var guides = Guides()
+    @Environment(\.displayScale) private var displayScale
+
+    /// The canvas on screen.
+    private func size(in area: CGSize) -> CGSize {
+        let whole = editor.project.ratio.size
+        let scale = zoom.map { $0 / displayScale } ?? max(0, min((area.width - 16) / whole.width, (area.height - 16) / whole.height))
+        return CGSize(width: whole.width * scale, height: whole.height * scale)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Text("Player").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).frame(height: 46).background(Theme.header)
-            ZStack {
-                Color.black
-                PlayerLayer(player: editor.preview.player)
-                if let edge = editor.preview.edge { PlayerLayer(player: edge).id(ObjectIdentifier(edge)) }
-                TransformBox(editor: editor)
+            GeometryReader { area in
+                let canvas = size(in: area.size)
+                ScrollView([.horizontal, .vertical]) {
+                    ZStack {
+                        ZStack {
+                            Color.black
+                            PlayerLayer(player: editor.preview.player)
+                            if let edge = editor.preview.edge { PlayerLayer(player: edge).id(ObjectIdentifier(edge)) }
+                        }
+                        .frame(width: canvas.width, height: canvas.height).allowsHitTesting(false)
+                        Stage(editor: editor, guides: guides, canvas: canvas)
+                        TransformBox(editor: editor, guides: guides, canvas: canvas)
+                    }
+                    .frame(width: max(area.size.width, canvas.width), height: max(area.size.height, canvas.height))
+                }
+                .defaultScrollAnchor(.center).scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+                .overlay {
+                    EdgeMark(editor: editor).frame(width: min(area.size.width, canvas.width), height: min(area.size.height, canvas.height), alignment: .bottomLeading).allowsHitTesting(false)
+                }
             }
-            .aspectRatio(editor.project.ratio.size, contentMode: .fit)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 if let problem = editor.preview.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").padding(8)
-                        .background(.black.opacity(0.75), in: .rect(cornerRadius: 5)).padding(8)
+                        .background(.black.opacity(0.75), in: .rect(cornerRadius: 5)).padding(16)
                 }
             }
-            .padding(8)
             .clipped()
             controls
         }
@@ -39,6 +61,17 @@ struct PlayerPanel: View {
             HStack(spacing: 10) {
                 Timecode(preview: editor.preview, duration: editor.project.duration, rate: editor.project.rate)
                 Spacer()
+                Menu {
+                    Picker("View size", selection: $zoom) {
+                        Text("Fit").tag(Double?.none)
+                        ForEach([0.5, 1, 2], id: \.self) { Text("\(Int($0 * 100))%").tag(Double?.some($0)) }
+                    }
+                    .pickerStyle(.inline)
+                } label: { Label(zoom.map { "\(Int($0 * 100))%" } ?? "Fit", systemImage: "magnifyingglass") }
+                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                .foregroundStyle(zoom == nil ? Theme.dim : Theme.accent).frame(height: 24)
+                .help("Size of the picture in this panel. The video does not change.")
+                .accessibilityLabel("View size").accessibilityValue(zoom.map { "\(Int($0 * 100))%" } ?? "Fit")
                 Menu(editor.project.ratio.rawValue) {
                     Picker("Aspect ratio", selection: Binding(get: { editor.project.ratio }, set: { r in editor.edit { $0.ratio = r } })) {
                         ForEach(Ratio.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -62,18 +95,52 @@ struct PlayerPanel: View {
     }
 }
 
-/// Its own view, so the playhead does not redraw the rest of the panel.
-private struct Timecode: View {
+/// Its own view, so the playhead does not redraw the rest of the panel. A click on the time lets the user type another.
+struct Timecode: View {
     let preview: Preview
     let duration: Int
     let rate: FrameRate
+    @State var typed: String?
+    @State private var wrong = false
+    @FocusState private var focused: Bool
+
     var body: some View {
         HStack(spacing: 6) {
-            Text(timecode(preview.frame, rate)).foregroundStyle(Theme.accent)
+            if typed != nil {
+                TextField("Go to time", text: Binding(get: { typed ?? "" }, set: { if typed != nil { (typed, wrong) = ($0, false) } }))
+                    .textFieldStyle(.plain).foregroundStyle(wrong ? .red : Theme.accent).focused($focused)
+                    .padding(.horizontal, 4).frame(width: 84, height: 22).background(Theme.control, in: .rect(cornerRadius: 4))
+                    .onSubmit(go).onExitCommand { typed = nil }
+                    .onAppear { focused = true }
+                    .onChange(of: focused) { if !focused { typed = nil } }
+            } else {
+                Button { (typed, wrong) = (timecode(preview.frame, rate), false) } label: { Text(timecode(preview.frame, rate)).frame(height: 22).contentShape(.rect) }
+                    .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    .help("Click to type a time: 1:23, 00:01:23:10, 83 seconds, or +10 and -10 frames")
+                    .accessibilityLabel("Playhead at \(timecode(preview.frame, rate))").accessibilityHint("Type a time to go there")
+            }
             Text("/").foregroundStyle(Theme.dim)
             Text(timecode(duration, rate))
         }
         .monospacedDigit().fixedSize()
+    }
+
+    private func go() {
+        guard let typed, let frame = rate.frame(typed: typed, from: preview.frame) else { return wrong = true }
+        self.typed = nil
+        preview.seek(frame)
+    }
+}
+
+extension FrameRate {
+    /// Reads `1:23`, `1:02:03`, `00:01:23:10`, `83` seconds, or `+10` and `-10` frames from `now`. nil when it is no time.
+    func frame(typed: String, from now: Int) -> Int? {
+        let text = typed.trimmingCharacters(in: .whitespaces), digits = text.drop { "+-".contains($0) }
+        var parts = digits.split(separator: ":", omittingEmptySubsequences: false).map { $0.count < 8 && $0.allSatisfy { "0"..."9" ~= $0 } ? Int($0) : nil }
+        guard !parts.contains(nil), parts.count < 5 else { return nil }
+        if digits.count < text.count { return digits.count == text.count - 1 && parts.count == 1 ? now + (text.first == "-" ? -parts[0]! : parts[0]!) : nil }
+        let frames = parts.count == 4 ? parts.removeLast()! : 0
+        return parts.reduce(0) { $0 * 60 + $1! } * nominal + frames
     }
 }
 
@@ -108,78 +175,71 @@ func shownSize(of clip: Clip, in project: Project) -> CGSize? {
     }
 }
 
-/// The white box around the selected clip: drag to move, drag a corner to scale. A clip with a move also shows where it ends.
+/// The white box around the selected clip, with the handles that `StageView` offers. A clip with a move also shows where it ends.
 private struct TransformBox: View {
     let editor: Editor
-    @State private var origin: Clip?
+    let guides: Guides
+    let canvas: CGSize
 
     var body: some View {
-        GeometryReader { area in
-            let ratio = area.size.width / editor.project.ratio.size.width
-            if let clip = editor.selected.map(editor.atPlayhead), clip.start <= editor.preview.frame, editor.preview.frame < clip.end,
-               !editor.preview.isPlaying, let base = baseSize(of: clip, in: editor.project) {
-                if clip.keys.isEmpty, let motion = clip.motion {
-                    var end = clip
-                    let _ = (end.scale, end.x, end.y, end.rotation) = (motion.scale, motion.x, motion.y, motion.rotation)
-                    box(clip, end, base, area.size, ratio, name: "End") { change, clip in
-                        guard var motion = clip.motion else { return }
-                        change(&motion.x, &motion.y, &motion.scale)
-                        clip.motion = motion
-                    }
-                }
-                box(clip, clip, base, area.size, ratio, name: clip.motion == nil || !clip.keys.isEmpty ? nil : "Start") { change, clip in change(&clip.x, &clip.y, &clip.scale) }
-                if !editor.free.isEmpty { ForEach(clip.effects.filter { $0.kind == .scribble }) { ScribbleRing(editor: editor, clip: clip, effect: $0, area: area.size) } }
+        let shown = editor.boxed, locked = editor.free.isEmpty
+        ZStack {
+            ForEach(shown.reversed(), id: \.end) { clip, end in
+                if let box = PictureBox(clip, editor.project, canvas: canvas) { outline(box, end: end, name: shown.count == 1 ? nil : end ? "End" : "Start", handles: !locked) }
             }
+            ForEach(guides.lines, id: \.self) { line in
+                let ratio = canvas.width / editor.project.ratio.size.width
+                // The lines on the edges of the canvas stay inside it.
+                let at = line.upright ? min(max(canvas.width / 2 + line.at * ratio, 1), canvas.width - 1) : min(max(canvas.height / 2 - line.at * ratio, 1), canvas.height - 1)
+                Theme.accent.frame(width: line.upright ? 2 : canvas.width, height: line.upright ? canvas.height : 2)
+                    .position(line.upright ? CGPoint(x: at, y: canvas.height / 2) : CGPoint(x: canvas.width / 2, y: at))
+            }
+        }
+        .frame(width: canvas.width, height: canvas.height)
+        .allowsHitTesting(false)
+        .overlay {
+            if !locked, let clip = shown.first?.clip { ForEach(clip.effects.filter { $0.kind == .scribble }) { ScribbleRing(editor: editor, clip: clip, effect: $0, area: canvas) } }
         }
         .coordinateSpace(.named("canvas"))
         .accessibilityHidden(true) // the inspector offers the same controls
     }
 
-    private typealias Change = (inout Double, inout Double, inout Double) -> Void
-
-    /// `shown` has the place to draw and drag, `write` hands the values of that place to a change of x, y and scale.
-    private func box(_ clip: Clip, _ shown: Clip, _ base: CGSize, _ area: CGSize, _ ratio: Double, name: String?, write: @escaping (Change, inout Clip) -> Void) -> some View {
-        let size = CGSize(width: base.width * shown.scale * ratio, height: base.height * shown.scale * ratio)
-        let centre = CGPoint(x: area.width / 2 + shown.x * ratio, y: area.height / 2 - shown.y * ratio), isEnd = name == "End"
-        return ZStack {
-            Rectangle().strokeBorder(isEnd ? Theme.accent : .white, style: StrokeStyle(lineWidth: 1.5, dash: isEnd ? [6, 4] : [])).contentShape(.rect)
-                .overlay(alignment: isEnd ? .topTrailing : .topLeading) {
-                    if let name { Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 5).background(isEnd ? Theme.accent : .white) }
-                }
-                .gesture(DragGesture(coordinateSpace: .named("canvas"))
-                    .onChanged { drag in
-                        let from = begin(shown)
-                        editor.updateSelection("position") { clip in
-                            write({ x, y, _ in
-                                x = (from.x + drag.translation.width / ratio).rounded()
-                                y = (from.y - drag.translation.height / ratio).rounded()
-                            }, &clip)
-                        }
-                    }
-                    .onEnded { _ in origin = nil })
-            // Nothing to hold on a locked track.
-            ForEach(0..<(editor.free.isEmpty ? 0 : 4), id: \.self) { corner in
-                Circle().fill(isEnd ? Theme.accent : .white).frame(width: 10, height: 10).padding(6).contentShape(.circle)
-                    .gesture(DragGesture(coordinateSpace: .named("canvas"))
-                        .onChanged { drag in
-                            let from = begin(shown)
-                            func distance(_ p: CGPoint) -> Double { hypot(p.x - centre.x, p.y - centre.y) }
-                            let change = distance(drag.location) / max(distance(drag.startLocation), 1)
-                            editor.updateSelection("scale") { clip in write({ _, _, scale in scale = min(max(from.scale * change, 0.01), 10) }, &clip) }
-                        }
-                        .onEnded { _ in origin = nil })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing][corner])
-                    .padding(-11)
+    @ViewBuilder private func outline(_ box: PictureBox, end: Bool, name: String?, handles: Bool) -> some View {
+        let color = end ? Theme.accent : .white
+        Rectangle().strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: end ? [6, 4] : []))
+            .overlay(alignment: end ? .topTrailing : .topLeading) {
+                if let name { Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 5).background(color) }
+            }
+            .frame(width: box.size.width, height: box.size.height).rotationEffect(.radians(box.angle)).position(box.centre)
+        if handles {
+            ForEach(0..<4, id: \.self) { Circle().fill(color).frame(width: 10, height: 10).position(box.corners[$0]) }
+            Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .bold)).foregroundStyle(.black).frame(width: 18, height: 18).background(color, in: .circle)
+                .shadow(color: .black.opacity(0.5), radius: 1.5).position(box.knob(canvas, below: end))
+            if !end, let angle = guides.angle {
+                Text("\(angle.formatted(.number.precision(.fractionLength(0...1))))°").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.75), in: .rect(cornerRadius: 4)).position(box.centre)
             }
         }
-        .frame(width: max(size.width, 12), height: max(size.height, 12))
-        .rotationEffect(.degrees(shown.rotation))
-        .position(centre)
     }
+}
 
-    private func begin(_ clip: Clip) -> Clip {
-        if origin?.id != clip.id { origin = clip }
-        return origin!
+/// Tells that the playhead is on the first or last frame of a clip. Its own view, like the timecode.
+struct EdgeMark: View {
+    let editor: Editor
+    var body: some View {
+        if !editor.preview.isPlaying, editor.preview.problem == nil, editor.preview.edge == nil, let edge = editor.edgeFrame {
+            Text(edge == .leading ? "First frame" : "Last frame").font(.system(size: 10)).foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.55), in: .rect(cornerRadius: 3)).padding(6)
+        }
+    }
+}
+
+extension Editor {
+    /// The end of the selected clip that the playhead is on, or else of the clip on the main track.
+    var edgeFrame: Edge? {
+        let frame = preview.frame
+        guard let clip = ([selected].compactMap { $0 } + project.tracks[project.mainIndex].clips).first(where: { frame == $0.start || frame == $0.end - 1 }) else { return nil }
+        return frame == clip.start ? .leading : .trailing
     }
 }
 
