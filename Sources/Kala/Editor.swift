@@ -32,6 +32,8 @@ final class Editor {
     @ObservationIgnored private var roomy = TrackSize.medium
     /// The timeline on screen. Commands that need to know where things are go through it.
     @ObservationIgnored weak var canvas: TimelineCanvas?
+    /// The part of the editor to show next. The view it belongs to takes it over once and clears it.
+    var place: Feature.Spot?
     /// The clip in the crop window.
     var cropping: UUID?
     /// Timeline zoom in points per frame.
@@ -450,6 +452,23 @@ final class Editor {
     }
 
     /// Adds media to the end of the main track, or to an audio track at the playhead.
+    /// Opens the place of a feature and selects the first clip it works on, unless one is selected already. Nothing in the project changes.
+    func show(_ feature: Feature) {
+        if feature.spot != .timeline { place = feature.spot }
+        let project = project, open = project.tracks.filter { !$0.locked }, inspector = Inspector(editor: self)
+        func film(_ clip: Clip) -> Bool { project.media(clip.mediaID)?.kind == .video && !clip.audioOnly && !clip.frozen }
+        let fits: (Clip) -> Bool = switch feature.id {
+        case "voice", "duck", "color": { if case .inspector(let tab) = feature.spot { inspector.tabs(for: [$0]).contains(tab) } else { false } }
+        case "beats": { project.trackKind(for: $0) == .audio }
+        case "slow", "noise": film
+        case "reverse": { project.reversal(of: $0) != nil }
+        default: { _ in false }
+        }
+        guard !free.contains(where: fits), let clip = (open.filter(\.isMain) + open.filter { !$0.isMain }).flatMap(\.clips).first(where: fits) else { return }
+        selection = [clip.id]
+        if !(clip.start..<clip.end).contains(preview.frame) { go(to: clip.start) }
+    }
+
     func add(_ media: Media) {
         let end = project.tracks[project.mainIndex].clips.last?.end ?? 0
         add(media, on: project.tracks[project.mainIndex].id, at: media.kind == .audio ? preview.frame : end)
@@ -528,7 +547,7 @@ final class Editor {
         onClose?()
         saveNow()
         leave()
-        (project, file, selection, held, saved, savedAt, lastEdit, cropping, blade, folded) = (Project(), nil, [], [], nil, nil, nil, nil, false, [])
+        (project, file, selection, held, saved, savedAt, lastEdit, cropping, place, blade, folded) = (Project(), nil, [], [], nil, nil, nil, nil, nil, false, [])
         (undoStack, redoStack, canUndo, canRedo, canUndoTurn) = ([], [], false, false, false)
         preview.sync(project)
         preview.seek(0)

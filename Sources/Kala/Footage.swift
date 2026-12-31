@@ -48,6 +48,8 @@ final class Footage {
     @ObservationIgnored var exporting: () -> Bool = { false }
     @ObservationIgnored weak var preview: Preview?
 
+    /// The search field is asked to take the keyboard, once.
+    var wantsWords = false
     /// The sheet for moving files is open with this.
     var tidying: Tidying?
 

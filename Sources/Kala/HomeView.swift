@@ -14,6 +14,8 @@ final class Home {
     var searching = false
     /// The feature whose card is open.
     var shown: Feature?
+    /// The list of keys is open.
+    var showsKeys = false
     var alert: String?
 
     init(root: URL) {
@@ -97,14 +99,13 @@ struct HomeView: View {
                     case .photo: PhotoHome()
                     case .archive: ArchiveHome()
                     case .ai: AIHome()
-                    case .guide: GuideHome()
+                    case .guide: GuideHome(home: home)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel).clipShape(.rect(topLeadingRadius: Theme.rPanel))
             }
         }
         .background(Theme.window)
-        .overlay { if home.searching { SearchPanel { home.searching = false } } }
         .overlay(alignment: .topTrailing) { if let exporter { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) } }
         .foregroundStyle(Theme.text)
         .font(.system(size: 13))

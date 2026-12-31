@@ -6,7 +6,7 @@ swift build -c release
 app=build/Kala.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp -R Sources/Kala/Fonts logo/AppIcon.icns "$app/Contents/Resources/"
+cp -R Sources/Kala/Fonts Sources/Kala/Pictures logo/AppIcon.icns "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/Kala" "$app/Contents/MacOS/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

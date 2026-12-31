@@ -68,6 +68,11 @@ struct KalaApp: App {
             }
             CommandMenu("Timeline") { TimelineMenu(editor: editor) }
             CommandMenu("Playback") { PlaybackMenu(editor: editor) }
+            CommandGroup(replacing: .help) {
+                Button("Guide") { delegate.actions.go(.guide) }
+                Button("Search Kala") { delegate.toggleSearch() }.keyboardShortcut("k")
+                Button("Shortcuts") { delegate.home.showsKeys = true }
+            }
         }
     }
 
@@ -158,12 +163,14 @@ private struct RootView: View {
     let delegate: AppDelegate
 
     var body: some View {
-        if delegate.editor.file == nil {
-            HomeView(home: delegate.home, exporter: delegate.exporter).environment(\.app, delegate.actions)
-                .frame(minWidth: 1100, minHeight: 680)
-        } else {
-            EditorView(editor: delegate.editor, exporter: delegate.exporter, session: delegate.session, home: delegate.goHome, origin: delegate.home.module)
+        Group {
+            if delegate.editor.file == nil {
+                HomeView(home: delegate.home, exporter: delegate.exporter).frame(minWidth: 1100, minHeight: 680)
+            } else {
+                EditorView(editor: delegate.editor, exporter: delegate.exporter, session: delegate.session, home: delegate.goHome, origin: delegate.home.module)
+            }
         }
+        .modifier(AppLayers(home: delegate.home)).environment(\.app, delegate.actions)
     }
 }
 
@@ -172,7 +179,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let editor = Editor()
     let exporter = Exporter()
     private(set) lazy var session = AgentSession(editor: editor)
-    let home = Home(root: ProjectStore.root)
+    let home: Home
+
+    /// Tests give a folder of their own.
+    init(root: URL) { home = Home(root: root) }
+    override convenience init() { self.init(root: ProjectStore.root) }
+
     /// While its page is shown.
     var photo: PhotoDesk? { editor.file == nil && home.module == .photo ? .shared : nil }
 
@@ -183,16 +195,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func goHome() { closeProject() }
 
-    private(set) lazy var actions = AppActions(open: { [unowned self] in editor.open($0) }, create: { [unowned self] in newProject() }, makeVideo: { [unowned self] in makeVideo($0, $1) }, use: { [unowned self] in use($0, in: $1) },
-                                               go: { [unowned self] in home.module = $0 }, search: { [unowned self] in home.searching = true }, show: { [unowned self] in home.shown = $0 })
+    private(set) lazy var actions = AppActions(open: { [unowned self] in _ = open($0) }, create: { [unowned self] in newProject() }, makeVideo: { [unowned self] in makeVideo($0, $1) }, use: { [unowned self] in use($0, in: $1) },
+                                               go: { [unowned self] in _ = go($0) }, search: { [unowned self] in home.searching = true }, show: { [unowned self] in home.shown = $0 },
+                                               lead: { [unowned self] in lead($0, in: $1) }, find: { [unowned self] in find($0) }, project: { [unowned self] in recent })
 
-    /// A project with these files on its timeline. shortcut: `feature` is not opened in the editor yet
-    func makeVideo(_ files: [URL], _ feature: Feature? = nil) {
+    /// Goes from one project to another too. A file that cannot be read stays as it is.
+    private func open(_ file: URL) -> Bool {
+        if file == editor.file { return true }
+        do { _ = try home.store.read(file) } catch {
+            let text = "\"\(file.deletingPathExtension().lastPathComponent)\" cannot be read, so it was not opened or changed. The file is at \(file.path)."
+            if editor.file == nil { home.alert = text } else { editor.alert = text }
+            return false
+        }
+        guard closeProject() else { return false }
+        editor.open(file)
+        return true
+    }
+
+    /// Shows a page. An open project is saved and closed first.
+    private func go(_ page: Module) -> Bool {
+        guard editor.file == nil || closeProject() else { return false }
+        home.module = page
+        return true
+    }
+
+    private func lead(_ feature: Feature, in project: URL?) {
+        home.shown = nil
+        if case .page(let page) = feature.spot {
+            guard go(page) else { return }
+            switch feature.id {
+            case "tags": Footage.shared.intake.part = .tags
+            case "find", "similar": Footage.shared.wantsWords = true
+            default: break
+            }
+        } else if let project, open(project) { editor.show(feature) }
+    }
+
+    /// In the footage of the editor while a project is open, so that nobody has to leave it.
+    private func find(_ words: String) {
+        let footage = Footage.shared
+        if footage.like != nil { footage.findSimilar(to: nil) }
+        footage.filter = FootageFilter(words: words)
+        if editor.file == nil { home.module = .archive } else { editor.place = .footage }
+    }
+
+    private var recent: AppActions.Recent? {
+        if let file = editor.file { return (editor.project.name, file, true) }
+        return home.cards?.filter { $0.problem == nil }.max { $0.edited < $1.edited }.map { ($0.name, $0.file, false) }
+    }
+
+    /// Not under a sheet, where nobody would see it.
+    func toggleSearch() { if home.searching || NSApp.keyWindow?.attachedSheet == nil && NSApp.keyWindow?.sheetParent == nil { home.searching.toggle() } }
+
+    /// A project with these files on its timeline, and the place of `feature` open.
+    @discardableResult
+    func makeVideo(_ files: [URL], _ feature: Feature? = nil) -> Task<Void, Never>? {
+        let before = editor.file
+        home.shown = nil
         newProject()
-        guard let file = editor.file else { return }
-        Task {
+        guard let file = editor.file, file != before else { return nil }
+        return Task {
             let media = await editor.importFiles(files)
-            if editor.file == file, !media.isEmpty { editor.add(media) }
+            guard editor.file == file else { return }
+            if !media.isEmpty { editor.add(media) }
+            if let feature { editor.show(feature) }
         }
     }
 
@@ -240,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { [editor, weak self] event in
             MainActor.assumeIsolated {
                 editor.usedAt = .now
-                if event.type == .scrollWheel { return false }
+                if event.type == .scrollWheel || self?.home.searching == true { return false }
                 if event.type == .keyDown { return self?.photo.map { $0.handle(event, in: NSApp.keyWindow) } ?? Self.handle(event, editor, in: NSApp.keyWindow) }
                 editor.press += 1
                 PhotoDesk.shared.press += 1
@@ -348,15 +414,13 @@ func nameMarker(_ marker: Marker, _ editor: Editor) {
 }
 
 @MainActor
-func importPanel(_ editor: Editor) {
-    let panel = NSOpenPanel()
-    panel.allowsMultipleSelection = true
-    panel.allowedContentTypes = [.movie, .audio, .image]
-    guard panel.runModal() == .OK else { return }
-    Task { await editor.importFiles(panel.urls) }
+func importPanel(_ editor: Editor, adds: Bool = false) {
+    let files = askForClips(adds ? "Choose" : "Import", adds ? "They go on the timeline in this order." : nil)
+    guard !files.isEmpty, let project = editor.file else { return }
+    Task { let media = await editor.importFiles(files); if adds, !media.isEmpty, editor.file == project { editor.add(media) } }
 }
 
-/// The keys, for the Shortcuts popover.
+/// The keys, for the Shortcuts popover of the editor and the guide.
 struct ShortcutList: View {
     private typealias Section = (name: String, rows: [(name: String, keys: String)])
     private static let columns: [[Section]] = [
@@ -369,6 +433,9 @@ struct ShortcutList: View {
          ("Clips", [("Select all", "⌘A"), ("Select all to the left or right", "[ ]"), ("Cut, copy, paste", "⌘X ⌘C ⌘V"), ("Paste all attributes", "⌥⌘V"), ("Duplicate", "⌘D"), ("Drag a copy", "⌥ drag"),
                     ("Move by 1 or 5 frames", ", .  or  ⇧, ⇧."), ("Swap with the next on the main track", ", .")]),
          ("Timeline", [("Snapping", "N"), ("Drag without snapping", "Hold N"), ("Move the playhead slowly", "⌘ drag"), ("Main track magnet", "P"), ("Linkage", "` (backtick)")])],
+        [("Everywhere", [("Search Kala", "⌘K"), ("New project", "⌘N"), ("Close project", "⌘W"), ("Close, cancel or leave a tool", "Esc")]),
+         ("Files under the pointer", [("Start or end of the part to use", "I O"), ("Add it to the timeline", "E"), ("Use the whole file again", "X")]),
+         ("Photo", [("Previous or next photo", "← →"), ("Open or close a photo", "Space"), ("Pick, reject or neither", "P X U"), ("Stars", "1 to 5, 0 for none"), ("Before and after", "B"), ("Crop", "C"), ("Full size", "Z"), ("Copy or paste settings", "⌘C ⌘V")])],
     ]
 
     var body: some View {

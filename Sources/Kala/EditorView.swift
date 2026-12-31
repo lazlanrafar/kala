@@ -42,6 +42,9 @@ struct EditorView: View {
         .overlay { AgentCursor(editor: editor, places: places).allowsHitTesting(false) }
         .overlay(alignment: .topTrailing) { ExportOutcome(exporter: exporter).padding(.top, 40).padding(.trailing, 6) }
         .onChange(of: editor.agent.question != nil) { _, asks in if asks { agentOpen = true } }
+        .onChange(of: editor.place, initial: true) {
+            if editor.place == .agent { (agentOpen, editor.place) = (true, nil) } else if editor.place != nil { fullPlayer = false }
+        }
         .coordinateSpace(.named("editor"))
         .frame(minWidth: Self.columns + (agentOpen ? 288 : 12), minHeight: 680)
         .ignoresSafeArea()
@@ -79,7 +82,7 @@ struct EditorView: View {
                 Splitter(axis: .vertical, value: $timeline, current: bottom, inverted: true)
                 VStack(spacing: 0) {
                     Toolbar(editor: editor)
-                    TimelineView(editor: editor, places: places)
+                    TimelineView(editor: editor, places: places).overlay { TimelineStart(editor: editor) }
                 }
                 .modifier(PanelStyle())
                 .frame(height: bottom)
@@ -104,6 +107,24 @@ struct EditorView: View {
                     ScopesView(editor: editor).modifier(PanelStyle()).frame(height: min(220, max(120, area.size.height - 266)))
                 }
             }
+        }
+    }
+}
+
+/// How to begin, in the timeline until its first clip. Files can be dropped through it.
+private struct TimelineStart: View {
+    let editor: Editor
+
+    var body: some View {
+        if editor.project.duration == 0 {
+            VStack(spacing: 10) {
+                Text("Drop videos here to start").font(.system(size: 14, weight: .semibold)).allowsHitTesting(false)
+                HStack(spacing: 8) {
+                    Button("Choose Clips") { importPanel(editor, adds: true) }.buttonStyle(.main)
+                    Button("Find in Archive") { editor.place = .footage }.buttonStyle(.quiet).help("Search your footage by what it shows")
+                }
+            }
+            .padding(.leading, TimelineLayout.header).padding(.top, TimelineLayout.ruler).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -187,13 +208,15 @@ private struct TopBar: View {
                 if let home {
                     Button(action: home) { Label(origin.rawValue, systemImage: origin.icon) }.buttonStyle(KalaButtonStyle(kind: .plain, height: 26)).help("Save and go back to \(origin.rawValue)")
                 }
-                if let saved = editor.savedAt {
+                if editor.file != nil {
                     Button { showVersions = true } label: {
-                        Text("Auto saved: \(saved.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)))")
+                        // Without a time until the first change: a project that was just opened has versions too.
+                        Text("Auto saved" + (editor.savedAt.map { ": " + $0.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)) } ?? ""))
                             .foregroundStyle(Theme.dim).monospacedDigit().contentShape(.rect)
                     }
                     .help("Earlier versions")
                     .popover(isPresented: $showVersions, arrowEdge: .bottom) { VersionList(editor: editor) }
+                    .onChange(of: editor.place, initial: true) { if editor.place == .versions { editor.place = nil; Task { showVersions = true } } }
                 }
                 Spacer()
                 Button { agentOpen.toggle() } label: { Label("Agent", systemImage: "sparkles") }.buttonStyle(KalaButtonStyle(kind: agentOpen ? .quiet : .plain, height: 26))
