@@ -62,6 +62,19 @@ final class PictureWorkTests {
         #expect(zip(plain, try await shades(p, frames)).allSatisfy { abs($0 - $1) <= 2 })
     }
 
+    @Test(.enabled(if: NoiseStep.isSupported && BetweenStep.supported)) func noiseAndNewFramesWorkTogether() async throws {
+        let media = try film(), frames = Array(0..<60)
+        var p = project(media, [Clip(mediaID: media.id, duration: 60, sourceIn: 45, speed: 0.5)])
+        let plain = try await shades(p, frames)
+        (p.tracks[0].clips[0].denoise, p.tracks[0].clips[0].smooth) = (0.7, true)
+        try await maker.finish(p.pictureParts())
+        #expect(try FileManager.default.contentsOfDirectory(atPath: maker.copies.folder.path).count == 1)
+        let worked = try await shades(p, frames)
+        #expect(Timing(p).tracks.values.joined().first?.picture != nil && zip(plain, worked).allSatisfy { abs($0 - $1) <= 3 })
+        // The film gets brighter all the time, so each frame has a moment of its own only when new ones were made.
+        #expect(zip(worked, worked.dropFirst()).allSatisfy { $0 <= $1 } && Set(worked).count > Set(plain).count, "\(Set(plain).count) \(Set(worked).count)")
+    }
+
     @Test func smallTrimsAndSplitsNeedNoNewCopy() async throws {
         let media = try film(), clip = Clip(mediaID: media.id, duration: 60, sourceIn: 45, denoise: 0.5)
         var p = project(media, [clip])
@@ -112,10 +125,7 @@ final class PictureWorkTests {
         #expect(maker.states.isEmpty)
     }
 
-    @Test func slowClipsGetEnoughFrames() throws {
-        let media = Media(url: URL(filePath: "/a.mov"), kind: .video, seconds: 20, fps: 24)
-        func frames(_ speed: Double, _ rate: FrameRate) -> Int { project(media, [Clip(mediaID: media.id, duration: 60, speed: speed, smooth: true)], rate: rate).pictureParts().first?.work.frames ?? 1 }
-        #expect(frames(1, .r24) == 1 && frames(0.5, .r24) == 2 && frames(0.4, .r24) == 3 && frames(0.1, .r30) == 8)
+    @Test func oldProjectsAskForNothing() throws {
         let old = #"{"id":"\#(UUID().uuidString)","start":0,"duration":10}"#, clip = try JSONDecoder().decode(Clip.self, from: Data(old.utf8))
         #expect(clip.denoise == nil && !clip.smooth)
     }

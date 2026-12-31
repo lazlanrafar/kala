@@ -573,7 +573,16 @@ private struct SpeedSection: View {
             Text("Duration").frame(width: 76, alignment: .leading)
             Text(lengths.count == 1 ? timecode(lengths.first!, editor.project.rate) : "–").monospacedDigit().foregroundStyle(Theme.dim)
         }
+        let films = clips.filter { !$0.audioOnly && !$0.frozen && editor.project.media($0.mediaID)?.kind == .video }
+        if !films.isEmpty, BetweenStep.supported {
+            let on = films.allSatisfy(\.smooth), useful = films.contains { clip in editor.project.media(clip.mediaID).flatMap { editor.project.moments(clip, $0) } != nil }
+            Toggle("Smooth Slow Motion", isOn: Binding(get: { on }, set: smooth)).disabled(!useful && !on).help("Add new frames between the real ones")
+            if !useful { Text("Not needed at this speed").foregroundStyle(Theme.dim) }
+            if on { PictureProgress(editor: editor, clips: films) { smooth(false) } }
+        }
     }
+
+    private func smooth(_ on: Bool) { editor.updateSelection("smooth") { $0.smooth = on } }
 
     private func commit(_ speed: Double) {
         draft = nil

@@ -6,14 +6,14 @@ import os
 struct PictureWork: Hashable, Sendable {
     /// How strongly grain is taken away, 0 to 1. nil is off.
     var noise: Double?
-    /// Frames for each one of the source. 1 makes no new ones.
-    var frames = 1
+    /// The moments that need a frame of their own. nil makes no new ones.
+    var between: Moments?
 
     /// Part of the names of the files. Raise a version when its step gives another picture.
-    var settings: String { "picture 1" + (noise.map { ", noise 1 \($0)" } ?? "") + (frames > 1 ? ", between 1 \(frames)" : "") }
+    var settings: String { "picture 1" + (noise.map { ", noise 1 \($0)" } ?? "") + (between.map { ", between 1 \($0.step) \($0.shift ?? -1)" } ?? "") }
 
     /// Noise goes first, or the new frames would carry it along.
-    func steps() throws -> [any PictureStep] { (noise.map { [NoiseStep(strength: $0)] } ?? []) + (frames > 1 ? [BetweenStep(frames: frames)] : []) }
+    func steps(stopped: @escaping () -> Bool) throws -> [any PictureStep] { (noise.map { [NoiseStep(strength: $0)] } ?? []) + (between.map { [BetweenStep($0, stopped: stopped)] } ?? []) }
 }
 
 /// One frame, 10 bit video range with the colour tags of the file, as it is stored: not turned upright.
@@ -41,8 +41,7 @@ extension Project {
     func picturePart(_ track: Track, _ c: Int, _ media: Media) -> PicturePart? {
         let clip = track.clips[c]
         guard media.kind == .video, !clip.audioOnly else { return nil }
-        var work = PictureWork(noise: clip.denoise)
-        if clip.smooth, !clip.frozen, let fps = media.fps, fps > 0 { work.frames = min(8, max(1, Int((rate.fps / (fps * clip.speed) - 0.01).rounded(.up)))) }
+        let work = PictureWork(noise: clip.denoise, between: clip.smooth ? moments(clip, media) : nil)
         guard work != PictureWork() else { return nil }
         let from = Double(clip.sourceIn) - Double(track.blend(into: c, rate)?.before ?? 0) * clip.speed
         let to = Double(clip.sourceIn) + Double(clip.frozen ? 1 : clip.duration + (track.blend(into: c + 1, rate)?.after ?? 0)) * clip.speed
@@ -182,7 +181,7 @@ final class PictureMaker {
         let tools = Tools(writer: writer, input: input, adaptor: adaptor, asset: asset, track: track)
         do {
             try await offThreads { stopped in
-                let steps = try part.work.steps()
+                let steps = try part.work.steps(stopped: stopped)
                 func put(_ frame: PictureFrame) throws {
                     while !tools.input.isReadyForMoreMediaData {
                         if stopped() { throw CancellationError() }
