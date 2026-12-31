@@ -164,25 +164,31 @@ final class FootageDownload {
     ]
     nonisolated static let source = URL(string: "https://huggingface.co/Ray00000/EmbeddingGemma-2-CoreML-ANE/resolve/v6.0.2/")!
 
+    /// What is installed without a note is this version: notes came after it. Never change it.
+    private nonisolated static let unnoted = "embeddinggemma-2 v6.0.2 512"
+
     let folder: URL
-    private let files: [File], source: URL
+    private let files: [File], source: URL, version: String
     private(set) var ready = false
     /// 0 to 1 while downloading, nil else.
     private(set) var progress: Double?
     private(set) var problem: String?
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(folder: URL, files: [File] = FootageDownload.files, source: URL = FootageDownload.source) {
-        (self.folder, self.files, self.source) = (folder, files, source)
+    init(folder: URL, files: [File] = FootageDownload.files, source: URL = FootageDownload.source, version: String = FootageModel.version) {
+        (self.folder, self.files, self.source, self.version) = (folder, files, source, version)
         check()
     }
 
     var bytes: Int { files.map(\.bytes).reduce(0, +) }
+    private nonisolated static let note = "version.txt"
     private var staging: URL { folder.appendingPathExtension("part") }
 
     private func check() {
         let names = Set(files.map { $0.name.split(separator: "/")[0].replacing(".mlpackage", with: ".mlmodelc") })
-        ready = names.allSatisfy { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }
+        // Another version can have files of the same names.
+        let installed = (try? String(contentsOf: folder.appending(path: Self.note), encoding: .utf8)) ?? Self.unnoted
+        ready = installed == version && names.allSatisfy { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }
     }
 
     func cancel() { task?.cancel() }
@@ -210,7 +216,7 @@ final class FootageDownload {
                     }
                     done += file.bytes
                 }
-                try await Self.install(staging, into: folder)
+                try await Self.install(staging, into: folder, version: version)
             } catch { if !Task.isCancelled { problem = error.localizedDescription } }
             (progress, task) = (nil, nil)
             check()
@@ -219,14 +225,16 @@ final class FootageDownload {
     }
 
     /// Prepares the packages for this Mac once, and drops them after.
-    nonisolated static func install(_ staging: URL, into folder: URL) async throws {
+    nonisolated static func install(_ staging: URL, into folder: URL, version: String) async throws {
         let files = FileManager.default
         for package in try files.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil) where package.pathExtension == "mlpackage" {
             let compiled = try await MLModel.compileModel(at: package)
             try files.moveItem(at: compiled, to: package.deletingPathExtension().appendingPathExtension("mlmodelc"))
             try files.removeItem(at: package)
         }
-        try? files.removeItem(at: folder)
+        try Data(version.utf8).write(to: staging.appending(path: note))
+        // shortcut: an older model stays next to the new one and takes its space, offer to remove it when there is a second version
+        if files.fileExists(atPath: folder.path) { try files.moveItem(at: folder, to: folder.appendingPathExtension("old-" + UUID().uuidString.prefix(8))) }
         try files.moveItem(at: staging, to: folder)
     }
 
