@@ -1,6 +1,15 @@
 # Kebutuhan produk
 
-Kala adalah editor video Mac pribadi yang tampil dan bekerja seperti CapCut, dengan agent yang ikut mengedit secara langsung.
+Kala direncanakan menjadi platform media kreatif di Mac. Yang ada sekarang adalah editor video yang tampil dan bekerja seperti CapCut, dengan agent yang ikut mengedit secara langsung.
+
+## Modul
+
+| Modul | Fungsi | Status pada 31 Desember 2026 | Rencana |
+| --- | --- | --- | --- |
+| KALA Studio | Edit video | Ada | [Video Engine](../plans/video-engine.md), [Timeline](../plans/timeline.md), [Editor UI](../plans/editor-ui.md), [Agent](../plans/agent.md), [Style Effects](../plans/style-effects.md) |
+| KALA Photo | Edit foto dan proses RAW | Belum ada | [Photo](../plans/photo.md) |
+| KALA Archive | Pustaka media dan pengelolaan aset | Sebagian: indeks folder, tag, dan koleksi | [Footage Library](../plans/footage-library.md), [Archive](../plans/archive.md) |
+| KALA AI | Pencarian pintar, tag, dan otomatisasi | Sebagian: pencarian kalimat dan agent editor | [AI](../plans/ai.md) |
 
 ## Masalah
 
@@ -38,6 +47,9 @@ Satu orang, di satu Mac M4 24 GB dengan macOS 26.5. App ini belum disiapkan untu
 | REQ-13 | Pencarian tetap jalan saat external storage dilepas | P1 |
 | REQ-14 | Merapikan footage lewat tag dan koleksi tanpa menyentuh file asli | P1 |
 | REQ-15 | Memindahkan file asli hanya lewat rencana yang disetujui pengguna | P2 |
+| REQ-16 | Scan folder membuat file pendukung Kala yang dipakai AI untuk mencari, misalnya "sedih di pantai" | P1 |
+| REQ-17 | Tag diusulkan otomatis dari isi footage | P2 |
+| REQ-18 | Edit foto dan proses RAW | P2 |
 
 ## Di luar cakupan
 

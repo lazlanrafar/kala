@@ -1,6 +1,6 @@
 # Rencana kerja
 
-Halaman ini berisi urutan kerja, dengan satu epic per modul dan 33 story di bawahnya.
+Halaman ini berisi urutan kerja, dengan satu epic per modul dan 39 story di bawahnya.
 
 Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Status dilihat pada 31 Desember 2026. Centang berarti sudah dibuat, tetapi belum diperiksa ulang satu per satu dengan kamu. Yang belum dicentang butuh footage asli, pengukuran, atau belum dibuat.
 
@@ -14,6 +14,9 @@ Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Statu
 | 4 | [Agent](agent.md) | high | in progress | 2027-01-08 | 2027-02-10 | 6 |
 | 5 | [Style Effects](style-effects.md) | medium | in progress | 2027-01-13 | 2027-02-26 | 6 |
 | 6 | [Footage Library](footage-library.md) | medium | in progress | 2027-01-18 | 2027-03-12 | 7 |
+| 7 | [Archive](archive.md) | high | draft | 2027-03-15 | 2027-04-13 | 3 |
+| 8 | [AI](ai.md) | medium | draft | 2027-04-14 | 2027-04-30 | 2 |
+| 9 | [Photo](photo.md) | low | draft | 2027-05-03 | 2027-05-07 | 1 |
 
 ## Yang harus dibuktikan dulu
 
@@ -29,4 +32,4 @@ Empat story ini menjawab risiko terbesar. Kerjakan sebelum story lain di epic ya
 - Buat epic lebih dulu, lalu story dengan epic itu sebagai parent.
 - Judul bisa disalin apa adanya. Daftar centang masuk ke bagian `## Acceptance criteria`.
 - Tandai tanggal selesai sebagai estimasi.
-- Key project masih [pertanyaan terbuka](../decisions/README.md#pertanyaan-terbuka).
+- Key project adalah `KALA`.

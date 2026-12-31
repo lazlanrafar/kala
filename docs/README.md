@@ -1,6 +1,6 @@
 # Dokumentasi Kala
 
-Indeks semua halaman. Kala adalah editor video Mac pribadi. Sampai 2026-12-31 namanya Goenting.
+Indeks semua halaman. Kala adalah editor video Mac pribadi yang direncanakan menjadi platform media kreatif. Sampai 2026-12-31 namanya Goenting.
 
 | Folder | Halaman | Isi |
 | --- | --- | --- |
@@ -14,3 +14,6 @@ Indeks semua halaman. Kala adalah editor video Mac pribadi. Sampai 2026-12-31 na
 | Rencana | [Epic Agent](plans/agent.md) | Kendali agent, cursor, dan undo per giliran |
 | Rencana | [Epic Style Effects](plans/style-effects.md) | Coretan wajah, teks, warna, dan cutout |
 | Rencana | [Epic Footage Library](plans/footage-library.md) | Pencarian footage dan perapihan file |
+| Rencana | [Epic Archive](plans/archive.md) | File pendukung hasil scan folder |
+| Rencana | [Epic AI](plans/ai.md) | Tag otomatis dan otomatisasi |
+| Rencana | [Epic Photo](plans/photo.md) | Edit foto dan RAW |

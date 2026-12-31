@@ -1,0 +1,35 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "boekti brief --hook",
+            "timeout": 15,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "boekti check --hook",
+            "timeout": 15,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "mcp__boekti__brief",
+      "mcp__boekti__recall",
+      "mcp__boekti__read",
+      "mcp__boekti__remember",
+      "mcp__boekti__forget"
+    ]
+  }
+}
