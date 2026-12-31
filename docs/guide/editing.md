@@ -59,6 +59,7 @@
 - Meme cukup 1 sampai 2 detik. Suara yang sama paling banyak 2 kali.
 
 **Caption**
+- Klik baris di tab Captions untuk pergi ke caption itu, klik sekali lagi untuk mengubah teksnya. Return menyimpan, Escape membatalkan.
 - Maksimal 2 baris. Pecah per frasa, bukan asal per jumlah kata.
 - Cek ejaan: "di rumah" dipisah, "dilihat" disambung.
 - Di video vertikal, jangan taruh teks di sepertiga bawah. Tombol aplikasi akan menutupinya.

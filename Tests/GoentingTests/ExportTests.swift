@@ -91,6 +91,32 @@ final class ExportTests {
         #expect([4, 21, 49, 50, 200, 3569, 3600].map(Exporter.text) == ["A few seconds left", "About 30 s left", "About 50 s left", "About 1 min left", "About 3 min left", "About 59 min left", "About 1 h left"])
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["GOENTING_RENDER"] != nil)) func render() async throws {
+        let p = try await project(40), editor = Editor(file: folder.appending(path: "bar.json")), exporter = Exporter()
+        editor.edit { $0 = p; $0.name = "Holiday in Labuan Bajo, second day at the beach with everyone" }
+        editor.saveNow()
+        let home = Home(root: folder.appending(path: "home"))
+        await home.reload()
+        func shot(_ name: String) async throws {
+            for (kind, view) in [("editor", AnyView(EditorView(editor: editor, exporter: exporter, session: AgentSession(editor: editor), home: {}))), ("home", AnyView(HomeView(home: home, exporter: exporter, open: { _ in }, create: {})))] {
+                let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark)), area = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1124, height: 680), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+                (area.appearance, area.isReleasedWhenClosed, area.contentView) = (NSAppearance(named: .darkAqua), false, host)
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                try window.save(host, "export-\(name)-\(kind)")
+            }
+        }
+        exporter.export(p, Preview(), ExportChoice(preset: .youtube4K, format: .hevc10, loudness: false), to: folder.appending(path: "Holiday in Labuan Bajo.mp4"))
+        for _ in 0..<1500 where exporter.target != nil && exporter.left == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try await shot("running")
+        exporter.cancel()
+        try await ended(exporter)
+        exporter.outcome = .done(ExportResult(url: folder.appending(path: "Holiday in Labuan Bajo.mp4"), bytes: 184_000_000, loudness: -14, truePeak: -1.2, limited: 7))
+        try await shot("done")
+        exporter.outcome = .failed("Holiday in Labuan Bajo.mp4", "Export needs these files, but cannot read them: gone.mp4, C0012.MP4")
+        try await shot("failed")
+    }
+
     /// GOENTING_ROUNDS repeats the comparison on a longer project and prints how long an export takes alone and while the project plays.
     @Test func playbackGoesOnDuringAnExport() async throws {
         let rounds = ProcessInfo.processInfo.environment["GOENTING_ROUNDS"].flatMap { Int($0) }

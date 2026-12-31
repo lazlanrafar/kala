@@ -142,7 +142,7 @@ struct ExportStatus: View {
         if let target = exporter.target {
             let progress = exporter.progress ?? 0
             HStack(spacing: 6) {
-                Circle().stroke(Theme.control, lineWidth: 3)
+                Circle().stroke(.white.opacity(0.18), lineWidth: 3)
                     .overlay { Circle().trim(from: 0, to: progress).stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)) }
                     .frame(width: 14, height: 14)
                 Text("\(Int(progress * 100))%").monospacedDigit().frame(minWidth: 28, alignment: .trailing)

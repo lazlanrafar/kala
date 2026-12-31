@@ -44,10 +44,10 @@ Membuktikan preview tetap mulus, lalu memakai renderer yang sama untuk export.
 
 | Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
 | --- | --- | --- | --- | --- |
-| story | medium | in progress | 2027-01-12 | 2027-01-14 |
+| story | medium | done | 2027-01-12 | 2027-01-14 |
 
 - [x] Export tanpa kemajuan selama dua menit dihentikan dengan pesan jelas
-- [ ] Editing tetap bisa dilakukan selama export
+- [x] Editing tetap bisa dilakukan selama export
 
 ### [Video Engine] : Frame rate project 24 dan 25 fps
 
