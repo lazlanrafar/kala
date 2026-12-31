@@ -30,6 +30,7 @@ agent (MCP) ----+
 | Referensi | Analisis file atau jendela lewat ScreenCaptureKit (`Reference`, `ReferenceCapture`) | Ada |
 | Indeks footage | SQLite dan EmbeddingGemma 2 lewat Core ML (`Footage*`) | Ada |
 | File pendukung footage | File sendiri di `.kala`: satu baris teks dengan checksum, JSON, lalu vektor dan gambar kecil (`FootageSupport`) | Ada |
+| Usulan tag | Vektor di indeks dan label Vision (`Suggestions`, `AIHome`) | Ada, belum diuji pada footage asli |
 
 Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `media_engine.md` dan `app_shell_ui_stack.md`, di folder `../research_notes/Video editor Mac ala itsdzee/`.
 
@@ -75,6 +76,13 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 - **Find Similar** memakai vektor momen yang dipilih sebagai pengganti kata. Momen itu sendiri, momen di sebelahnya, dan salinan filenya tidak ikut tampil. Pilihan ini tidak disimpan di koleksi.
 - **Exclude** menurunkan momen yang gambarnya cocok dengan kata terlarang, dan membuang momen yang nama, tag, atau ucapannya memuat kata itu secara utuh. Bobotnya (`push`) masih tebakan, belum disetel dengan footage asli.
 - **Copies** membaca hash, yaitu ukuran dan tiga bagian file. Hash yang sama adalah tanda kuat, bukan bukti. File tanpa hash, atau yang ukurannya sama dengan file belum terbaca di drive lain, dianggap belum diketahui.
+
+**Usulan tag** (`Suggestions.swift`, halaman dan daftarnya di `AIHome.swift`) dibuat setelah semua file selesai dibaca, di pekerjaan latar yang sama dengan pembacaan. Jadi ia ikut menunggu saat export, playback, dan Low Power Mode, dan berhenti saat pembacaan dijeda. Bahannya hanya isi indeks, jadi drive tidak perlu tersambung.
+
+- Setiap kata di daftar punya satu vektor, dari tag dan padanan Inggrisnya sekaligus. Yang dihitung adalah seberapa jauh sebuah file menonjol dari file lain (minimal 2,7 simpangan baku), bukan kemiripan mentahnya. Label Vision pada gambar kecil adalah suara kedua: kalau setuju, syaratnya turun. Tag harus berlaku untuk sepertiga momen klip. Paling banyak lima per file.
+- Tabel `look`, `suggestion`, dan `flaw` bisa dihitung ulang kapan saja dan tidak ikut ke file `.kala`. Keputusan pengguna ada di `tag` dan `declined`. Penolakan berlaku walau file dibaca ulang atau daftar kata berubah. Keputusan juga berlaku untuk salinan dengan hash yang sama. Tag yang dilepas dengan tangan tidak diusulkan lagi.
+- Pencarian tidak membaca tabel usulan. Hasil dihitung ulang kalau file, model, atau daftar kata berubah. Daftar kata disimpan di tabel `setting`.
+- Tanda hitam dan buram dihitung dari gambar kecil 288 piksel, jadi hanya buram berat yang ketahuan. Tanda kembar berasal dari `duplicates()`. Salinan di drive lain tidak ditandai, karena biasanya itu backup.
 
 Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu dianggap versi `embeddinggemma-2 v6.0.2 512`. Saat versi baru dipasang, folder lama digeser ke nama lain dan tidak dihapus.
 

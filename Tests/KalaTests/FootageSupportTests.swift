@@ -175,8 +175,14 @@ struct FootageSupportTests {
         try a.run("INSERT INTO tag VALUES (?, 'lama')", try id(a, "a.mov"))
         _ = try write(a)
         try scan(b)
-        func tag(_ store: FootageStore, _ name: String) throws { try store.run("INSERT INTO tag VALUES (?, ?)", try id(store, "a.mov"), name) }
+        func tag(_ store: FootageStore, _ name: String) throws { try store.run("INSERT OR IGNORE INTO tag VALUES (?, ?)", try id(store, "a.mov"), name) }
         func untag(_ store: FootageStore, _ name: String) throws { try store.run("DELETE FROM tag WHERE file = ? AND name = ?", try id(store, "a.mov"), name) }
+        // Taken off and put on again, as `Footage.tag` does it: the last word is that it is there.
+        try untag(a, "lama")
+        try tag(a, "lama")
+        _ = try write(a)
+        try scan(b)
+        #expect(try opinions(a) == ["a.mov tag lama"] && opinions(b) == ["a.mov tag lama"])
         // Both change something before either sees the other.
         try tag(a, "dari A")
         try untag(a, "lama")
@@ -583,7 +589,11 @@ struct FootageSupportTests {
         defer { try? FileManager.default.removeItem(at: base) }
         for name in ["a.mov", "lain/b.mov"] { try put(name) }
         let footage = Footage(base.appending(path: "a"), download: FootageDownload(folder: base.appending(path: "none"))), a = try footage.open()
-        func settle() async throws { try await Task.sleep(for: .milliseconds(60)); for _ in 0..<200 where footage.now != nil { try await Task.sleep(for: .milliseconds(20)) } }
+        /// Quiet for a while: between two jobs it is quiet for a moment too.
+        func settle() async throws {
+            var quiet = 0
+            for _ in 0..<600 where quiet < 10 { try await Task.sleep(for: .milliseconds(20)); quiet = footage.now == nil ? quiet + 1 : 0 }
+        }
         try scan(a)
         for name in ["a.mov", "b.mov"] { try read(a, name) }
         // In the index already: written at the next look for files.

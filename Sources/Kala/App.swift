@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Single-key shortcuts. Menus cannot own these, they would swallow typing in text fields.
     static func handle(_ event: NSEvent, _ editor: Editor, in window: NSWindow?) -> Bool {
-        guard editor.file != nil, window?.attachedSheet == nil, !(window is NSPanel) else { return false }
+        guard editor.file != nil, window?.attachedSheet == nil, window?.sheetParent == nil, !(window is NSPanel) else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? "", shift = event.modifierFlags.contains(.shift)
         // A menu item has one key, and Zoom In shows the plus sign.
         if key == "=", event.modifierFlags.intersection([.command, .option, .control]) == .command {

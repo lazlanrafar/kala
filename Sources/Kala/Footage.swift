@@ -41,6 +41,9 @@ final class Footage {
         // Files with speech that were read before are read once more.
         if listens { attempt { try open().run("UPDATE file SET done = 3 WHERE speech = 1 AND done = 1 AND id NOT IN (SELECT file FROM said)") }; refresh(); work() }
     } }
+    /// Tags are suggested once all files are read.
+    var suggests = UserDefaults.standard.object(forKey: "footageSuggests") as? Bool ?? true { didSet { UserDefaults.standard.set(suggests, forKey: "footageSuggests"); if suggests { work() } } }
+    @ObservationIgnored private(set) lazy var intake = Intake(self)
     /// Reading waits during an export and while `preview` plays.
     @ObservationIgnored var exporting: () -> Bool = { false }
     @ObservationIgnored weak var preview: Preview?
@@ -70,8 +73,8 @@ final class Footage {
 
     private func attempt(_ work: () throws -> Void) { do { try work() } catch { problem = error.localizedDescription } }
 
-    /// Reads the state of the index for the panel.
-    func refresh() {
+    /// Reads the state of the index for the panel. The suggestions stay as they are while files are read.
+    func refresh(reading: Bool = false) {
         attempt {
             let store = try open(), mounted = Volume.connected()
             drives = try store.volumeNames()
@@ -92,6 +95,7 @@ final class Footage {
             collections = try store.collections()
             for column in ["camera", "profile", "tag"] { choices[column] = try store.choices(column) }
         }
+        if !reading { intake.reload() }
     }
 
     // MARK: Folders
@@ -199,8 +203,12 @@ final class Footage {
                         }
                     }
                     if !folders.isEmpty { refresh(); continue }
-                    guard download.ready, let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) AND gone = 0 AND volume IN (\(marks)) ORDER BY done > 0, volume, path LIMIT \(skip.count + 1)", [store.model] + volumes, read: { FootageStore.file($0) })
-                        .first(where: { !skip.contains($0.id) }) else { break }
+                    guard download.ready else { break }
+                    guard let next = try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) AND gone = 0 AND volume IN (\(marks)) ORDER BY done > 0, volume, path LIMIT \(skip.count + 1)", [store.model] + volumes, read: { FootageStore.file($0) })
+                        .first(where: { !skip.contains($0.id) }) else {
+                        guard suggests, try await suggest(store) else { break }
+                        continue
+                    }
                     (now, changed, rounds) = (next.name, true, [:])
                     let model = try await loaded(), url = mounted[next.volume]!.root.appending(path: next.path), indexer = FootageIndexer(store: store, rest: { [weak self] in await self?.rest() })
                     let hear = listens && next.kind != .image && Captioner.installed && Captioner.shared.ready ? Self.hear : nil
@@ -209,7 +217,7 @@ final class Footage {
                         // A drive that was pulled out is no fault of the file.
                         if FileManager.default.isReadableFile(atPath: url.path) { try store.failed(next.id, error.localizedDescription) } else { skip.insert(next.id) }
                     }
-                    refresh()
+                    refresh(reading: true)
                 }
             } catch { problem = error.localizedDescription }
             (job, now) = (nil, nil)
@@ -217,6 +225,19 @@ final class Footage {
             // Folders may have come in while this was stopping.
             if Task.isCancelled { work() }
         }
+    }
+
+    /// One part of the work on suggestions. false when nothing is left to do.
+    private func suggest(_ store: FootageStore) async throws -> Bool {
+        let suggester = Suggester(store: store, rest: { [weak self] in await self?.rest() })
+        if try await suggester.look() { now = "Looking for tags"; return true }
+        let new = try await suggester.suggest { texts in
+            now = "Looking for tags"
+            let model = try await loaded()
+            return try await Task.detached(priority: .utility) { try texts.map { try model.vector(for: $0) } }.value
+        }
+        if new { intake.reload() }
+        return new
     }
 
     private func rest() async {
@@ -292,6 +313,8 @@ final class Footage {
         let store = try open(), names = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         try store.together {
             for file in files { for name in names { try store.run(remove ? "DELETE FROM tag WHERE file = ? AND name = ?" : "INSERT OR IGNORE INTO tag VALUES (?, ?)", file, String(name.prefix(60))) } }
+            // Otherwise a tag that is taken off would be suggested again.
+            if remove { for file in files { for name in names { try store.run("INSERT OR IGNORE INTO declined SELECT file, name FROM suggestion WHERE file = ? AND name = ?", file, name) } } }
         }
         refresh()
         work()

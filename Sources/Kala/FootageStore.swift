@@ -118,14 +118,20 @@ final class FootageStore: @unchecked Sendable {
             "change (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, kind TEXT NOT NULL, name TEXT NOT NULL, value INTEGER, date REAL NOT NULL, saved INTEGER DEFAULT 0, PRIMARY KEY (file, kind, name))",
             // Size and date of the file in `.kala` that holds what is known of a file. `problem` is damaged or newer.
             "support (file INTEGER PRIMARY KEY REFERENCES file ON DELETE CASCADE, bytes INTEGER NOT NULL, date REAL NOT NULL, problem TEXT)",
+            // Made by `Suggester`, and can be made again at any time. Search does not read them.
+            "look (moment INTEGER PRIMARY KEY REFERENCES moment ON DELETE CASCADE, labels TEXT NOT NULL, light REAL, sharp REAL)",
+            "suggestion (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, name TEXT NOT NULL, score REAL NOT NULL, PRIMARY KEY (file, name))",
+            "flaw (file INTEGER NOT NULL REFERENCES file ON DELETE CASCADE, kind TEXT NOT NULL, other INTEGER, PRIMARY KEY (file, kind))",
         ] { try run("CREATE TABLE IF NOT EXISTS " + table) }
-        for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
+        for index in ["moment_file ON moment (file)", "said_file ON said (file)", "file_bytes ON file (bytes)", "file_hash ON file (hash)"] { try run("CREATE INDEX IF NOT EXISTS " + index) }
         // By trigger, so that nobody who writes a tag can forget it. Not while the file itself goes.
+        // Not OR REPLACE: SQLite takes the rule of the statement that sets off the trigger, and INSERT OR IGNORE would leave a removal standing.
+        let over = "ON CONFLICT (file, kind, name) DO UPDATE SET value = excluded.value, date = excluded.date, saved = 0"
         for (kind, name, value) in [("tag", "name", "1"), ("declined", "name", "1"), ("mark", "at", "NEW.keep")] {
             // Later than all that is known of it, also when the clock of another Mac runs ahead.
             func now(_ row: String) -> String { "max(unixepoch('subsec'), coalesce((SELECT date + 0.001 FROM change WHERE file = \(row).file AND kind = '\(kind)' AND name = CAST(\(row).\(name) AS TEXT)), 0))" }
-            try run("CREATE TRIGGER IF NOT EXISTS \(kind)_set AFTER INSERT ON \(kind) BEGIN INSERT OR REPLACE INTO change VALUES (NEW.file, '\(kind)', NEW.\(name), \(value), \(now("NEW")), 0); END")
-            try run("CREATE TRIGGER IF NOT EXISTS \(kind)_unset AFTER DELETE ON \(kind) WHEN EXISTS (SELECT 1 FROM file WHERE id = OLD.file) BEGIN INSERT OR REPLACE INTO change VALUES (OLD.file, '\(kind)', OLD.\(name), NULL, \(now("OLD")), 0); END")
+            try run("CREATE TRIGGER IF NOT EXISTS \(kind)_set AFTER INSERT ON \(kind) BEGIN INSERT INTO change VALUES (NEW.file, '\(kind)', NEW.\(name), \(value), \(now("NEW")), 0) \(over); END")
+            try run("CREATE TRIGGER IF NOT EXISTS \(kind)_unset AFTER DELETE ON \(kind) WHEN EXISTS (SELECT 1 FROM file WHERE id = OLD.file) BEGIN INSERT INTO change VALUES (OLD.file, '\(kind)', OLD.\(name), NULL, \(now("OLD")), 0) \(over); END")
             // From before the table was there.
             try run("INSERT OR IGNORE INTO change SELECT file, '\(kind)', \(name), \(value.replacing("NEW.", with: "")), 0, 0 FROM \(kind)")
         }
