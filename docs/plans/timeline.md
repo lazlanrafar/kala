@@ -47,3 +47,16 @@ Timeline multitrack dengan cara kerja CapCut.
 
 - [ ] Scroll dan zoom diukur dengan Instruments pada 500 klip
 - [ ] Hasil dan mesin yang dipakai dicatat di docs/research
+
+### [Timeline] : Gerakan yang mengikuti tangan
+
+| Jenis | Prioritas | Status | Mulai (estimasi) | Selesai (estimasi) |
+| --- | --- | --- | --- | --- |
+| story | high | done | 2026-12-31 | 2026-12-31 |
+
+Alasan dan angka awalnya ada di laporan `../reports/UI UX editor video Mac.html` dan `../reports/Garis timeline yang sticky.html`.
+
+- [x] Clip menempel di pointer, tetangganya memberi tempat, dan track utama tidak bergeser
+- [x] Player menunjukkan frame di ujung potongan, juga di luar bagian yang sudah dipakai
+- [x] Playhead berhenti sejenak di potongan, dan tampilan hanya bergerak atas permintaan pengguna
+- [ ] Jarak menempel dan kecepatannya dicoba di trackpad dan disetujui pengguna

@@ -27,6 +27,24 @@
 - Tombol Check timeline menunjukkan layar kosong, potongan sisa, dan caption yang terlalu cepat.
 - Sebelum perubahan besar, duplikat project dan beri nomor: v2, v3.
 
+**Gerakan di timeline**
+- Klik clip memilihnya dan memindahkan playhead ke titik itu. ⌥ klik hanya memilih.
+- Clip yang diseret menempel di pointer. Kotak putus-putus menunjukkan tempat jatuhnya. Esc membatalkan.
+- ⌥ seret menggandakan clip. ⌥⌘ seret mengganti bagian rekaman yang tampil (slip). ⌘ seret di potongan menggeser potongannya (roll).
+- Saat menarik ujung clip, player menunjukkan frame di ujung itu. Tahan ⌥ untuk melihat sisi lain potongan. Garis merah berarti rekamannya habis.
+- Clip menempel di potongan, penanda, dan playhead. Tahan N saat menyeret untuk mematikannya sementara.
+- Playhead berhenti sejenak di potongan, lalu menyusul pointer. Kalau digeser cepat, playhead lewat begitu saja. Tahan ⌘ untuk geser pelan tanpa menempel. Dayanya diatur di menu View.
+- Saat video diputar, kamu bebas scroll ke tempat lain. Tampilan baru mengikuti playhead lagi setelah kamu menekan play.
+- B memilih alat split, lalu klik di clip untuk memotong. A atau Esc kembali ke alat pilih.
+- ⇧Z menampilkan seluruh project, dan sekali lagi untuk kembali. Z mendekat ke clip yang dipilih, X kembali.
+- Garis putus-putus di antara dua clip berarti potongan itu tidak membuang apa pun. Klik kanan, lalu Join With Next Clip.
+
+**Mengambil footage**
+- Arahkan pointer ke kartu video untuk mengintip isinya. I dan O menandai bagiannya, E memasukkannya di playhead, X menghapus tanda.
+- Garis berwarna di bawah kartu menunjukkan bagian yang sudah dipakai.
+- Pilih beberapa file dengan ⌘ klik atau ⇧ klik, lalu seret sekaligus.
+- Teks, efek, transisi, dan filter bisa diseret langsung ke clip atau potongan.
+
 **Memotong**
 - Setiap potongan harus punya alasan: info baru, reaksi, gerakan, atau lucu.
 - Jangan memotong di tengah kata.

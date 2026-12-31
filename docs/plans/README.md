@@ -1,6 +1,6 @@
 # Rencana kerja
 
-Halaman ini berisi urutan kerja, dengan satu epic per modul dan 32 story di bawahnya.
+Halaman ini berisi urutan kerja, dengan satu epic per modul dan 33 story di bawahnya.
 
 Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Status dilihat pada 31 Desember 2026. Centang berarti sudah dibuat, tetapi belum diperiksa ulang satu per satu dengan kamu. Yang belum dicentang butuh footage asli, pengukuran, atau belum dibuat.
 
@@ -9,7 +9,7 @@ Semua tanggal adalah estimasi sebagai pengisi awal, dan silakan kamu ubah. Statu
 | Urutan | Epic | Prioritas | Status | Mulai | Selesai | Story |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | [Video Engine](video-engine.md) | high | in progress | 2026-12-31 | 2027-01-20 | 5 |
-| 2 | [Timeline](timeline.md) | high | in progress | 2026-12-31 | 2027-01-15 | 4 |
+| 2 | [Timeline](timeline.md) | high | in progress | 2026-12-31 | 2027-01-15 | 5 |
 | 3 | [Editor UI](editor-ui.md) | high | in progress | 2026-12-31 | 2027-01-18 | 4 |
 | 4 | [Agent](agent.md) | high | in progress | 2027-01-08 | 2027-02-10 | 6 |
 | 5 | [Style Effects](style-effects.md) | medium | in progress | 2027-01-13 | 2027-02-26 | 6 |
