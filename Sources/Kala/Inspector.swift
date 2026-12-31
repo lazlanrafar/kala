@@ -90,7 +90,13 @@ struct Inspector: View {
         case "Animation": AnimationSection(editor: editor, clips: clips)
         case "Color": ColorPanel(editor: editor, clips: clips)
         case "Blend": blend(clips)
-        default: transform(clips)
+        default:
+            transform(clips)
+            let films = Set(editor.project.media.filter { $0.kind == .video }.map(\.id))
+            if NoiseStep.isSupported || clips.contains(where: { $0.denoise != nil }), clips.allSatisfy({ $0.mediaID.map(films.contains) == true }) {
+                Divider()
+                NoiseSection(editor: editor, clips: clips)
+            }
         }
     }
 

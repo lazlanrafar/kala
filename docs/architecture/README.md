@@ -81,6 +81,8 @@ Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu d
 
 **Gambar yang diolah** (`PictureWork.swift`) menggantikan gambar asli sebuah clip, misalnya untuk peredam noise dan slow motion halus. Yang diolah hanya bagian yang dipakai clip, dibulatkan ke detik penuh, jadi trim kecil dan split tidak perlu diolah ulang. Setiap frame tetap di waktu yang sama dengan aslinya. Hasilnya disimpan di `Caches/Kala/picture`. Sampai selesai, gambar asli yang tampil, dan export menunggu. Setiap langkah adalah satu `PictureStep`, dan mulai baru di setiap pergantian shot.
 
+**Peredam noise** (`Denoise.swift`) memakai filter temporal VideoToolbox pada gambar file, sebelum warna. Setiap frame dibandingkan dengan satu frame sebelum dan dua frame sesudahnya di shot yang sama. Low, Medium, dan High adalah kekuatan 0,1, 0,7, dan 1. Pada pola gelap buatan, noise turun sekitar sepertiga, lebih dari setengah, dan dua pertiga. Di atas Low, benda bergerak yang seredup noise meninggalkan bayangan tipis. Filter hanya menerima buffer terkompresi, jadi frame disalin ke sana tanpa tag. Dengan tag posisi chroma, `VTPixelTransferSession` menggeser warna setengah piksel. Ukuran gambar harus antara 160 x 64 dan 16384 x 8192.
+
 File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka, setelah 30 hari atau lebih cepat kalau foldernya di atas 10 GB (`ProjectStore.sweep`). Hasil Clean Voice yang 30 hari tidak dipakai, atau yang tertua di atas 10 GB, langsung dihapus karena bisa dibuat lagi.
 
 ## Aturan antar bagian
