@@ -25,8 +25,8 @@ struct GoentingApp: App {
                     .keyboardShortcut("w").disabled(exporting)
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") { typing?.undo() ?? editor.undo() }.keyboardShortcut("z")
-                Button("Redo") { typing?.redo() ?? editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                Button(editor.undoName.map { "Undo \($0)" } ?? "Undo") { typing?.undo() ?? editor.undo() }.keyboardShortcut("z")
+                Button(editor.redoName.map { "Redo \($0)" } ?? "Redo") { typing?.redo() ?? editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .pasteboard) {
                 Button("Cut") { typed(#selector(NSText.cut(_:))) ? () : editor.cutSelection() }.keyboardShortcut("x")
@@ -41,13 +41,19 @@ struct GoentingApp: App {
                 Button("Duplicate") { editor.duplicate() }.keyboardShortcut("d").disabled(editor.selection.isEmpty)
                 Divider()
                 Button("Select All") { typed(#selector(NSText.selectAll(_:))) ? () : editor.selectAll() }.keyboardShortcut("a")
+                Button("Select All to the Left") { editor.selectToTheLeft() }.disabled(home)
                 Button("Select All to the Right") { editor.selectToTheRight() }.keyboardShortcut("a", modifiers: [.command, .shift]).disabled(home)
+            }
+            CommandGroup(before: .toolbar) {
+                ViewMenu(editor: editor)
+                Divider()
             }
             CommandMenu("Clip") {
                 Button("Split") { editor.split() }.keyboardShortcut("b").disabled(home)
                 Button("Delete Left") { editor.splitAndDelete(.leading) }.disabled(home)
                 Button("Delete Right") { editor.splitAndDelete(.trailing) }.disabled(home)
                 Button("Delete") { editor.deleteSelection() }.disabled(!editor.canEditSelection)
+                Button("Join With Next Clip") { editor.join() }.disabled(!editor.canJoin)
                 Divider()
                 Button("Freeze Frame") { editor.freeze() }.disabled(!editor.canFreeze)
                 Button("Reverse") { Reverser.shared.start(editor) }.disabled(!editor.free.contains { editor.project.reversal(of: $0) != nil })
@@ -59,12 +65,84 @@ struct GoentingApp: App {
                 Divider()
                 Button("Add Marker") { markPlayhead(editor) }.disabled(editor.project.duration == 0)
             }
+            CommandMenu("Timeline") { TimelineMenu(editor: editor) }
+            CommandMenu("Playback") { PlaybackMenu(editor: editor) }
         }
     }
 
     /// While a text field is being edited, undo and the clipboard belong to the text.
     private func typed(_ action: Selector) -> Bool { NSApp.keyWindow?.firstResponder is NSText && NSApp.sendAction(action, to: nil, from: nil) }
     private var typing: UndoManager? { (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager }
+}
+
+// Keys without Command are not in the menus: a menu would take them from text fields. The Shortcuts popover lists them.
+
+struct ViewMenu: View {
+    @Bindable var editor: Editor
+    @AppStorage("agentOpen") private var agentOpen = false
+    @AppStorage("scopesOpen") private var scopesOpen = false
+
+    var body: some View {
+        Group {
+            Button("Zoom In") { editor.zoom(by: 1.4) }.keyboardShortcut("+")
+            Button("Zoom Out") { editor.zoom(by: 1 / 1.4) }.keyboardShortcut("-")
+            Button("Zoom to Fit") { editor.zoomToFit() }.disabled(editor.project.duration == 0)
+            Button("Zoom to Selection") { editor.zoomToSelection() }.disabled(editor.selection.isEmpty)
+            Button("Back to Last Zoom") { editor.zoomBack() }
+            Divider()
+            Picker("Track Height", selection: $editor.trackSize) { ForEach(TrackSize.allCases, id: \.self) { Text($0.rawValue) } }
+            Toggle("Preview Axis", isOn: $editor.skimming)
+            Picker("Playhead Stickiness", selection: $editor.stick) { ForEach(Stick.allCases, id: \.self) { Text($0.rawValue) } }
+            Toggle("Trackpad Taps", isOn: $editor.haptics)
+            Divider()
+            Toggle("Agent Panel", isOn: $agentOpen)
+            Toggle("Video Scopes", isOn: $scopesOpen)
+        }
+        .disabled(editor.file == nil)
+    }
+}
+
+struct TimelineMenu: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
+        Group {
+            Picker("Tool", selection: $editor.blade) {
+                Text("Select Tool").tag(false)
+                Text("Split Tool").tag(true)
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Divider()
+            Toggle("Snapping", isOn: $editor.snapping)
+            Toggle("Main Track Magnet", isOn: Binding(get: { editor.project.magnet }, set: { _ in editor.toggleMagnet() }))
+            Toggle("Linkage", isOn: Binding(get: { editor.project.linked }, set: { _ in editor.toggleLinkage() }))
+        }
+        .disabled(editor.file == nil)
+    }
+}
+
+struct PlaybackMenu: View {
+    let editor: Editor
+
+    var body: some View {
+        let preview = editor.preview
+        Group {
+            Button(preview.isPlaying ? "Pause" : "Play") { preview.togglePlay() }
+            Button("Play Forward") { preview.shuttle(.forward) }
+            Button("Play Backward") { preview.shuttle(.back) }
+            Divider()
+            Button("Previous Frame") { preview.seek(preview.frame - 1) }
+            Button("Next Frame") { preview.seek(preview.frame + 1) }
+            Button("Previous Cut") { editor.jump(.cut, forward: false) }
+            Button("Next Cut") { editor.jump(.cut, forward: true) }
+            Button("Previous Marker") { editor.jump(.marker, forward: false) }
+            Button("Next Marker") { editor.jump(.marker, forward: true) }
+            Divider()
+            Button("Go to Start") { preview.seek(0) }
+            Button("Go to End") { preview.seek(editor.project.duration) }
+        }
+        .disabled(editor.project.duration == 0)
+    }
 }
 
 /// The home page, or the editor while a project is open.
@@ -121,8 +199,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["GOENTING_PROJECT"] == nil { try? home.store.sweep(Reverser.shared.folder) }
         Footage.shared.exporting = { [exporter] in exporter.progress != nil }
         if let path = ProcessInfo.processInfo.environment["GOENTING_PROJECT"] { editor.open(URL(filePath: path)) }
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [editor] event in
-            MainActor.assumeIsolated { Self.handle(event, editor) } ? nil : event
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [editor] event in
+            MainActor.assumeIsolated {
+                if event.type == .keyDown { return Self.handle(event, editor, in: NSApp.keyWindow) }
+                editor.press += 1
+                return false
+            } ? nil : event
         }
     }
 
@@ -142,17 +224,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Single-key shortcuts. Menus cannot own these, they would swallow typing in text fields.
-    private static func handle(_ event: NSEvent, _ editor: Editor) -> Bool {
-        let window = NSApp.keyWindow
-        guard editor.file != nil, event.modifierFlags.isDisjoint(with: [.command, .option, .control]),
-              !(window?.firstResponder is NSText), window?.attachedSheet == nil, !(window is NSPanel) else { return false }
-        if let key = event.charactersIgnoringModifiers?.lowercased(), editor.libraryKey(key) { return true }
-        let preview = editor.preview, step = event.modifierFlags.contains(.shift) ? 10 : 1
-        switch (event.keyCode, event.charactersIgnoringModifiers?.lowercased()) {
+    static func handle(_ event: NSEvent, _ editor: Editor, in window: NSWindow?) -> Bool {
+        guard editor.file != nil, window?.attachedSheet == nil, !(window is NSPanel) else { return false }
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? "", shift = event.modifierFlags.contains(.shift)
+        // A menu item has one key, and Zoom In shows the plus sign.
+        if key == "=", event.modifierFlags.intersection([.command, .option, .control]) == .command {
+            editor.zoom(by: 1.4)
+            return true
+        }
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]), !(window?.firstResponder is NSText) else { return false }
+        // The timeline lets go of snapping while N is held during a drag.
+        if key == "n", editor.canvas?.isDragging == true { return false }
+        // Held down, these would flicker or run away.
+        if event.isARepeat, " npsmzxcab[]`".contains(key) || editor.nudgeSwaps && [43, 47].contains(event.keyCode) { return true }
+        if editor.libraryKey(key) { return true }
+        let preview = editor.preview, step = shift ? 5 : 1
+        switch (event.keyCode, key) {
         case (49, _): preview.togglePlay()
         case (51, _), (117, _): editor.deleteSelection()
-        case (123, _): preview.seek(max(0, preview.frame - step))
-        case (124, _): preview.seek(min(editor.project.duration, preview.frame + step))
+        case (123, _): preview.seek(preview.frame - step)
+        case (124, _): preview.seek(preview.frame + step)
         case (126, _): editor.jump(step == 1 ? .cut : .marker, forward: false)
         case (125, _): editor.jump(step == 1 ? .cut : .marker, forward: true)
         case (43, _): editor.nudge(-step)
@@ -165,6 +256,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case (119, _): preview.seek(editor.project.duration)
         case (_, "q"): editor.splitAndDelete(.leading)
         case (_, "w"): editor.splitAndDelete(.trailing)
+        case (_, "a"): editor.blade = false
+        case (_, "b"): editor.blade = true
+        case (_, "n"): editor.snapping.toggle()
+        case (_, "p"): editor.toggleMagnet()
+        case (_, "`"): editor.toggleLinkage()
+        case (_, "s"): editor.skimming.toggle()
+        case (_, "["): editor.selectToTheLeft()
+        case (_, "]"): editor.selectToTheRight()
+        case (_, "z"): shift ? editor.zoomToFit() : editor.zoomToSelection()
+        case (_, "x"): editor.zoomBack()
+        case (_, "c"): editor.playheadToPointer()
         default: return false
         }
         return true
@@ -201,4 +303,36 @@ func importPanel(_ editor: Editor) {
     panel.allowedContentTypes = [.movie, .audio, .image]
     guard panel.runModal() == .OK else { return }
     Task { await editor.importFiles(panel.urls) }
+}
+
+/// The keys, for the Shortcuts popover.
+struct ShortcutList: View {
+    private typealias Section = (name: String, rows: [(name: String, keys: String)])
+    private static let columns: [[Section]] = [
+        [("Play", [("Play or pause", "Space"), ("Play backward, stop, forward", "J K L"), ("Previous or next frame", "← →"), ("Five frames", "⇧← ⇧→"), ("Previous or next cut", "↑ ↓"),
+                   ("Previous or next marker", "⇧↑ ⇧↓"), ("Start or end", "Home End"), ("Playhead to the pointer", "C"), ("Add or name marker", "M")]),
+         ("View", [("Zoom in or out", "⌘+ ⌘−"), ("Zoom with the pointer", "⌘ scroll or pinch"), ("Zoom to fit", "⇧Z"), ("Zoom to selection", "Z"), ("Back to the last zoom", "X"), ("Preview axis", "S")]),
+         ("Project", [("Import", "⌘I"), ("Export", "⌘E"), ("Undo or redo", "⌘Z ⇧⌘Z")])],
+        [("Cut", [("Select tool", "A"), ("Split tool", "B"), ("Split at the playhead", "⌘B"), ("Delete left or right of the playhead", "Q W"), ("Delete", "⌫"),
+                  ("Move a cut (roll)", "⌘ drag on the cut"), ("Detach audio", "⇧⌘S")]),
+         ("Clips", [("Select all", "⌘A"), ("Select all to the left or right", "[ ]"), ("Cut, copy, paste", "⌘X ⌘C ⌘V"), ("Paste all attributes", "⌥⌘V"), ("Duplicate", "⌘D"),
+                    ("Move by 1 or 5 frames", ", .  or  ⇧, ⇧."), ("Swap with the next on the main track", ", .")]),
+         ("Timeline", [("Snapping", "N"), ("Main track magnet", "P"), ("Linkage", "` (backtick)")])],
+    ]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 36) {
+            ForEach(Self.columns.indices, id: \.self) { column in
+                Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 7) {
+                    ForEach(Self.columns[column], id: \.name) { section in
+                        Text(section.name).fontWeight(.semibold).padding(.top, section.name == Self.columns[column][0].name ? 0 : 8).accessibilityAddTraits(.isHeader)
+                        ForEach(section.rows, id: \.name) { row in
+                            GridRow { Text(row.name); Text(row.keys).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+    }
 }

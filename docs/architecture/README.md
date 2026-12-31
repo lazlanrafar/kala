@@ -38,8 +38,10 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 
 **Editor** di `Sources/Goenting/Editor.swift` adalah lapisan perintahnya:
 
-- `edit` menjalankan satu perubahan yang bisa di-undo. Perubahan slider dengan kunci yang sama dalam satu detik menjadi satu langkah undo.
-- Undo dan redo menyimpan salinan project.
+- `edit` menjalankan satu perubahan yang bisa di-undo. Perubahan slider dengan kunci yang sama selama satu tekanan mouse menjadi satu langkah undo. Dari keyboard, batasnya satu detik.
+- Undo dan redo menyimpan salinan project. Nama langkahnya dihitung dari beda dua project (`Project.changeName`), dan clip yang kembali langsung terpilih. Giliran agent yang sudah selesai di-undo sekaligus. Yang diubah pengguna di tengah giliran itu tetap ada.
+- Playhead ikut bergeser bersama gambarnya kalau edit menggeser track utama (`Project.playhead`). Kalau gambar itu terhapus, nomor framenya tetap.
+- Posisi playhead dan zoom terakhir tiap project disimpan di UserDefaults, bukan di file project.
 - Import membaca video, audio, dan gambar, lalu melaporkan file yang tidak bisa dibuka.
 - Autosave berjalan setengah detik setelah perubahan pertama yang belum tersimpan, jadi edit beruntun tidak menundanya. Versi lama disimpan di `.versions`. File yang tidak terbaca disimpan dengan nama lain, tidak ditimpa. Project yang hanya dilihat tidak ditulis ulang. Kalau simpan gagal saat app ditutup, app bertanya dulu.
 - Hanya satu salinan app yang bisa memakai satu folder project, lewat `ProjectStore.claim`.

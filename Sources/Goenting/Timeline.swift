@@ -265,6 +265,7 @@ final class TimelineCanvas: NSView {
     private var pointer = CGPoint.zero
     /// False until the pointer has left the click tolerance.
     private var dragging = false
+    var isDragging: Bool { dragging }
     private var change: ((inout Project) -> Void)?
     private var snapLine: Int?
     private var ghosts: [CGRect] = []

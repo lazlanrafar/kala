@@ -168,14 +168,6 @@ private struct TopBar: View {
     @State private var showVersions = false
     @State private var showShortcuts = false
 
-    private let shortcuts = [
-        ("Play or pause", "Space"), ("Split", "⌘B"), ("Delete left", "Q"), ("Delete right", "W"), ("Delete", "⌫"),
-        ("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Previous or next frame", "← →"), ("Ten frames", "⇧← ⇧→"),
-        ("Back a second, stop, play or 2x", "J K L"), ("Previous or next cut", "↑ ↓"), ("Previous or next marker", "⇧↑ ⇧↓"), ("Add or name marker", "M"),
-        ("Nudge clips by 1 or 10 frames", ", .  or  ⇧, ⇧."), ("Cut, copy, paste", "⌘X ⌘C ⌘V"), ("Paste all attributes", "⌥⌘V"), ("Duplicate", "⌘D"),
-        ("Select all, or all to the right", "⌘A  ⇧⌘A"), ("Detach audio", "⇧⌘S"), ("Move a cut (roll)", "⌘ drag on the cut"), ("Change the part shown (slip)", "⌥ drag"),
-        ("Zoom timeline", "⌘ scroll or pinch"), ("Import", "⌘I"), ("Export", "⌘E"),
-    ]
 
     var body: some View {
         ZStack {
@@ -201,12 +193,7 @@ private struct TopBar: View {
                 Button { showShortcuts = true } label: { Label("Shortcuts", systemImage: "keyboard").padding(.horizontal, 10).frame(height: 24) }
                     .background(Theme.control, in: .rect(cornerRadius: 4))
                     .popover(isPresented: $showShortcuts, arrowEdge: .bottom) {
-                        Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 7) {
-                            ForEach(shortcuts, id: \.0) { row in
-                                GridRow { Text(row.0); Text(row.1).foregroundStyle(.secondary) }
-                            }
-                        }
-                        .padding(16)
+                        ShortcutList()
                     }
                 Button { exporter.start(editor) } label: { Label("Export", systemImage: "square.and.arrow.up").fontWeight(.semibold).padding(.horizontal, 12).frame(height: 24) }
                     .foregroundStyle(.black)
