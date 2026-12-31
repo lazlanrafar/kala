@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Goenting",
+    name: "Kala",
     platforms: [.macOS(.v26)],
     targets: [
-        .executableTarget(name: "Goenting", resources: [.copy("Fonts")], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "GoentingTests", dependencies: ["Goenting"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Kala", resources: [.copy("Fonts")], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "KalaTests", dependencies: ["Kala"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

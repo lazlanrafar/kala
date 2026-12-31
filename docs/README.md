@@ -1,6 +1,6 @@
-# Dokumentasi Goenting
+# Dokumentasi Kala
 
-Indeks semua halaman. Goenting adalah nama kerja untuk editor video Mac pribadi.
+Indeks semua halaman. Kala adalah editor video Mac pribadi. Sampai 2026-12-31 namanya Goenting.
 
 | Folder | Halaman | Isi |
 | --- | --- | --- |

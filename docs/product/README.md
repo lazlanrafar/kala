@@ -1,6 +1,6 @@
 # Kebutuhan produk
 
-Goenting adalah editor video Mac pribadi yang tampil dan bekerja seperti CapCut, dengan agent yang ikut mengedit secara langsung.
+Kala adalah editor video Mac pribadi yang tampil dan bekerja seperti CapCut, dengan agent yang ikut mengedit secara langsung.
 
 ## Masalah
 

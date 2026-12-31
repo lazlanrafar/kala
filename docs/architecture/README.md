@@ -34,9 +34,9 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 
 ## Yang sudah ada
 
-**Project** di `Sources/Goenting/Model.swift` adalah seluruh dokumen sebagai satu nilai: media, track, rasio, dan magnet track utama. Fungsinya `place`, `move`, `trim`, `split`, `remove`, `setSpeed`, dan `update`. Fungsi itu tidak menyentuh layar atau file, jadi bisa diuji langsung.
+**Project** di `Sources/Kala/Model.swift` adalah seluruh dokumen sebagai satu nilai: media, track, rasio, dan magnet track utama. Fungsinya `place`, `move`, `trim`, `split`, `remove`, `setSpeed`, dan `update`. Fungsi itu tidak menyentuh layar atau file, jadi bisa diuji langsung.
 
-**Editor** di `Sources/Goenting/Editor.swift` adalah lapisan perintahnya:
+**Editor** di `Sources/Kala/Editor.swift` adalah lapisan perintahnya:
 
 - `edit` menjalankan satu perubahan yang bisa di-undo. Perubahan slider dengan kunci yang sama selama satu tekanan mouse menjadi satu langkah undo. Dari keyboard, batasnya satu detik.
 - Undo dan redo menyimpan salinan project. Nama langkahnya dihitung dari beda dua project (`Project.changeName`), dan clip yang kembali langsung terpilih. Giliran agent yang sudah selesai di-undo sekaligus. Yang diubah pengguna di tengah giliran itu tetap ada.

@@ -1,6 +1,6 @@
 # Cek warna dengan DaVinci Resolve
 
-Goenting belum dibandingkan langsung dengan Resolve. Langkah ini untuk mengeceknya sendiri.
+Kala belum dibandingkan langsung dengan Resolve. Langkah ini untuk mengeceknya sendiri.
 
 1. Buat chart 8 patch abu-abu:
 
@@ -15,11 +15,11 @@ ffmpeg -f lavfi -i "color=black:s=1920x1080:r=24:d=5,format=yuv422p10le,geq=lum=
 |---|---|---|---|---|---|---|---|---|
 | Tanpa grade | 64 | 95 | 285 | 420 | 502 | 598 | 700 | 940 |
 | Gain master 0.80 | 64 | 89 | 241 | 349 | 414 | 491 | 573 | 765 |
-| Input S-Log3 / S-Gamut3.Cine di Goenting | 64 | 64 | 282 | 486 | 671 | 853 | 911 | 940 |
+| Input S-Log3 / S-Gamut3.Cine di Kala | 64 | 64 | 282 | 486 | 671 | 853 | 911 | 940 |
 | Color Space Transform ke Rec.709 Gamma 2.4, tone mapping None (dihitung dari rumus) | 64 | 64 | 282 | 486 | 671 | 940 | 940 | 940 |
 
-Di atas 671 hasilnya memang berbeda, karena Goenting meredam highlight. Untuk LUT, pasang file .cube yang sama di kedua app; interpolasi di Resolve harus Tetrahedral.
+Di atas 671 hasilnya memang berbeda, karena Kala meredam highlight. Untuk LUT, pasang file .cube yang sama di kedua app; interpolasi di Resolve harus Tetrahedral.
 
 ## Kenapa preview bisa terlihat beda
 
-File ekspor bertanda 1-1-1. Preview Goenting dan QuickTime memakai pembacaan macOS, sekitar gamma 1.96. Monitor referensi memakai gamma 2.4, jadi bayangan di sana lebih gelap. Resolve menawarkan "Rec.709-A" untuk menyesuaikan tampilan di Mac. Goenting tidak mengubah nilai warna untuk menutupi perbedaan ini, jadi bandingkan angkanya, bukan tampilan dua jendela.
+File ekspor bertanda 1-1-1. Preview Kala dan QuickTime memakai pembacaan macOS, sekitar gamma 1.96. Monitor referensi memakai gamma 2.4, jadi bayangan di sana lebih gelap. Resolve menawarkan "Rec.709-A" untuk menyesuaikan tampilan di Mac. Kala tidak mengubah nilai warna untuk menutupi perbedaan ini, jadi bandingkan angkanya, bukan tampilan dua jendela.
