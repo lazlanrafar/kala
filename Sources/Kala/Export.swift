@@ -289,6 +289,7 @@ extension Preview {
         for media in project.voiced {
             do { try await voice.make(media) } catch where !Task.isCancelled { throw EngineError("The voice in \(media.name) could not be cleaned. \(error.localizedDescription)") }
         }
+        try await pictures.finish(project.pictureParts())
         let timing = Timing(project)
         guard timing.duration > 0 else { throw EngineError("The timeline is empty.") }
         func file(_ url: URL) -> (any NSObjectProtocol)? { try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier }

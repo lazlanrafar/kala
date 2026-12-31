@@ -430,14 +430,14 @@ extension Project {
         for (t, clip) in free(ids) where clip.id != model.id {
             let sees = tracks[t].kind != .audio, hears = tracks[t].kind != .text
             // First, since a change of speed moves keyframes, and the pasted ones have their times already.
-            if which.contains(.speed), source(clip) != nil, model.mediaID != nil, clip.speed != model.speed { setSpeed(clip.id, model.speed) }
+            if which.contains(.speed), source(clip) != nil, model.mediaID != nil { if clip.speed != model.speed { setSpeed(clip.id, model.speed) }; update(clip.id) { $0.smooth = model.smooth } }
             update(clip.id) { c in
                 if which.contains(.placement), sees, !model.audioOnly, !c.adjustment, !model.adjustment {
                     (c.scale, c.x, c.y, c.rotation, c.opacity, c.mirrored, c.motion, c.keys) = (model.scale, model.x, model.y, model.rotation, model.opacity, model.mirrored, model.motion, model.keys)
                     if c.text == nil, model.text == nil { (c.crop, c.corners) = (model.crop, model.corners) }
                 }
                 if which.contains(.color), sees { (c.look, c.grade, c.colorKeys) = (model.look, model.grade, model.colorKeys) }
-                if which.contains(.effects), sees { c.effects = model.effects.map { var e = $0; e.id = UUID(); if !c.frozen { e.held = nil }; return e } }
+                if which.contains(.effects), sees { if model.mediaID != nil, c.mediaID != nil { c.denoise = model.denoise }; c.effects = model.effects.map { var e = $0; e.id = UUID(); if !c.frozen { e.held = nil }; return e } }
                 if which.contains(.sound) {
                     if hears, model.text == nil, !c.frozen { (c.volume, c.cleanVoice) = (model.volume, model.cleanVoice) }
                     (c.fadeIn, c.fadeOut) = (min(model.fadeIn, c.duration), min(model.fadeOut, max(0, c.duration - model.fadeIn)))
@@ -638,7 +638,7 @@ extension Project {
         }
         let kinds: [(name: String, differ: (Clip, Clip) -> Bool)] = [
             ("Change Text", { $0.text != $1.text }), ("Change Transition", { $0.transition != $1.transition }), ("Change Effects", { $0.effects != $1.effects }),
-            ("Change Color", { $0.look != $1.look || $0.grade != $1.grade || $0.colorKeys != $1.colorKeys }), ("Change Volume", { $0.volume != $1.volume }), ("Clean Voice", { $0.cleanVoice != $1.cleanVoice }),
+            ("Change Color", { $0.look != $1.look || $0.grade != $1.grade || $0.colorKeys != $1.colorKeys }), ("Change Volume", { $0.volume != $1.volume }), ("Clean Voice", { $0.cleanVoice != $1.cleanVoice }), ("Reduce Noise", { $0.denoise != $1.denoise }), ("Smooth Slow Motion", { $0.smooth != $1.smooth }),
             ("Change Fade", { ($0.fadeIn, $0.fadeOut) != ($1.fadeIn, $1.fadeOut) }), ("Crop", { ($0.crop, $0.corners) != ($1.crop, $1.corners) }), ("Mirror", { $0.mirrored != $1.mirrored }),
             ("Change Opacity", { $0.opacity != $1.opacity }), ("Change Animation", { $0.motion != $1.motion || $0.wordsOver != $1.wordsOver }), ("Change Keyframes", { $0.keys != $1.keys }),
             ("Change Beats", { $0.beats != $1.beats }), ("Rotate", { $0.rotation != $1.rotation }), ("Change Size", { $0.scale != $1.scale }), ("Change Position", { ($0.x, $0.y) != ($1.x, $1.y) }),

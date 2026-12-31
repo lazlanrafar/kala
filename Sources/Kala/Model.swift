@@ -237,6 +237,10 @@ struct Clip: Codable, Identifiable, Hashable {
     var volume = 1.0
     /// How much of the sound is its cleaned copy, 0 to 1. nil is off.
     var cleanVoice: Double?
+    /// How strongly grain is taken out of the picture, 0 to 1. nil is off.
+    var denoise: Double?
+    /// Slow motion gets new frames instead of the same one twice.
+    var smooth = false
     var scale = 1.0
     /// Offset from the canvas centre in canvas pixels, y up.
     var x = 0.0
@@ -638,6 +642,8 @@ extension Clip {
         speed = try c.read(.speed, speed)
         volume = try c.read(.volume, volume)
         cleanVoice = try c.decodeIfPresent(Double.self, forKey: .cleanVoice)
+        denoise = try c.decodeIfPresent(Double.self, forKey: .denoise)
+        smooth = try c.read(.smooth, smooth)
         scale = try c.read(.scale, scale)
         x = try c.read(.x, x)
         y = try c.read(.y, y)

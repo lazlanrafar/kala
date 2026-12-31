@@ -206,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["KALA_PROJECT"] == nil {
             try? home.store.sweep(Reverser.shared.copies.folder)
             editor.preview.voice.clean()
+            editor.preview.pictures.clean()
         }
         Task { await session.link.resume() }
         Footage.shared.exporting = { [exporter] in exporter.target != nil }

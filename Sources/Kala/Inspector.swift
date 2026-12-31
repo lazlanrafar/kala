@@ -226,6 +226,28 @@ private struct CleanVoice: View {
     private func set(_ strength: Double?) { editor.updateSelection("clean voice") { $0.cleanVoice = strength } }
 }
 
+/// How far the worked pictures of these clips are, under the setting that asks for them. Nothing when they are ready.
+struct PictureProgress: View {
+    let editor: Editor
+    let clips: [Clip]
+    let cancel: () -> Void
+
+    var body: some View {
+        switch editor.preview.pictures.state(of: editor.project.pictureParts(of: Set(clips.map(\.id)))) {
+        case .working(let share):
+            HStack(spacing: 10) {
+                Text("Preparing \(Int(share * 100))%").monospacedDigit().foregroundStyle(Theme.dim)
+                ProgressView(value: share).controlSize(.small).accessibilityLabel("Preparing the picture")
+                Button("Cancel", action: cancel).buttonStyle(.pointing).accessibilityLabel("Cancel preparing the picture")
+            }
+        case .failed(let reason):
+            Label("The picture could not be prepared, so the original shows. \(reason)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            Button("Try Again") { editor.preview.retryPictures() }.buttonStyle(.pointing).foregroundStyle(Theme.accent).accessibilityLabel("Try to prepare the picture again")
+        case nil: EmptyView()
+        }
+    }
+}
+
 /// The diamond that sets a keyframe at the playhead, and arrows to the ones beside it.
 struct KeyframeButtons: View {
     let editor: Editor

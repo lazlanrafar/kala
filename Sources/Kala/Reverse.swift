@@ -107,20 +107,7 @@ final class Reverser {
         guard end > from else { throw EngineError("There is nothing to reverse.") }
         var picture: (AVAssetTrack, AVAssetWriterInput)?, sound: (AVAssetTrack, AVAssetWriterInput)?
         if let track = source.video {
-            let (size, transform, formats) = try await track.load(.naturalSize, .preferredTransform, .formatDescriptions)
-            var settings: [String: Any] = [
-                AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: Int(size.width.rounded()), AVVideoHeightKey: Int(size.height.rounded()),
-                AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String, AVVideoQualityKey: 0.85, AVVideoAllowFrameReorderingKey: false] as [String: Any],
-            ]
-            func tag(_ key: CFString) -> String? { formats.first.flatMap { CMFormatDescriptionGetExtension($0, extensionKey: key) as? String } }
-            // Untagged files stay so: the compositor decides what they are.
-            if let primaries = tag(kCMFormatDescriptionExtension_ColorPrimaries), let transfer = tag(kCMFormatDescriptionExtension_TransferFunction), let matrix = tag(kCMFormatDescriptionExtension_YCbCrMatrix) {
-                settings[AVVideoColorPropertiesKey] = [AVVideoColorPrimariesKey: primaries, AVVideoTransferFunctionKey: transfer, AVVideoYCbCrMatrixKey: matrix]
-            }
-            guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw EngineError("macOS cannot write this picture format.") }
-            let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-            input.transform = transform
-            picture = (track, input)
+            picture = (track, try await pictureInput(track, writer))
         }
         if let track = source.audio {
             sound = (track, AVAssetWriterInput(mediaType: .audio, outputSettings: [
@@ -149,6 +136,24 @@ final class Reverser {
         writer.endSession(atSourceTime: end - from)
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? EngineError("The file could not be written.") }
+    }
+
+    /// Writes the picture of `track` again in the same size, colours and orientation.
+    nonisolated static func pictureInput(_ track: AVAssetTrack, _ writer: AVAssetWriter) async throws -> AVAssetWriterInput {
+        let (size, transform, formats) = try await track.load(.naturalSize, .preferredTransform, .formatDescriptions)
+        var settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: Int(size.width.rounded()), AVVideoHeightKey: Int(size.height.rounded()),
+            AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String, AVVideoQualityKey: 0.85, AVVideoAllowFrameReorderingKey: false] as [String: Any],
+        ]
+        func tag(_ key: CFString) -> String? { formats.first.flatMap { CMFormatDescriptionGetExtension($0, extensionKey: key) as? String } }
+        // Untagged files stay so: the compositor decides what they are.
+        if let primaries = tag(kCMFormatDescriptionExtension_ColorPrimaries), let transfer = tag(kCMFormatDescriptionExtension_TransferFunction), let matrix = tag(kCMFormatDescriptionExtension_YCbCrMatrix) {
+            settings[AVVideoColorPropertiesKey] = [AVVideoColorPrimariesKey: primaries, AVVideoTransferFunctionKey: transfer, AVVideoYCbCrMatrixKey: matrix]
+        }
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw EngineError("macOS cannot write this picture format.") }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.transform = transform
+        return input
     }
 
     private struct Lines: @unchecked Sendable {

@@ -13,7 +13,7 @@ final class Preview {
     /// Why part of the preview is missing, for example a file that is gone. nil when all is well.
     private(set) var problem: String?
     @ObservationIgnored let player = AVPlayer()
-    let voice = VoiceCleaner()
+    let voice = VoiceCleaner(), pictures = PictureMaker()
     /// Shows the edge of a clip while it is trimmed, over the normal picture. nil at all other times.
     private(set) var edge: AVPlayer?
 
@@ -126,8 +126,17 @@ final class Preview {
         }
     }
 
-    /// Until a voice is clean, the original sound plays.
-    private func clean() { voice.want(project.voiced) { [weak self] in self.map { $0.sync($0.project) } } }
+    /// Until a voice or picture is ready, the original plays.
+    private func clean() {
+        voice.want(project.voiced) { [weak self] in self.map { $0.sync($0.project) } }
+        pictures.want(project.pictureParts()) { [weak self] in self.map { $0.sync($0.project) } }
+    }
+
+    /// Tries again to make the pictures that failed.
+    func retryPictures() {
+        pictures.forgive()
+        sync(project)
+    }
 
     /// Tries again to clean these files.
     func cleanAgain(_ files: Set<URL>) {
@@ -152,7 +161,8 @@ final class Preview {
     private func problem(_ cut: Cut) -> String? {
         let missing = cut.missing.isEmpty ? [] : ["Cannot read: " + cut.missing.joined(separator: ", ")]
         let noisy = Set(project.voiced.filter { if case .failed = voice.states[$0.url] { true } else { false } }.map(\.name)).subtracting(cut.missing).sorted()
-        let all = missing + (noisy.isEmpty ? [] : ["The voice could not be cleaned in: " + noisy.joined(separator: ", ")]) + project.lutProblems
+        let raw = Set(pictures.states.compactMap { part, state in if case .failed = state { part.url.lastPathComponent } else { nil } }).sorted()
+        let all = missing + (raw.isEmpty ? [] : ["The picture could not be prepared in: " + raw.joined(separator: ", ")]) + (noisy.isEmpty ? [] : ["The voice could not be cleaned in: " + noisy.joined(separator: ", ")]) + project.lutProblems
         return all.isEmpty ? nil : all.joined(separator: "\n")
     }
 
@@ -345,6 +355,8 @@ struct Timing: Hashable, Sendable {
         var lane = 0
         /// The same for sound that crosses over.
         var early = 0, late = 0, side = 0
+        /// Takes the place of the picture of the file.
+        var picture: PictureCopy?
     }
     var rate: FrameRate
     var duration: Int
@@ -368,9 +380,10 @@ struct Timing: Hashable, Sendable {
                 guard let media = clip.mediaID.flatMap({ byID[$0] }), media.kind != .image else { continue }
                 let next = Piece(url: media.url, start: clip.start, duration: clip.duration, sourceIn: clip.sourceIn, speed: clip.speed, audioOnly: clip.audioOnly,
                                  frozen: clip.frozen, before: track.blend(into: c, rate)?.before ?? 0, after: track.blend(into: c + 1, rate)?.after ?? 0, lane: lanes[c],
-                                 early: track.crossing(into: c, rate)?.before ?? 0, late: track.crossing(into: c + 1, rate)?.after ?? 0, side: sides[c])
+                                 early: track.crossing(into: c, rate)?.before ?? 0, late: track.crossing(into: c + 1, rate)?.after ?? 0, side: sides[c],
+                                 picture: project.picturePart(track, c, media).flatMap(PictureMaker.known))
                 // A plain split plays the same, so it needs no rebuild.
-                if let last = pieces.last, last.url == next.url, last.speed == 1, next.speed == 1, last.lane == next.lane, !last.frozen, !next.frozen,
+                if let last = pieces.last, last.url == next.url, last.speed == 1, next.speed == 1, last.lane == next.lane, last.picture == next.picture, !last.frozen, !next.frozen,
                    last.start + last.duration == next.start, last.sourceIn + last.duration == next.sourceIn {
                     pieces[pieces.count - 1].duration += next.duration
                     (pieces[pieces.count - 1].after, pieces[pieces.count - 1].late) = (next.after, next.late)
@@ -481,6 +494,9 @@ struct Cut: @unchecked Sendable {
             for url in [copies.voice, copies.rest] { sources[url] = if let source = known[url] { source } else { await Source(Media(url: url, kind: .audio)) } }
             if let voice = sources[copies.voice], let rest = sources[copies.rest] { cleaned[media.url] = [.voice: voice, .rest: rest] } else { missing.append("the cleaned voice of \(media.name)") }
         }
+        for copy in Set(timing.tracks.values.joined().compactMap(\.picture)) {
+            if let source = known[copy.url] { sources[copy.url] = source } else if let source = await Source(Media(url: copy.url, kind: .video)) { sources[copy.url] = source } else { missing.append("a prepared picture") }
+        }
         try Task.checkCancellation()
         rate = timing.rate
 
@@ -503,8 +519,9 @@ struct Cut: @unchecked Sendable {
             var picture: [Int: AVMutableCompositionTrack] = [:], sound: [Lane: AVMutableCompositionTrack] = [:]
             for piece in pieces {
                 guard let source = sources[piece.url] else { continue }
-                if let track = source.video, !piece.audioOnly {
-                    try Self.insert(piece, timing.rate, of: track, source.videoRange, into: &picture[piece.lane]) { try newTrack(.video) }
+                let copy = if let picture = piece.picture { sources[picture.url] } else { Source?.none }, shift = copy == nil ? .zero : CMTime(seconds: piece.picture!.from, preferredTimescale: 90000)
+                if let track = copy?.video ?? source.video, !piece.audioOnly {
+                    try Self.insert(piece, timing.rate, of: track, copy?.videoRange ?? source.videoRange, from: shift, into: &picture[piece.lane]) { try newTrack(.video) }
                 }
                 if let track = source.audio, !piece.frozen {
                     try Self.insert(piece, timing.rate, of: track, source.audioRange, into: &sound[Lane(source, piece.start, piece.speed, piece.side)]) { try newTrack(.audio) }
@@ -536,14 +553,14 @@ struct Cut: @unchecked Sendable {
         init(_ source: Source, _ start: Int, _ speed: Double, _ side: Int, _ part: Part = .original) { (format, stretched, self.side, self.part) = (source.audioFormat, speed == 1 ? 0 : 1 + start % 4, side, part) }
     }
 
-    /// `target` is made when there is something to put on it: macOS plays no composition that has an empty track.
-    private static func insert(_ piece: Timing.Piece, _ rate: FrameRate, of track: AVAssetTrack, _ available: CMTimeRange,
+    /// `shift` is the time in the file where `track` begins. `target` is made when there is something to put on it: macOS plays no composition that has an empty track.
+    private static func insert(_ piece: Timing.Piece, _ rate: FrameRate, of track: AVAssetTrack, _ available: CMTimeRange, from shift: CMTime = .zero,
                                into target: inout AVMutableCompositionTrack?, new: () throws -> AVMutableCompositionTrack) throws {
         // Many files round the times of their frames, so asking for exactly the start of a frame can give the one before.
         let moment = CMTime(value: 1, timescale: 1000), video = track.mediaType == .video, (before, after) = video ? (piece.before, piece.after) : (piece.early, piece.late)
         let first = rate.time(piece.start - before), end = rate.time(piece.start + piece.duration + after)
         // Exact, not in whole source frames: a composition longer than its instructions does not play, a shorter one ends in black.
-        let wanted = CMTimeRange(start: rate.time(piece.sourceIn) + (video ? moment : .zero) - CMTimeMultiplyByFloat64(rate.time(before), multiplier: piece.speed),
+        let wanted = CMTimeRange(start: rate.time(piece.sourceIn) - shift + (video ? moment : .zero) - CMTimeMultiplyByFloat64(rate.time(before), multiplier: piece.speed),
                                  duration: CMTimeMultiplyByFloat64(rate.time(before + piece.duration + after), multiplier: piece.speed))
         func place(_ t: CMTime) -> CMTime {
             t <= wanted.start ? first : t >= wanted.end ? end : first + CMTimeMultiplyByFloat64(t - wanted.start, multiplier: 1 / piece.speed)
@@ -556,7 +573,7 @@ struct Cut: @unchecked Sendable {
             if stretch { lane.scaleTimeRange(CMTimeRange(start: from, duration: range.duration), toDuration: to - from) }
         }
         if piece.frozen {
-            let at = max(available.start, min(rate.time(piece.sourceIn) + moment, available.end - moment))
+            let at = max(available.start, min(rate.time(piece.sourceIn) - shift + moment, available.end - moment))
             return try put(CMTimeRange(start: at, duration: moment), first, end, stretch: true)
         }
         let (from, to) = (place(available.start), place(available.end))

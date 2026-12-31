@@ -79,6 +79,8 @@ Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu d
 
 **Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
 
+**Gambar yang diolah** (`PictureWork.swift`) menggantikan gambar asli sebuah clip, misalnya untuk peredam noise dan slow motion halus. Yang diolah hanya bagian yang dipakai clip, dibulatkan ke detik penuh, jadi trim kecil dan split tidak perlu diolah ulang. Setiap frame tetap di waktu yang sama dengan aslinya. Hasilnya disimpan di `Caches/Kala/picture`. Sampai selesai, gambar asli yang tampil, dan export menunggu. Setiap langkah adalah satu `PictureStep`, dan mulai baru di setiap pergantian shot.
+
 File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka, setelah 30 hari atau lebih cepat kalau foldernya di atas 10 GB (`ProjectStore.sweep`). Hasil Clean Voice yang 30 hari tidak dipakai, atau yang tertua di atas 10 GB, langsung dihapus karena bisa dibuat lagi.
 
 ## Aturan antar bagian
