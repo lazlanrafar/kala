@@ -63,6 +63,14 @@ Alasan pilihan ada di [keputusan](../decisions/README.md). Buktinya ada di `medi
 
 **Indeks footage** (`FootageStore.swift`) mencatat nama model pencarian di setiap file. Saat model berganti, momen, gambar kecil, ucapan, dan tag tetap ada, juga milik drive yang dilepas. File lama dibaca ulang setelah file baru. Sampai saat itu, file lama ditemukan lewat nama, tag, dan ucapan, tidak lewat isi gambarnya, karena vektor dari dua model tidak bisa dibandingkan. File yang gagal dibaca ulang tetap bisa dicari dengan cara yang sama.
 
+**Pencarian footage** punya tiga tambahan:
+
+- **Find Similar** memakai vektor momen yang dipilih sebagai pengganti kata. Momen itu sendiri, momen di sebelahnya, dan salinan filenya tidak ikut tampil. Pilihan ini tidak disimpan di koleksi.
+- **Exclude** menurunkan momen yang gambarnya cocok dengan kata terlarang, dan membuang momen yang nama, tag, atau ucapannya memuat kata itu secara utuh. Bobotnya (`push`) masih tebakan, belum disetel dengan footage asli.
+- **Copies** membaca hash, yaitu ukuran dan tiga bagian file. Hash yang sama adalah tanda kuat, bukan bukti. File tanpa hash, atau yang ukurannya sama dengan file belum terbaca di drive lain, dianggap belum diketahui.
+
+Versi model dicatat di `version.txt` di folder model. Folder tanpa catatan itu dianggap versi `embeddinggemma-2 v6.0.2 512`. Saat versi baru dipasang, folder lama digeser ke nama lain dan tidak dihapus.
+
 **Merapikan file raw** (`Tidy.swift`) memindahkan dan mengganti nama file asli, hanya setelah pengguna menekan tombol di daftar rencananya. Agent hanya bisa mengusulkan. File tidak pernah disalin, dihapus, atau ditimpa. Setiap langkah dicatat di `footage/tidied.json` sebelum dimulai, jadi bisa dibatalkan, dan project lain menemukan filenya lagi lewat Find Files.
 
 File hasil Reverse yang tidak dipakai project atau versi mana pun dipindah ke Trash saat app dibuka (`ProjectStore.sweep`).

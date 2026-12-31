@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
 @testable import Kala
 
@@ -125,6 +126,144 @@ struct FootageTests {
         #expect(try store.collections().map(\.filter) == [wish])
     }
 
+    @Test func findsSimilarMoments() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let footage = Footage(base.appending(path: "home"), download: FootageDownload(folder: base.appending(path: "none"))), store = try footage.open(), editor = Editor()
+        for name in ["a.mov", "twin.mov", "b.mov", "c.mov", "d.mov", "old.mov"] { _ = try write(name, name == "twin.mov" ? "a.mov" : name) }
+        try scan(store, base.appending(path: "raw"))
+        // The same shot at 1 and 4 seconds, and again much later. Its copy has the same.
+        for name in ["a.mov", "twin.mov"] { for at in [1.0, 4, 30] { try finish(store, name, axis: 3, at: at) } }
+        for at in [1.0, 10, 20, 30, 40] { try finish(store, "b.mov", axis: 3, at: at, taken: 86400) }
+        try finish(store, "c.mov", axis: 4)
+        try finish(store, "d.mov", axis: 5)
+        try finish(store, "old.mov", axis: 3)
+        try store.run("UPDATE file SET model = 'old' WHERE path LIKE '%old.mov'")
+        let all = try store.search(FootageFilter(), limit: 100)
+        let hit = try #require(try store.search(FootageFilter(words: "x"), vectors: [direction(3)]).first { ["a.mov", "twin.mov"].contains($0.file.name) && $0.at == 1 })
+        func similar(_ filter: FootageFilter = FootageFilter()) async throws -> [String] {
+            try await footage.find(filter, like: footage.like, in: editor.project).map { "\($0.file.name) \(Int($0.at))" }
+        }
+
+        footage.findSimilar(to: hit)
+        #expect(footage.like?.hit == hit && footage.problem == nil)
+        let found = try await similar()
+        #expect(Set(found.prefix(4)) == ["\(hit.file.name) 30", "b.mov 1", "b.mov 10", "b.mov 20"], "\(found)")
+        #expect(Set(found.dropFirst(4)) == ["c.mov 1", "d.mov 1"], "no copy, no neighbour, and nothing without a vector: \(found)")
+        // Words are not used meanwhile, other filters are.
+        #expect(try await similar(FootageFilter(words: "c")) == found)
+        #expect(try await similar(FootageFilter(from: Date(timeIntervalSince1970: 86400))) == ["b.mov 1", "b.mov 10", "b.mov 20"])
+        #expect(try await similar(FootageFilter(without: "b"))[0] == "\(hit.file.name) 30")
+
+        // Read again, so that every moment has another id.
+        try store.run("UPDATE moment SET id = id + 1000")
+        #expect(try await similar() == found && store.vector(of: hit)?.count == FootageModel.size)
+
+        footage.findSimilar(to: try #require(all.first { $0.file.name == "old.mov" }))
+        #expect(footage.problem?.contains("old.mov") == true && footage.like?.hit == hit, "says so, and keeps what is there")
+        footage.findSimilar(to: nil)
+        #expect(footage.like == nil)
+    }
+
+    @Test func leavesOutWhatIsNotWanted() throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = try store(), raw = base.appending(path: "raw")
+        for name in ["beach.mov", "crowd.mov", "orang di pantai.mov", "orange.mov", "tagged.mov", "said.mov", "unread.mov"] + (0..<12).map({ "other\($0).mov" }) { _ = try write(name, name) }
+        try scan(store, raw)
+        func id(_ name: String) throws -> Int { try #require(try store.rows("SELECT id FROM file WHERE path LIKE ?", ["%/" + name]) { $0.int(0) }.first) }
+        for (i, name) in ["beach.mov", "crowd.mov", "orang di pantai.mov", "orange.mov", "tagged.mov", "said.mov"].enumerated() { try finish(store, name, axis: 3, taken: Double(50 - i)) }
+        for i in 0..<12 { try finish(store, "other\(i).mov", axis: 100 + i, taken: Double(i)) }
+        try finish(store, "said.mov", axis: 3, at: 20, taken: 45)
+        try finish(store, "unread.mov", axis: 3, taken: 60)
+        try store.run("UPDATE file SET model = 'old' WHERE id = ?", try id("unread.mov"))
+        // The crowd is on the beach and shows people.
+        var both = [Float16](repeating: 0.01, count: FootageModel.size)
+        (both[3], both[7]) = (1, 1)
+        try store.run("UPDATE moment SET vector = ? WHERE file = ?", both.withUnsafeBytes { Data($0) }, try id("crowd.mov"))
+        try store.run("INSERT INTO tag VALUES (?, 'Orang')", try id("tagged.mov"))
+        try store.run("INSERT INTO tag VALUES (?, 'liburan')", try id("unread.mov"))
+        try store.run("INSERT INTO said VALUES (?, 0, 2, 'ada orang-orang di sana')", try id("said.mov"))
+        func names(_ filter: FootageFilter, _ without: [[Float]] = []) throws -> [String] { try store.search(filter, vectors: filter.words.isEmpty ? [] : [direction(3)], without: without).map { "\($0.file.name) \(Int($0.at))" } }
+
+        let plain = try names(FootageFilter(words: "laut"))
+        #expect(plain.prefix(7).contains("crowd.mov 1") && plain.contains("orang di pantai.mov 1"))
+        // Without the model: names, tags and what was said, as whole words, and only the moment in which it was said.
+        let text = try names(FootageFilter(words: "laut", without: "orang"))
+        #expect(Set(text.prefix(4)) == ["beach.mov 1", "crowd.mov 1", "orange.mov 1", "said.mov 20"], "\(text)")
+        #expect(!text.contains { $0.hasPrefix("orang di") || $0.hasPrefix("tagged") || $0 == "said.mov 1" })
+        #expect(try !names(FootageFilter(words: "laut", without: "mobil,  Di Pantai ,")).contains("orang di pantai.mov 1"), "each part between commas counts")
+        // With it: the picture goes down.
+        let seen = try names(FootageFilter(words: "laut", without: "orang"), [direction(7)])
+        #expect(Set(seen.prefix(3)) == ["beach.mov 1", "orange.mov 1", "said.mov 20"] && seen.contains("crowd.mov 1"), "\(seen)")
+        // By date it comes last.
+        let dated = try names(FootageFilter(without: "orang"), [direction(7)])
+        #expect(dated.prefix(3) == ["unread.mov 1", "beach.mov 1", "orange.mov 1"] && dated.last == "crowd.mov 1", "\(dated)")
+
+        // A file without a vector gets the same score as before.
+        func score(_ without: [[Float]]) throws -> Double? { try store.search(FootageFilter(words: "liburan", without: "orang"), vectors: [direction(3)], without: without).first { $0.file.name == "unread.mov" }?.score }
+        #expect(try score([]) == 0.5 && score([direction(7)]) == 0.5)
+    }
+
+    @Test func knowsWhereCopiesAre() throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = try store()
+        for name in ["both.mov", "only.mov", "twice.mov", "twice too.mov", "maybe.mov", "deleted.mov", "unknown.mov"] { _ = try write(name, name.hasPrefix("twice") ? "twice" : name) }
+        try scan(store, base.appending(path: "raw"))
+        for (i, name) in ["both.mov", "only.mov", "twice.mov", "twice too.mov", "maybe.mov", "deleted.mov", "unknown.mov"].enumerated() { try finish(store, name, axis: i) }
+        // Another drive, not connected: a copy, one that is gone, and one of the same size that was not read yet.
+        try store.run("INSERT INTO volume VALUES ('B', 'Arsip')")
+        let copy = "INSERT INTO file (volume, path, bytes, date, hash, kind, done, gone) SELECT 'B', path, bytes, date, "
+        try store.run(copy + "hash, kind, 1, 0 FROM file WHERE path LIKE '%/both.mov'")
+        try store.run(copy + "hash, kind, 1, 1 FROM file WHERE path LIKE '%/deleted.mov'")
+        try store.run("INSERT INTO file (volume, path, bytes, date, kind) VALUES ('B', 'x.mov', 99, 0, 'video')")
+        try store.run("UPDATE file SET bytes = 99 WHERE path LIKE '%/maybe.mov'")
+        try store.run("UPDATE file SET hash = NULL WHERE path LIKE '%/unknown.mov'")
+
+        let hits = Dictionary(uniqueKeysWithValues: try store.search(FootageFilter()).filter { $0.file.volume != "B" }.map { ($0.file.name, $0) })
+        #expect(hits["both.mov"]?.copies == ["B"] && hits["both.mov"]?.single == false)
+        #expect(hits.filter { $0.key != "both.mov" }.allSatisfy { $0.value.copies.isEmpty })
+        let single = Set(try store.search(FootageFilter(single: true)).map(\.file.name))
+        #expect(single.count == 3 && single.isSuperset(of: ["only.mov", "deleted.mov"]) && single.contains { $0.hasPrefix("twice") }, "\(single)")
+        #expect(Set(hits.values.filter(\.single).map(\.file.name)) == single)
+    }
+
+    @Test func collectionsFromBeforeStillOpen() throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = try store()
+        try store.run("INSERT INTO collection VALUES ('Lama', '{\"words\":\"pantai\",\"speech\":true}')")
+        #expect(try store.collections().map(\.filter) == [FootageFilter(words: "pantai", speech: true)])
+        let new = FootageFilter(words: "pantai", without: "orang", single: true)
+        try store.save("Lama", new)
+        #expect(try store.collections().map(\.filter) == [new])
+    }
+
+    /// Draws the panel when KALA_RENDER names a folder.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KALA_RENDER"] != nil)) func render() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let footage = Footage(base.appending(path: "home"), download: FootageDownload(folder: base.appending(path: "none"))), store = try footage.open(), editor = Editor()
+        for i in 0..<9 { _ = try write("C100\(i).MP4", "\(i)") }
+        try scan(store, base.appending(path: "raw"))
+        for i in 0..<9 { try finish(store, "C100\(i).MP4", axis: i % 3, taken: 1.78e9 + Double(i) * 9000) }
+        try store.run("INSERT INTO volume VALUES ('B', 'Arsip')")
+        try store.run("INSERT INTO file (volume, path, bytes, date, hash, kind) SELECT 'B', path, bytes, date, hash, kind FROM file WHERE path LIKE '%C1008.MP4'")
+        func shot(_ view: some View, _ name: String, _ width: Double, _ height: Double) async throws {
+            let host = NSHostingView(rootView: view.modifier(PanelStyle()).foregroundStyle(Theme.text).font(.system(size: 12)).tint(Theme.accent).environment(\.colorScheme, .dark))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: true)
+            (window.appearance, window.isReleasedWhenClosed, window.contentView) = (NSAppearance(named: .darkAqua), false, host)
+            WindowTests.windows.append(window)
+            try await Task.sleep(for: .milliseconds(1200))
+            try WindowTests().save(host, name)
+        }
+        let panel = FootagePanel(editor: editor, footage: footage) { SideButton(name: "Footage", active: true) {} }
+        try await shot(panel, "footage", 460, 560)
+        let hit = try #require(footage.hits.first)
+        #expect(hit.copies == ["B"])
+        try await shot(MomentView(editor: editor, footage: footage, hit: hit), "footage-moment", 472, 420)
+        footage.filter.without = "orang"
+        footage.findSimilar(to: hit)
+        try await shot(panel, "footage-similar", 460, 560)
+        try await shot(panel.filters, "footage-filters", 320, 400)
+    }
+
     private func waiting(_ store: FootageStore) throws -> [String] {
         try store.rows("SELECT \(FootageStore.fields) FROM file f WHERE \(FootageStore.waiting) ORDER BY path", [store.model]) { FootageStore.file($0).name }
     }
@@ -240,6 +379,19 @@ struct FootageTests {
         let fine = FootageDownload(folder: folder, files: [good], source: base.appending(path: "web"))
         await fine.start()?.value
         #expect(fine.ready && fine.problem == nil && fine.progress == nil)
+
+        // A later version with files of the same names is not the one that is here.
+        func later(_ version: String) -> FootageDownload { FootageDownload(folder: folder, files: [good], source: base.appending(path: "web"), version: version) }
+        #expect(later(FootageModel.version).ready && !later("next").ready)
+        let next = later("next")
+        await next.start()?.value
+        #expect(next.ready && later("next").ready && !later(FootageModel.version).ready)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path).filter { $0.hasPrefix("footage.old-") }
+        #expect(kept.count == 1 && FileManager.default.fileExists(atPath: folder.deletingLastPathComponent().appending(path: kept[0] + "/part.bin").path), "the older model is not deleted")
+
+        // Installed before versions were noted: no new download for the version of that time.
+        try FileManager.default.removeItem(at: folder.appending(path: "version.txt"))
+        #expect(later("embeddinggemma-2 v6.0.2 512").ready && !later("next").ready)
     }
 
     @Test func agentTagsButCannotTouchFiles() async throws {
@@ -278,6 +430,12 @@ struct FootageTests {
         let blue = try #require(try await footage.find(FootageFilter(words: "garis-garis biru"), also: ["blue stripes"], in: editor.project).first)
         #expect(red.at < 6 && blue.at >= 10 && red.end <= 9, "\(red.at) \(blue.at)")
         #expect(red.file.speech && red.file.width == 640 && red.file.fps == 24)
+        // Two moments are too few to change places: each stands out by exactly one step. The scores show what was pushed.
+        func scores(_ without: String?) async throws -> [Int: Double] { Dictionary(uniqueKeysWithValues: try await footage.find(FootageFilter(words: "a drawing", without: without), in: editor.project).map { ($0.id, $0.score) }) }
+        let before = try await scores(nil), after = try await scores("a red circle")
+        #expect(after[red.id]! < before[red.id]! - 1 && abs(after[blue.id]! - before[blue.id]!) < 0.01, "\(before) \(after)")
+        footage.findSimilar(to: red)
+        #expect(try #require(try await footage.find(FootageFilter(), like: footage.like, in: editor.project).first).at >= 10, "not the moment itself")
 
         await footage.add(blue, to: editor)
         let clip = try #require(editor.project.tracks[editor.project.mainIndex].clips.first)

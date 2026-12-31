@@ -50,7 +50,15 @@ struct FootageFilter: Codable, Hashable {
     var lines: Int?
     var rate: Double?
     var speech, used: Bool?
+    /// What must not be in the picture, separated by commas.
+    var without: String?
+    /// Only files that are on one drive, as far as the index knows.
+    var single: Bool?
     var isEmpty: Bool { self == FootageFilter() }
+
+    var excluded: [String] { (without ?? "").split(separator: ",").map(Self.plain).filter { !$0.isEmpty } }
+    /// Lowercase words with one space between them, so that whole words can be compared.
+    static func plain(_ text: some StringProtocol) -> String { text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
 }
 
 /// One moment that fits.
@@ -61,6 +69,16 @@ struct FootageHit: Identifiable, Hashable {
     var score = 0.0
     /// What besides the picture spoke for it: a smile, laughter, words that were said.
     var why: [String] = []
+    /// Ids of other drives with a file of the same hash. That is a strong sign of a copy, not proof.
+    var copies: [String] = []
+    /// No other drive has it. false also when that is not known.
+    var single = false
+}
+
+/// The moment to find similar ones of. Its vector is kept: ids of moments change when a file is read again.
+struct FootageLike {
+    var hit: FootageHit
+    var vector: [Float]
 }
 
 /// The index on this Mac: files, moments, small pictures, words and tags. Search needs no drive.
@@ -201,6 +219,13 @@ final class FootageStore: @unchecked Sendable {
     func tags(_ file: Int) throws -> [String] { try rows("SELECT name FROM tag WHERE file = ? ORDER BY 1", [file]) { $0.text(0)! } }
     func picture(_ moment: Int) throws -> Data? { try rows("SELECT jpeg FROM picture WHERE moment = ?", [moment]) { $0.data(0) }.first ?? nil }
 
+    /// nil when the moment has no vector of this model. Looks by file and time, which stay when a file is read again.
+    func vector(of hit: FootageHit) throws -> [Float]? {
+        try rows("SELECT m.vector FROM moment m JOIN file f ON f.id = m.file WHERE m.file = ? AND m.at = ? AND f.model IS ?", [hit.file.id, hit.at, model]) { r in
+            r.bytes(0).count == FootageModel.size * 2 ? r.bytes(0).bindMemory(to: Float16.self).map(Float.init) : nil
+        }.first ?? nil
+    }
+
     func collections() throws -> [(name: String, filter: FootageFilter)] {
         try rows("SELECT name, filter FROM collection ORDER BY name") { ($0.text(0)!, try JSONDecoder().decode(FootageFilter.self, from: Data($0.text(1)!.utf8))) }
     }
@@ -212,6 +237,12 @@ final class FootageStore: @unchecked Sendable {
 
     /// Words for joy, in Indonesian and English. A picture of joy is hard to tell from its vector alone, so smiles and laughter count too.
     private static let joy = #/\b(senang|bahagia|gembira|ceria|seru|tawa|(ke|ter)?tawa|ketawa|tertawa|tersenyum|senyum|riang|girang|happy|happi\w*|joy\w*|laugh\w*|smil\w*|cheer\w*|fun|excited|giggl\w*)\b/#.ignoresCase()
+
+    /// How strongly an excluded word pushes a moment down, for each step it stands out. shortcut: a guess, tune it on real footage
+    private static let push: Float = 1.5
+
+    /// The hash is on no other drive. A file elsewhere with the same size and no hash yet could be a copy, so then it is not known.
+    private static let single = "(f.hash IN (SELECT hash FROM file WHERE gone = 0 GROUP BY hash HAVING count(DISTINCT volume) = 1) AND NOT EXISTS (SELECT 1 FROM file c WHERE c.bytes = f.bytes AND c.hash IS NULL AND c.gone = 0 AND c.volume <> f.volume))"
 
     private func condition(_ filter: FootageFilter) -> (sql: String, values: [Any?]) {
         var parts = ["f.gone = 0", Self.known], values: [Any?] = []
@@ -231,16 +262,17 @@ final class FootageStore: @unchecked Sendable {
         if let v = filter.lines { add("min(f.width, f.height) >= ?", v) }
         if let v = filter.rate { add("f.fps >= ?", v) }
         if let v = filter.speech { add("f.speech = ?", v) }
+        if filter.single == true { add(Self.single) }
         return (parts.joined(separator: " AND "), values)
     }
 
-    /// The best moments, best first. `vectors` are the same wish in one or more wordings. `allowed` can leave files out.
-    func search(_ filter: FootageFilter, vectors: [[Float]] = [], limit: Int = 60, allowed: (FootageFile) -> Bool = { _ in true }) throws -> [FootageHit] {
-        let (sql, values) = condition(filter)
-        let files = Dictionary(uniqueKeysWithValues: try rows("SELECT \(Self.fields) FROM file f WHERE \(sql)", values) { Self.file($0) }.filter(allowed).map { ($0.id, $0) })
+    /// The best moments, best first. `vectors` are the same wish in one or more wordings, `without` one for each excluded word. `like` takes the place of words. `allowed` can leave files out.
+    func search(_ filter: FootageFilter, vectors: [[Float]] = [], without: [[Float]] = [], like: FootageLike? = nil, limit: Int = 60, allowed: (FootageFile) -> Bool = { _ in true }) throws -> [FootageHit] {
+        let (sql, values) = condition(filter), vectors = like.map { [$0.vector] } ?? vectors, ranked = like != nil || !filter.words.isEmpty
+        var files = Dictionary(uniqueKeysWithValues: try rows("SELECT \(Self.fields) FROM file f WHERE \(sql)", values) { Self.file($0) }.filter(allowed).map { ($0.id, $0) })
         guard !files.isEmpty else { return [] }
 
-        struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8 }
+        struct Seen { var id, file: Int; var picture: Float; var bonus: Float; var why: UInt8; var unwanted: Float = 0 }
         let glad = filter.words.contains(Self.joy)
         var spoken: [Int: [(Double, Double, String)]] = [:], named: Set<Int> = []
         for word in Set(filter.words.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)) where word.count > 3 {
@@ -249,21 +281,37 @@ final class FootageStore: @unchecked Sendable {
             named.formUnion(files.values.filter { $0.name.lowercased().contains(word) }.map(\.id))
         }
 
+        // Whole words here, unlike above: "orang" must not take away an orange.
+        var barred: [Int: [(Double, Double)]] = [:]
+        for word in filter.excluded {
+            func holds(_ text: String) -> Bool { " \(FootageFilter.plain(text)) ".contains(" \(word) ") }
+            let first = String(word.prefix { $0 != " " })
+            for r in try rows("SELECT file, start, end, text FROM said WHERE instr(lower(text), ?)", [first], read: { ($0.int(0), $0.number(1), $0.number(2), $0.text(3)!) }) where holds(r.3) { barred[r.0, default: []].append((r.1, r.2)) }
+            let tagged = Set(try rows("SELECT file, name FROM tag") { ($0.int(0), $0.text(1)!) }.filter { holds($0.1) }.map(\.0))
+            files = files.filter { !tagged.contains($0.key) && !holds($0.value.name) }
+        }
+
         // Every vector is read from disk for each search. That is fast enough for hundreds of hours and holds no memory.
-        var seen: [Seen] = [], row = [Float](repeating: 0, count: FootageModel.size)
-        try rows("SELECT m.id, m.file, m.smile, m.laugh, m.start, m.end, iif(f.model IS ?, m.vector, NULL) FROM moment m JOIN file f ON f.id = m.file", [model]) { r in
+        var seen: [Seen] = [], row = [Float](repeating: 0, count: FootageModel.size), against = without.map { _ in [Float]() }
+        try rows("SELECT m.id, m.file, m.smile, m.laugh, m.start, m.end, iif(f.model IS ?, m.vector, NULL), m.at FROM moment m JOIN file f ON f.id = m.file", [model]) { r in
             let file = r.int(1)
-            guard files[file] != nil else { return }
+            guard let known = files[file], barred[file]?.contains(where: { $0.0 < r.number(5) && $0.1 > r.number(4) }) != true else { return }
+            if let hit = like?.hit {
+                // The moment itself, those next to it, and copies of its file.
+                if file == hit.file.id { if abs(r.number(7) - hit.at) <= 6 || r.number(4) <= hit.end && r.number(5) >= hit.start { return } } else if let hash = known.hash, hash == hit.file.hash { return }
+            }
             var s = Seen(id: r.int(0), file: file, picture: -1, bonus: 0, why: 0)
-            let raw = r.bytes(6)
-            if !vectors.isEmpty, raw.count == row.count * 2 {
+            let raw = r.bytes(6), readable = raw.count == row.count * 2
+            if like != nil, !readable { return }
+            if !vectors.isEmpty || !without.isEmpty, readable {
                 row.withUnsafeMutableBufferPointer { out in
                     var from = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: raw.baseAddress!), height: 1, width: UInt(out.count), rowBytes: raw.count)
                     var to = vImage_Buffer(data: out.baseAddress!, height: 1, width: UInt(out.count), rowBytes: out.count * 4)
                     vImageConvert_Planar16FtoPlanarF(&from, &to, 0)
                 }
-                s.picture = vectors.map { vDSP.dot($0, row) }.max()!
+                s.picture = vectors.map { vDSP.dot($0, row) }.max() ?? -1
             }
+            for (i, v) in without.enumerated() { against[i].append(readable ? vDSP.dot(v, row) : -1) }
             if glad, r.int(2) > 0 { s.bonus += 0.8; s.why |= 1 }
             if glad, r.number(3) > 0.3 { s.bonus += 0.8; s.why |= 2 }
             if spoken[file]?.contains(where: { $0.0 < r.number(5) && $0.1 > r.number(4) }) == true { s.bonus += 3; s.why |= 4 }
@@ -272,14 +320,25 @@ final class FootageStore: @unchecked Sendable {
         }
 
         // How far a picture stands out, not its raw likeness: that differs from query to query.
-        let likeness = seen.map(\.picture).filter { $0 > -1 }
-        let mean = likeness.isEmpty ? 0 : vDSP.mean(likeness), spread = max(vDSP.rootMeanSquare(vDSP.add(-mean, likeness.isEmpty ? [0] : likeness)), 1e-4)
-        if filter.words.isEmpty {
-            seen.sort { (files[$0.file]!.taken, $1.id) > (files[$1.file]!.taken, $0.id) }
+        func apart(_ likeness: [Float], unknown: Float) -> [Float] {
+            let known = likeness.filter { $0 > -1 }
+            guard !known.isEmpty else { return likeness.map { _ in unknown } }
+            let mean = vDSP.mean(known), spread = max(vDSP.rootMeanSquare(vDSP.add(-mean, known)), 1e-4)
+            return likeness.map { $0 > -1 ? ($0 - mean) / spread : unknown }
+        }
+        // Only what stands out goes down. The rest does not go up, and a file without a vector stays where it was.
+        for likeness in against { for (i, z) in apart(likeness, unknown: 0).enumerated() { seen[i].unwanted = max(seen[i].unwanted, z) } }
+        if !ranked {
+            seen.sort { a, b in
+                // By date there is no score to lower, so what clearly shows an excluded word comes last.
+                if (a.unwanted > 1) != (b.unwanted > 1) { return b.unwanted > 1 }
+                return (files[a.file]!.taken, b.id) > (files[b.file]!.taken, a.id)
+            }
         } else {
-            for i in seen.indices { seen[i].bonus += seen[i].picture > -1 ? (seen[i].picture - mean) / spread : -1 }
+            for (i, z) in apart(seen.map(\.picture), unknown: -1).enumerated() { seen[i].bonus += z }
             // Without a vector of this model only names, tags and words that were said can be found.
             seen.removeAll { $0.picture == -1 && $0.bonus <= 0 }
+            for i in seen.indices { seen[i].bonus -= Self.push * seen[i].unwanted }
             seen.sort { $0.bonus > $1.bonus }
         }
 
@@ -287,7 +346,7 @@ final class FootageStore: @unchecked Sendable {
         var hits: [FootageHit] = [], taken: [String: [FootageHit]] = [:]
         for s in seen where hits.count < limit {
             let key = files[s.file]!.hash ?? "\(s.file)", mine = taken[key] ?? []
-            guard mine.count < (filter.words.isEmpty ? 1 : 3) else { continue }
+            guard mine.count < (ranked ? 3 : 1) else { continue }
             var hit = try rows("SELECT start, end, at FROM moment WHERE id = ?", [s.id]) { FootageHit(id: s.id, file: files[s.file]!, start: $0.number(0), end: $0.number(1), at: $0.number(2), score: Double(s.bonus)) }[0]
             guard mine.allSatisfy({ abs($0.at - hit.at) > 6 }) else { continue }
             if s.why & 1 > 0 { hit.why.append("Smiling") }
@@ -297,6 +356,11 @@ final class FootageStore: @unchecked Sendable {
             hits.append(hit)
             taken[key, default: []].append(hit)
         }
+
+        let shown = Array(Set(hits.map(\.file.id))), marks = shown.map { _ in "?" }.joined(separator: ", ")
+        let single = Set(try rows("SELECT f.id FROM file f WHERE f.id IN (\(marks)) AND \(Self.single)", shown) { $0.int(0) })
+        let copies = Dictionary(grouping: try rows("SELECT DISTINCT f.id, c.volume FROM file c JOIN file f ON c.bytes = f.bytes AND c.hash = f.hash AND c.volume <> f.volume WHERE f.id IN (\(marks)) AND c.gone = 0 ORDER BY 2", shown) { ($0.int(0), $0.text(1)!) }, by: \.0)
+        for i in hits.indices { (hits[i].single, hits[i].copies) = (single.contains(hits[i].file.id), copies[hits[i].file.id]?.map(\.1) ?? []) }
         return hits
     }
 
